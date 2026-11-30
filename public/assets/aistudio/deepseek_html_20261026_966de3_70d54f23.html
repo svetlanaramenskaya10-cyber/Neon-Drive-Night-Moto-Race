@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <title>Ferrari 458 — WebGPU Ground Projected</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <style>
+    html, body { margin: 0; padding: 0; overflow: hidden; background: #111; color: #eee; font-family: system-ui, sans-serif; }
+    canvas { display: block; }
+    #info {
+      position: absolute; top: 12px; left: 0; width: 100%; text-align: center;
+      z-index: 10; text-shadow: 0 1px 3px #000; pointer-events: none;
+    }
+    #info b { font-size: 16px; }
+    #info small { opacity: 0.6; }
+    .cp { display: inline-block; margin: 6px 8px; }
+    .cp input { pointer-events: auto; cursor: pointer; }
+    #status {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      background: rgba(0,0,0,0.75); color: #fff; padding: 8px 18px;
+      border-radius: 20px; z-index: 10; font-size: 14px;
+      max-width: 80vw; text-align: center;
+    }
+  </style>
+</head>
+<body>
+
+  <div id="info">
+    <b>Ferrari 458 Italia</b> — WebGPU / Ground Projected<br>
+    <small>HDR: Blouberg Sunrise 2 · модель: vicent091036</small><br>
+    <span class="cp"><input id="body-color" type="color" value="#ff0000"><br>Body</span>
+    <span class="cp"><input id="details-color" type="color" value="#ffffff"><br>Details</span>
+    <span class="cp"><input id="glass-color" type="color" value="#ffffff"><br>Glass</span>
+  </div>
+
+  <div id="status">Инициализация…</div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.webgpu.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.182.0/examples/jsm/"
+    }
+  }
+  </script>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+    import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+    import { DRACOLoader } from 'three/addons/loaders/DRACOLoader.js';
+    import { RGBELoader } from 'three/addons/loaders/RGBELoader.js';
+    import { GroundedSkybox } from 'three/addons/objects/GroundedSkybox.js';
+
+    const ASSETS = 'https://cdn.jsdelivr.net/gh/mrdoob/three.js@r182/examples/';
+    const statusEl = document.getElementById('status');
+    const setStatus = (msg) => { statusEl.textContent = msg; console.log('[status]', msg); };
+
+    // --- RENDERER (WebGPU с принудительным WebGL-бэкендом для совместимости) ---
+    const renderer = new THREE.WebGPURenderer({
+      antialias: true,
+      forceWebGL: true          // <— ключевой момент: используем WebGL-бэкенд
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setAnimationLoop(animate);
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 0.85;
+    document.body.appendChild(renderer.domElement);
+
+    // --- CAMERA / CONTROLS ---
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 1000);
+    camera.position.set(4.25, 1.4, -4.5);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.maxDistance = 9;
+    controls.maxPolarAngle = THREE.MathUtils.degToRad(90);
+    controls.target.set(0, 0.5, 0);
+    controls.update();
+
+    // --- SCENE ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x111111);
+
+    // Запасной свет — чтобы машина была видна даже без HDR
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x444444, 1.5));
+    const dir1 = new THREE.DirectionalLight(0xffffff, 2); dir1.position.set(5, 10, 5); scene.add(dir1);
+    const dir2 = new THREE.DirectionalLight(0xffffff, 1); dir2.position.set(-5, 5, -5); scene.add(dir2);
+
+    // --- МАТЕРИАЛЫ ---
+    const bodyMaterial    = new THREE.MeshPhysicalMaterial({ color: 0xff0000, metalness: 1.0, roughness: 0.5, clearcoat: 1, clearcoatRoughness: 0.03 });
+    const detailsMaterial = new THREE.MeshStandardMaterial({ color: 0xffffff, metalness: 1.0, roughness: 0.5 });
+    const glassMaterial   = new THREE.MeshPhysicalMaterial({ color: 0xffffff, metalness: 0.25, roughness: 0, transmission: 1 });
+
+    document.getElementById('body-color').addEventListener('input', e => bodyMaterial.color.set(e.target.value));
+    document.getElementById('details-color').addEventListener('input', e => detailsMaterial.color.set(e.target.value));
+    document.getElementById('glass-color').addEventListener('input', e => glassMaterial.color.set(e.target.value));
+
+    // --- МАШИНА ---
+    const wheels = [];
+    const draco = new DRACOLoader();
+    draco.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/');
+    const loader = new GLTFLoader();
+    loader.setDRACOLoader(draco);
+
+    setStatus('Загрузка Ferrari…');
+
+    loader.load(
+      ASSETS + 'models/gltf/ferrari.glb',
+      (gltf) => {
+        const car = gltf.scene.children[0];
+        console.log('[car] loaded', car);
+
+        const assign = (name, mat) => {
+          const o = car.getObjectByName(name);
+          if (o) o.material = mat; else console.warn('[car] missing:', name);
+        };
+        assign('body', bodyMaterial);
+        ['rim_fl','rim_fr','rim_rl','rim_rr','trim'].forEach(n => assign(n, detailsMaterial));
+        assign('glass', glassMaterial);
+
+        ['wheel_fl','wheel_fr','wheel_rl','wheel_rr'].forEach(n => {
+          const w = car.getObjectByName(n);
+          if (w) wheels.push(w);
+        });
+
+        scene.add(car);
+        setStatus('Ferrari загружена ✓  Загрузка HDR…');
+
+        // HDR грузим после того, как машина уже на сцене
+        loadHdr();
+      },
+      (p) => {
+        if (p.total) setStatus('Ferrari: ' + Math.round(p.loaded / p.total * 100) + '%');
+      },
+      (err) => {
+        console.error('[car] FAILED', err);
+        setStatus('Ferrari не загрузилась — показываю простую машинку');
+        buildFallbackCar();
+        loadHdr();
+      }
+    );
+
+    // --- HDR + GROUNDED SKYBOX ---
+    function loadHdr() {
+      new RGBELoader().load(
+        ASSETS + 'textures/equirectangular/blouberg_sunrise_2_1k.hdr',
+        (envMap) => {
+          envMap.mapping = THREE.EquirectangularReflectionMapping;
+          scene.environment = envMap;
+
+          const skybox = new GroundedSkybox(envMap, 15, 100);
+          skybox.position.y = 15;
+          scene.add(skybox);
+
+          console.log('[hdr] loaded, GroundedSkybox added');
+          setStatus('HDR загружено ✓  (крутите мышкой)');
+        },
+        undefined,
+        (err) => {
+          console.warn('[hdr] FAILED', err);
+          setStatus('HDR не загрузилось — машина всё равно видна ✓');
+        }
+      );
+    }
+
+    // --- ЗАПАСНАЯ МАШИНКА ---
+    function buildFallbackCar() {
+      const g = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.BoxGeometry(4, 0.8, 1.8), bodyMaterial);
+      body.position.y = 0.6; g.add(body);
+
+      const cabin = new THREE.Mesh(
+        new THREE.BoxGeometry(1.8, 0.7, 1.5),
+        new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.3 })
+      );
+      cabin.position.set(-0.3, 1.25, 0); g.add(cabin);
+
+      const wheelGeo = new THREE.CylinderGeometry(0.4, 0.4, 0.3, 24);
+      const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111111, roughness: 0.8 });
+      [[-1.3, 0.9], [1.3, 0.9], [-1.3, -0.9], [1.3, -0.9]].forEach(([x, z]) => {
+        const w = new THREE.Mesh(wheelGeo, wheelMat);
+        w.rotation.z = Math.PI / 2;
+        w.position.set(x, 0.4, z);
+        g.add(w);
+      });
+      scene.add(g);
+    }
+
+    // --- АНИМАЦИЯ ---
+    function animate() {
+      controls.update();
+      const t = -performance.now() / 1000;
+      for (const w of wheels) w.rotation.x = t * Math.PI * 2;
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,6 @@
+{
+  "name": "Cyberpunk 2077 Night City: Neon Overdrive",
+  "description": "Кинематографичный киберпанк-мотосимулятор от первого лица с неоновым кокпитом, умным трафиком, ливнем, погонями NCPD и EMP-импульсом.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

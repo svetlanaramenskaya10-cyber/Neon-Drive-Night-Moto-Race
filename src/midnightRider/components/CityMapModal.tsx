@@ -1,0 +1,1151 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AtlasVenueCategory,
+  CityAtlasPlot,
+  getCityAtlasPlots,
+} from '../game/cityBuildings';
+import {
+  CANAL_BLOCK_Z,
+  CITY_BLOCK_PITCH,
+  evalEwRoadAtX,
+  evalNsRoadAtZ,
+  getDistrictName,
+  getEwStreetName,
+  getNsStreetName,
+  hasTramLine,
+} from '../game/roadCurve';
+import {
+  getRouteTerminalBounds,
+  pickCorridorLineForRoute,
+  TRANSIT_ROUTES,
+} from '../game/transitRoutes';
+import { ROAD_WIDTH } from '../game/types';
+import { GpsLiveState } from './GpsNavigator';
+
+export type AtlasFilterCategory =
+  | 'all'
+  | 'home_vehicle'
+  | 'food_shop'
+  | 'service'
+  | 'leisure'
+  | 'transit';
+
+export interface CityMapModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  gpsRef: React.MutableRefObject<GpsLiveState>;
+  homeAnchor: {
+    worldX: number;
+    worldZ: number;
+    addressLabel: string;
+  };
+  parkedVehicle: {
+    kind: 'bike' | 'marshrutka';
+    worldX: number;
+    worldZ: number;
+  } | null;
+  onSetWaypoint: (worldX: number, worldZ: number) => void;
+}
+
+interface DirectoryPlaceEntry {
+  key: string;
+  title: string;
+  kindLabel: string;
+  district: string;
+  category: AtlasFilterCategory;
+  worldX: number;
+  worldZ: number;
+  distMeters: number;
+  accentColor: string;
+}
+
+const CATEGORY_TABS: ReadonlyArray<{ id: AtlasFilterCategory; label: string }> = [
+  { id: 'all', label: 'Все' },
+  { id: 'home_vehicle', label: 'Дом и авто' },
+  { id: 'food_shop', label: 'Еда и покупки' },
+  { id: 'service', label: 'АЗС и СТО' },
+  { id: 'leisure', label: 'Досуг и город' },
+  { id: 'transit', label: 'Транспорт' },
+];
+
+const CATEGORY_COLORS: Record<AtlasVenueCategory, { fill: string; roof: string; accent: string }> = {
+  residential: { fill: '#17223a', roof: '#1f2d4b', accent: '#64748b' },
+  food_shop: { fill: '#2a2234', roof: '#382b42', accent: '#fb923c' },
+  service: { fill: '#132a36', roof: '#183a47', accent: '#10b981' },
+  leisure: { fill: '#27203a', roof: '#34294c', accent: '#f59e0b' },
+  civic: { fill: '#182844', roof: '#21375d', accent: '#38bdf8' },
+};
+
+function drawRotatedRect(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  w: number,
+  h: number,
+  rotRad: number,
+  fill: string,
+  stroke?: string,
+  lw = 1
+) {
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(-rotRad);
+  ctx.fillStyle = fill;
+  ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lw;
+    ctx.strokeRect(-w * 0.5, -h * 0.5, w, h);
+  }
+  ctx.restore();
+}
+
+export const CityMapModal: React.FC<CityMapModalProps> = ({
+  isOpen,
+  onClose,
+  gpsRef,
+  homeAnchor,
+  parkedVehicle,
+  onSetWaypoint,
+}) => {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+
+  const viewRef = useRef({
+    centerX: 0,
+    centerZ: 0,
+    pxPerMeter: 0.48,
+    dragging: false,
+    moved: false,
+    lastClientX: 0,
+    lastClientY: 0,
+  });
+
+  const [categoryFilter, setCategoryFilter] = useState<AtlasFilterCategory>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showTransitLines, setShowTransitLines] = useState(true);
+  const [selectedPlaceKey, setSelectedPlaceKey] = useState<string | null>(null);
+  const [playerSnap, setPlayerSnap] = useState({ x: 5.5, z: -48 });
+  const [cursorCoords, setCursorCoords] = useState<{
+    district: string;
+    x: number;
+    z: number;
+  } | null>(null);
+
+  const filterRef = useRef(categoryFilter);
+  filterRef.current = categoryFilter;
+  const showTransitRef = useRef(showTransitLines);
+  showTransitRef.current = showTransitLines;
+  const selectedKeyRef = useRef(selectedPlaceKey);
+  selectedKeyRef.current = selectedPlaceKey;
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const st = gpsRef.current;
+    viewRef.current.centerX = st.playerWorldX;
+    viewRef.current.centerZ = st.playerWorldZ;
+    setPlayerSnap({ x: st.playerWorldX, z: st.playerWorldZ });
+    setSelectedPlaceKey(null);
+  }, [isOpen, gpsRef]);
+
+  // Build nearby searchable directory around player's current district radius (+/- 3 blocks = ~1.8 km coverage)
+  const directoryPlaces = useMemo<DirectoryPlaceEntry[]>(() => {
+    if (!isOpen) return [];
+    const cBx = Math.floor(playerSnap.x / CITY_BLOCK_PITCH);
+    const cBz = Math.floor(playerSnap.z / CITY_BLOCK_PITCH);
+    const plots = getCityAtlasPlots(cBx - 2, cBx + 2, cBz - 2, cBz + 2);
+    const items: DirectoryPlaceEntry[] = [];
+
+    items.push({
+      key: 'home_anchor',
+      title: 'Мой дом · Кв. 42',
+      kindLabel: 'Подъезд 1',
+      district: homeAnchor.addressLabel,
+      category: 'home_vehicle',
+      worldX: homeAnchor.worldX,
+      worldZ: homeAnchor.worldZ,
+      distMeters: Math.round(
+        Math.hypot(homeAnchor.worldX - playerSnap.x, homeAnchor.worldZ - playerSnap.z)
+      ),
+      accentColor: '#22c55e',
+    });
+
+    if (parkedVehicle) {
+      items.push({
+        key: 'parked_vehicle_pin',
+        title: parkedVehicle.kind === 'marshrutka' ? 'Припаркованная маршрутка' : 'Припаркованный мотоцикл',
+        kindLabel: 'Ваш транспорт',
+        district: getDistrictName(parkedVehicle.worldX, parkedVehicle.worldZ),
+        category: 'home_vehicle',
+        worldX: parkedVehicle.worldX,
+        worldZ: parkedVehicle.worldZ,
+        distMeters: Math.round(
+          Math.hypot(parkedVehicle.worldX - playerSnap.x, parkedVehicle.worldZ - playerSnap.z)
+        ),
+        accentColor: '#ff2e93',
+      });
+    }
+
+    for (let i = 0; i < plots.length; i++) {
+      const p = plots[i];
+      if (!p.isSearchable) continue;
+      if (p.bx === 0 && p.bz === -2 && p.q === 0) continue; // player home already pinned
+      const mappedCat: AtlasFilterCategory =
+        p.category === 'food_shop'
+          ? 'food_shop'
+          : p.category === 'service'
+            ? 'service'
+            : p.category === 'leisure' || p.category === 'civic'
+              ? 'leisure'
+              : 'home_vehicle';
+      items.push({
+        key: p.key,
+        title: p.name,
+        kindLabel: p.shortTag,
+        district: getDistrictName(p.worldX, p.worldZ),
+        category: mappedCat,
+        worldX: p.worldX,
+        worldZ: p.worldZ,
+        distMeters: Math.round(Math.hypot(p.worldX - playerSnap.x, p.worldZ - playerSnap.z)),
+        accentColor: CATEGORY_COLORS[p.category].accent,
+      });
+    }
+
+    // Add metro stations and major transit stops near center blocks
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const bx = cBx + dx;
+        const bz = cBz + dz;
+        const mAx = bx * CITY_BLOCK_PITCH - 24;
+        const mAz = bz * CITY_BLOCK_PITCH + 52;
+        items.push({
+          key: `metro_a_${bx}_${bz}`,
+          title: `Станция метро «${getNsStreetName(bx)}»`,
+          kindLabel: 'Метро',
+          district: getDistrictName(mAx, mAz),
+          category: 'transit',
+          worldX: mAx,
+          worldZ: mAz,
+          distMeters: Math.round(Math.hypot(mAx - playerSnap.x, mAz - playerSnap.z)),
+          accentColor: '#a855f7',
+        });
+      }
+    }
+
+    items.sort((a, b) => {
+      if (a.key === 'parked_vehicle_pin') return -1;
+      if (b.key === 'parked_vehicle_pin') return 1;
+      if (a.key === 'home_anchor') return -1;
+      if (b.key === 'home_anchor') return 1;
+      return a.distMeters - b.distMeters;
+    });
+    return items;
+  }, [isOpen, playerSnap, homeAnchor, parkedVehicle]);
+
+  const filteredDirectory = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return directoryPlaces
+      .filter((item) => {
+        if (categoryFilter !== 'all' && item.category !== categoryFilter) return false;
+        if (!q) return true;
+        return (
+          item.title.toLowerCase().includes(q) ||
+          item.kindLabel.toLowerCase().includes(q) ||
+          item.district.toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 48);
+  }, [directoryPlaces, categoryFilter, searchQuery]);
+
+  // Cached block plots for smooth 60fps canvas rendering without allocations each frame
+  const plotCacheRef = useRef<{ key: string; plots: CityAtlasPlot[] }>({ key: '', plots: [] });
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    let rafId = 0;
+    let disposed = false;
+
+    const render = () => {
+      if (disposed) return;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) {
+        rafId = requestAnimationFrame(render);
+        return;
+      }
+
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = canvas.clientWidth || 960;
+      const h = canvas.clientHeight || 620;
+      const pxW = Math.round(w * dpr);
+      const pxH = Math.round(h * dpr);
+      if (canvas.width !== pxW || canvas.height !== pxH) {
+        canvas.width = pxW;
+        canvas.height = pxH;
+      }
+
+      const v = viewRef.current;
+      const st = gpsRef.current;
+      const activeCat = filterRef.current;
+      const transitVisible = showTransitRef.current || activeCat === 'transit';
+      const selectedKey = selectedKeyRef.current;
+
+      const toScreen = (wx: number, wz: number): [number, number] => [
+        w * 0.5 + (wx - v.centerX) * v.pxPerMeter,
+        h * 0.5 + (wz - v.centerZ) * v.pxPerMeter,
+      ];
+
+      ctx.save();
+      ctx.scale(dpr, dpr);
+      ctx.fillStyle = '#050914';
+      ctx.fillRect(0, 0, w, h);
+
+      const minIx = Math.floor((v.centerX - (w * 0.6) / v.pxPerMeter) / CITY_BLOCK_PITCH) - 1;
+      const maxIx = Math.ceil((v.centerX + (w * 0.6) / v.pxPerMeter) / CITY_BLOCK_PITCH) + 1;
+      const minIz = Math.floor((v.centerZ - (h * 0.6) / v.pxPerMeter) / CITY_BLOCK_PITCH) - 1;
+      const maxIz = Math.ceil((v.centerZ + (h * 0.6) / v.pxPerMeter) / CITY_BLOCK_PITCH) + 1;
+
+      const cacheKey = `${minIx}:${maxIx}:${minIz}:${maxIz}`;
+      if (plotCacheRef.current.key !== cacheKey) {
+        plotCacheRef.current = {
+          key: cacheKey,
+          plots: getCityAtlasPlots(minIx, maxIx, minIz, maxIz),
+        };
+      }
+      const visiblePlots = plotCacheRef.current.plots;
+
+      // Label collision avoidance boxes
+      const placedBoxes: Array<{ x0: number; y0: number; x1: number; y1: number }> = [];
+      const tryReserveLabelBox = (cx: number, cy: number, tw: number, th: number): boolean => {
+        const pad = 4;
+        const x0 = cx - tw * 0.5 - pad;
+        const x1 = cx + tw * 0.5 + pad;
+        const y0 = cy - th * 0.5 - pad;
+        const y1 = cy + th * 0.5 + pad;
+        if (x1 < 0 || x0 > w || y1 < 0 || y0 > h) return false;
+        for (let i = 0; i < placedBoxes.length; i++) {
+          const b = placedBoxes[i];
+          if (x0 < b.x1 && x1 > b.x0 && y0 < b.y1 && y1 > b.y0) return false;
+        }
+        placedBoxes.push({ x0, y0, x1, y1 });
+        return true;
+      };
+
+      // 1. Urban Land Blocks, Canal Water & Central Courtyard Parks
+      for (let bx = minIx; bx <= maxIx; bx++) {
+        for (let bz = minIz; bz <= maxIz; bz++) {
+          const x0 = bx * CITY_BLOCK_PITCH + 22;
+          const x1 = (bx + 1) * CITY_BLOCK_PITCH - 22;
+          const z0 = bz * CITY_BLOCK_PITCH + 22;
+          const z1 = (bz + 1) * CITY_BLOCK_PITCH - 22;
+          const [sx0, sy0] = toScreen(x0, z0);
+          const [sx1, sy1] = toScreen(x1, z1);
+          const isCanal = bz === CANAL_BLOCK_Z;
+
+          if (isCanal) {
+            ctx.fillStyle = '#072240';
+            ctx.fillRect(sx0 - 16 * v.pxPerMeter, sy0, sx1 - sx0 + 32 * v.pxPerMeter, sy1 - sy0);
+            ctx.strokeStyle = 'rgba(56, 189, 248, 0.25)';
+            ctx.lineWidth = 1.4;
+            ctx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+
+            if (v.pxPerMeter > 0.28) {
+              ctx.strokeStyle = 'rgba(56, 189, 248, 0.12)';
+              ctx.lineWidth = 1;
+              for (let r = 1; r <= 4; r++) {
+                const ry = sy0 + ((sy1 - sy0) * r) / 5;
+                ctx.beginPath();
+                ctx.moveTo(sx0 + 10, ry);
+                ctx.lineTo(sx1 - 10, ry);
+                ctx.stroke();
+              }
+            }
+          } else {
+            ctx.fillStyle = '#0a1222';
+            ctx.fillRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+            ctx.strokeStyle = '#1b2844';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(sx0, sy0, sx1 - sx0, sy1 - sy0);
+
+            // Central Courtyard Park / Green Square inside every block
+            const [cx, cy] = toScreen((bx + 0.5) * CITY_BLOCK_PITCH, (bz + 0.5) * CITY_BLOCK_PITCH);
+            const parkR = 23 * v.pxPerMeter;
+            if (parkR > 3.5) {
+              ctx.fillStyle = '#0f2720';
+              ctx.strokeStyle = 'rgba(34, 197, 94, 0.22)';
+              ctx.lineWidth = 1;
+              ctx.fillRect(cx - parkR, cy - parkR, parkR * 2, parkR * 2);
+              ctx.strokeRect(cx - parkR, cy - parkR, parkR * 2, parkR * 2);
+
+              if (parkR > 8) {
+                // Courtyard fountain / monument circle + four corner trees
+                ctx.fillStyle = '#143849';
+                ctx.beginPath();
+                ctx.arc(cx, cy, Math.max(2, parkR * 0.24), 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.fillStyle = '#144432';
+                const tr = Math.max(1.8, 3.6 * v.pxPerMeter);
+                for (const [tx, ty] of [
+                  [-0.64, -0.64],
+                  [0.64, -0.64],
+                  [-0.64, 0.64],
+                  [0.64, 0.64],
+                ]) {
+                  ctx.beginPath();
+                  ctx.arc(cx + tx * parkR, cy + ty * parkR, tr, 0, Math.PI * 2);
+                  ctx.fill();
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // 2. Curved Streets, Sidewalk Rims, Lane Dividers & Canal Bridges
+      const roadW = Math.max(5, ROAD_WIDTH * v.pxPerMeter);
+      const curbW = roadW + Math.max(2.5, 5.5 * v.pxPerMeter);
+
+      const drawCurvedNetwork = (stroke: string, lw: number, dashed = false) => {
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = lw;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        if (dashed) ctx.setLineDash([Math.max(4, 9 * v.pxPerMeter), Math.max(4, 8 * v.pxPerMeter)]);
+        else ctx.setLineDash([]);
+
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          ctx.beginPath();
+          let started = false;
+          for (let wz = minIz * CITY_BLOCK_PITCH; wz <= (maxIz + 1) * CITY_BLOCK_PITCH; wz += 28) {
+            const wx = evalNsRoadAtZ(ix, wz).centerX;
+            const [mx, my] = toScreen(wx, wz);
+            if (!started) {
+              ctx.moveTo(mx, my);
+              started = true;
+            } else {
+              ctx.lineTo(mx, my);
+            }
+          }
+          ctx.stroke();
+        }
+
+        for (let iz = minIz; iz <= maxIz; iz++) {
+          ctx.beginPath();
+          let started = false;
+          for (let wx = minIx * CITY_BLOCK_PITCH; wx <= (maxIx + 1) * CITY_BLOCK_PITCH; wx += 28) {
+            const wz = evalEwRoadAtX(iz, wx).centerZ;
+            const [mx, my] = toScreen(wx, wz);
+            if (!started) {
+              ctx.moveTo(mx, my);
+              started = true;
+            } else {
+              ctx.lineTo(mx, my);
+            }
+          }
+          ctx.stroke();
+        }
+        ctx.setLineDash([]);
+      };
+
+      drawCurvedNetwork('#202d4a', curbW);
+      drawCurvedNetwork('#121a2f', roadW);
+      if (v.pxPerMeter > 0.34) {
+        drawCurvedNetwork('rgba(148, 163, 184, 0.22)', Math.max(0.8, 1.2 * v.pxPerMeter), true);
+      }
+
+      // Highlight Bridge Spans over the Canal
+      if (CANAL_BLOCK_Z >= minIz && CANAL_BLOCK_Z <= maxIz) {
+        const zStart = CANAL_BLOCK_Z * CITY_BLOCK_PITCH + 20;
+        const zEnd = (CANAL_BLOCK_Z + 1) * CITY_BLOCK_PITCH - 20;
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          const midZ = (zStart + zEnd) * 0.5;
+          const cx = evalNsRoadAtZ(ix, midZ).centerX;
+          const [bx0, by0] = toScreen(cx, zStart);
+          const [bx1, by1] = toScreen(cx, zEnd);
+          ctx.strokeStyle = '#38bdf8';
+          ctx.lineWidth = curbW + 2;
+          ctx.beginPath();
+          ctx.moveTo(bx0, by0);
+          ctx.lineTo(bx1, by1);
+          ctx.stroke();
+
+          ctx.strokeStyle = '#1b2844';
+          ctx.lineWidth = roadW;
+          ctx.beginPath();
+          ctx.moveTo(bx0, by0);
+          ctx.lineTo(bx1, by1);
+          ctx.stroke();
+        }
+      }
+
+      // 3. Detailed Architectural Building Footprints & Parks on Every Quadrant
+      for (let i = 0; i < visiblePlots.length; i++) {
+        const plot = visiblePlots[i];
+        if (plot.bz === CANAL_BLOCK_Z) continue;
+        const [px, py] = toScreen(plot.worldX, plot.worldZ);
+        const palette = CATEGORY_COLORS[plot.category];
+        const m = v.pxPerMeter;
+
+        if (plot.archIdx === 53) {
+          // Luna-Park Amusement Park
+          drawRotatedRect(ctx, px, py, 64 * m, 60 * m, plot.rotY, '#102d24', '#22c55e', 1);
+          if (m > 0.22) {
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.rotate(-plot.rotY);
+            ctx.strokeStyle = '#f43f5e';
+            ctx.lineWidth = Math.max(1.2, 2.2 * m);
+            ctx.beginPath();
+            ctx.arc(-9.6 * m, -5.8 * m, Math.max(3, 8 * m), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.strokeStyle = '#38bdf8';
+            ctx.beginPath();
+            ctx.arc(-10.4 * m, 8.2 * m, Math.max(2, 4.5 * m), 0, Math.PI * 2);
+            ctx.stroke();
+            ctx.restore();
+          }
+        } else if (plot.archIdx === 56) {
+          // Cathedral
+          drawRotatedRect(ctx, px, py, 50 * m, 56 * m, plot.rotY, '#1b2a47', '#38bdf8', 1);
+          if (m > 0.24) {
+            ctx.fillStyle = '#fbbf24';
+            ctx.beginPath();
+            ctx.arc(px, py, Math.max(2.5, 6.5 * m), 0, Math.PI * 2);
+            ctx.fill();
+          }
+        } else if (plot.archIdx === 57 || plot.archIdx === 58) {
+          // Private Cottage Plot with garden
+          drawRotatedRect(ctx, px, py, 54 * m, 52 * m, plot.rotY, '#102921');
+          drawRotatedRect(ctx, px, py, 24 * m, 22 * m, plot.rotY, '#2b2436', '#475569', 1);
+        } else if (plot.category === 'residential') {
+          // Multi-story L-shaped courtyard apartments
+          drawRotatedRect(ctx, px, py, 58 * m, 56 * m, plot.rotY, '#0e192f');
+          ctx.save();
+          ctx.translate(px, py);
+          ctx.rotate(-plot.rotY);
+          ctx.fillStyle = palette.fill;
+          ctx.fillRect(-24 * m, -20 * m, 48 * m, 18 * m);
+          ctx.fillRect(-24 * m, -2 * m, 17 * m, 22 * m);
+          ctx.fillStyle = palette.roof;
+          ctx.fillRect(-22 * m, -18 * m, 44 * m, 14 * m);
+          if (m > 0.42) {
+            ctx.fillStyle = 'rgba(251, 191, 36, 0.35)';
+            ctx.fillRect(-16 * m, -14 * m, 6 * m, 3 * m);
+            ctx.fillRect(6 * m, -14 * m, 6 * m, 3 * m);
+          }
+          ctx.restore();
+        } else if (plot.archIdx === 2 || plot.archIdx === 22 || plot.archIdx === 23) {
+          // Gas Station Forecourt + Canopy
+          drawRotatedRect(ctx, px, py, 58 * m, 54 * m, plot.rotY, '#111b30');
+          drawRotatedRect(ctx, px, py, 32 * m, 16 * m, plot.rotY, '#0d3b46', '#22d3ee', 1.1);
+        } else {
+          // Standard Commercial / Civic / Food Footprint
+          drawRotatedRect(ctx, px, py, 54 * m, 52 * m, plot.rotY, '#0f1a30');
+          drawRotatedRect(
+            ctx,
+            px,
+            py,
+            40 * m,
+            34 * m,
+            plot.rotY,
+            palette.fill,
+            'rgba(148, 163, 184, 0.22)',
+            0.9
+          );
+          if (m > 0.34) {
+            drawRotatedRect(ctx, px, py, 24 * m, 20 * m, plot.rotY, palette.roof);
+          }
+        }
+      }
+
+      // 4. Transit Routes (Marshrutki, Buses, Trams) & Stops Overlay
+      if (transitVisible) {
+        const routeSeen = new Set<string>();
+        const corridorOffsets = new Map<string, number>();
+
+        for (let rIdx = 0; rIdx < TRANSIT_ROUTES.length; rIdx++) {
+          const route = TRANSIT_ROUTES[rIdx];
+          if (routeSeen.has(route.id)) continue;
+          routeSeen.add(route.id);
+
+          const isNs = route.axis === 'ns';
+          const refCenterLine = Math.round((isNs ? v.centerX : v.centerZ) / CITY_BLOCK_PITCH);
+          const lineIdx = pickCorridorLineForRoute(route, refCenterLine);
+          const corrKey = `${route.axis}:${lineIdx}`;
+          const stackCount = corridorOffsets.get(corrKey) ?? 0;
+          corridorOffsets.set(corrKey, stackCount + 1);
+          const latShift = (stackCount - 1) * 3.4;
+
+          const bounds = getRouteTerminalBounds(
+            route,
+            route.axis,
+            lineIdx,
+            isNs ? v.centerZ : v.centerX
+          );
+          const startAlong = Math.max(bounds.minAlong, (isNs ? minIz : minIx) * CITY_BLOCK_PITCH);
+          const endAlong = Math.min(bounds.maxAlong, (isNs ? maxIz + 1 : maxIx + 1) * CITY_BLOCK_PITCH);
+          if (endAlong <= startAlong) continue;
+
+          ctx.save();
+          ctx.strokeStyle = route.accentHex;
+          ctx.globalAlpha = 0.78;
+          ctx.lineWidth = route.category === 'tram' ? 2.8 : 2.1;
+          if (route.category === 'marshrutka') ctx.setLineDash([7, 4]);
+          else ctx.setLineDash([]);
+
+          ctx.beginPath();
+          let started = false;
+          let midWx = 0;
+          let midWz = 0;
+          const midAlong = (startAlong + endAlong) * 0.5;
+          for (let a = startAlong; a <= endAlong; a += 26) {
+            const wx = isNs ? evalNsRoadAtZ(lineIdx, a).centerX + latShift : a;
+            const wz = isNs ? a : evalEwRoadAtX(lineIdx, a).centerZ + latShift;
+            if (Math.abs(a - midAlong) < 28) {
+              midWx = wx;
+              midWz = wz;
+            }
+            const [sx, sy] = toScreen(wx, wz);
+            if (!started) {
+              ctx.moveTo(sx, sy);
+              started = true;
+            } else {
+              ctx.lineTo(sx, sy);
+            }
+          }
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.globalAlpha = 1;
+
+          // Route number tag on map
+          if (v.pxPerMeter > 0.25 && (midWx !== 0 || midWz !== 0)) {
+            const [lx, ly] = toScreen(midWx, midWz);
+            if (tryReserveLabelBox(lx, ly, 38, 16)) {
+              ctx.fillStyle = route.badgeBgHex;
+              ctx.fillRect(lx - 18, ly - 8, 36, 16);
+              ctx.strokeStyle = route.accentHex;
+              ctx.lineWidth = 1;
+              ctx.strokeRect(lx - 18, ly - 8, 36, 16);
+              ctx.fillStyle = route.badgeTextHex;
+              ctx.font = 'bold 9.5px "Plus Jakarta Sans", sans-serif';
+              ctx.textAlign = 'center';
+              ctx.textBaseline = 'middle';
+              ctx.fillText(route.number, lx, ly + 0.5);
+            }
+          }
+          ctx.restore();
+        }
+
+        // Tram rail indicators & Bus/Marshrutka Stops
+        if (st.busStops) {
+          for (let i = 0; i < st.busStops.length; i++) {
+            const [bx, by] = toScreen(st.busStops[i].worldX, st.busStops[i].worldZ);
+            ctx.fillStyle = '#facc15';
+            ctx.strokeStyle = '#070b14';
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(bx - 3, by - 3, 6, 6);
+            ctx.strokeRect(bx - 3, by - 3, 6, 6);
+          }
+        }
+
+        // Metro Stations
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          for (let iz = minIz; iz <= maxIz; iz++) {
+            if (iz === CANAL_BLOCK_Z) continue;
+            if (!hasTramLine('ns', ix) && Math.abs(ix) % 2 !== 0) continue;
+            const [mx, my] = toScreen(ix * CITY_BLOCK_PITCH - 24, iz * CITY_BLOCK_PITCH + 52);
+            if (mx < -20 || mx > w + 20 || my < -20 || my > h + 20) continue;
+            ctx.fillStyle = '#9333ea';
+            ctx.strokeStyle = '#ffffff';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.arc(mx, my, 6.5, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#ffffff';
+            ctx.font = 'bold 8.5px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('M', mx, my + 0.5);
+          }
+        }
+      }
+
+      // 5. Filtered POI Icons & Clean Readable Venue Labels
+      for (let i = 0; i < visiblePlots.length; i++) {
+        const plot = visiblePlots[i];
+        if (!plot.isSearchable || plot.bz === CANAL_BLOCK_Z) continue;
+        if (plot.bx === 0 && plot.bz === -2 && plot.q === 0) continue;
+
+        const mappedCat: AtlasFilterCategory =
+          plot.category === 'food_shop'
+            ? 'food_shop'
+            : plot.category === 'service'
+              ? 'service'
+              : plot.category === 'leisure' || plot.category === 'civic'
+                ? 'leisure'
+                : 'home_vehicle';
+        if (activeCat !== 'all' && mappedCat !== activeCat) continue;
+
+        const [px, py] = toScreen(plot.worldX, plot.worldZ);
+        if (px < -24 || px > w + 24 || py < -24 || py > h + 24) continue;
+        const isSel = selectedKey === plot.key;
+        const col = CATEGORY_COLORS[plot.category].accent;
+
+        ctx.save();
+        ctx.translate(px, py);
+        if (isSel) {
+          ctx.strokeStyle = '#00f2ff';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 12, 0, Math.PI * 2);
+          ctx.stroke();
+        }
+        ctx.fillStyle = col;
+        ctx.strokeStyle = '#070b14';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.arc(0, 0, isSel ? 6.2 : 4.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+
+        if (v.pxPerMeter > 0.38 || isSel) {
+          ctx.font = isSel
+            ? 'bold 11px "Plus Jakarta Sans", sans-serif'
+            : '600 10px "Plus Jakarta Sans", sans-serif';
+          const textW = ctx.measureText(plot.shortTag).width + 10;
+          if (isSel || tryReserveLabelBox(px, py - 14, textW, 14)) {
+            ctx.fillStyle = isSel ? '#00f2ff' : '#e2e8f0';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(plot.shortTag, px, py - 13);
+          }
+        }
+      }
+
+      // 6. Street & District Name Overlays (Cleanly Avoids Overlapping Markers)
+      if (v.pxPerMeter > 0.24) {
+        ctx.font = '600 10.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        for (let ix = minIx; ix <= maxIx; ix++) {
+          const street = getNsStreetName(ix);
+          const wx = evalNsRoadAtZ(ix, v.centerZ).centerX;
+          const [sx, sy] = toScreen(wx, Math.floor(v.centerZ / CITY_BLOCK_PITCH) * CITY_BLOCK_PITCH + 130);
+          const tw = ctx.measureText(street).width + 12;
+          if (tryReserveLabelBox(sx, sy, tw, 16)) {
+            ctx.fillStyle = 'rgba(7, 11, 20, 0.85)';
+            ctx.fillRect(sx - tw * 0.5, sy - 8, tw, 16);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(street, sx, sy);
+          }
+        }
+        for (let iz = minIz; iz <= maxIz; iz++) {
+          const street = getEwStreetName(iz);
+          const wz = evalEwRoadAtX(iz, v.centerX).centerZ;
+          const [sx, sy] = toScreen(Math.floor(v.centerX / CITY_BLOCK_PITCH) * CITY_BLOCK_PITCH + 130, wz);
+          const tw = ctx.measureText(street).width + 12;
+          if (tryReserveLabelBox(sx, sy, tw, 16)) {
+            ctx.fillStyle = 'rgba(7, 11, 20, 0.85)';
+            ctx.fillRect(sx - tw * 0.5, sy - 8, tw, 16);
+            ctx.fillStyle = '#94a3b8';
+            ctx.fillText(street, sx, sy);
+          }
+        }
+      }
+
+      // 7. Active GPS Waypoint Target & Line from Player
+      {
+        const [px, py] = toScreen(st.playerWorldX, st.playerWorldZ);
+        const [wx, wy] = toScreen(st.waypointWorldX, st.waypointWorldZ);
+        ctx.strokeStyle = 'rgba(0, 242, 255, 0.45)';
+        ctx.lineWidth = 1.8;
+        ctx.setLineDash([5, 5]);
+        ctx.beginPath();
+        ctx.moveTo(px, py);
+        ctx.lineTo(wx, wy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.strokeStyle = '#00f2ff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(wx, wy, 8, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = '#00f2ff';
+        ctx.beginPath();
+        ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 8. Player Home Pin (always visible if category is all or home_vehicle)
+      if (activeCat === 'all' || activeCat === 'home_vehicle') {
+        const [hx, hy] = toScreen(homeAnchor.worldX, homeAnchor.worldZ);
+        ctx.save();
+        ctx.translate(hx, hy);
+        ctx.fillStyle = '#22c55e';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(0, -9);
+        ctx.lineTo(8.5, -1);
+        ctx.lineTo(5.5, -1);
+        ctx.lineTo(5.5, 7.5);
+        ctx.lineTo(-5.5, 7.5);
+        ctx.lineTo(-5.5, -1);
+        ctx.lineTo(-8.5, -1);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillStyle = '#dcfce7';
+        ctx.fillText('Мой дом · Кв. 42', 0, 21);
+        ctx.restore();
+      }
+
+      // 9. Pulsing Parked Vehicle Beacon (always visible if parked)
+      if (parkedVehicle && (activeCat === 'all' || activeCat === 'home_vehicle')) {
+        const [bx, by] = toScreen(parkedVehicle.worldX, parkedVehicle.worldZ);
+        const pulse = (performance.now() * 0.00145) % 1;
+        ctx.save();
+        ctx.translate(bx, by);
+        ctx.strokeStyle = `rgba(255, 46, 147, ${(1 - pulse) * 0.92})`;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7 + pulse * 19, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = '#ff2e93';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 7.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px monospace';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('P', 0, 0.5);
+
+        const distM = Math.round(
+          Math.hypot(parkedVehicle.worldX - st.playerWorldX, parkedVehicle.worldZ - st.playerWorldZ)
+        );
+        ctx.fillStyle = '#fda4af';
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        ctx.textBaseline = 'alphabetic';
+        ctx.fillText(
+          `${parkedVehicle.kind === 'marshrutka' ? 'Маршрутка' : 'Мотоцикл'} · ${distM} м`,
+          0,
+          -15
+        );
+        ctx.restore();
+      }
+
+      // 10. Player Position Chevron
+      {
+        const [px, py] = toScreen(st.playerWorldX, st.playerWorldZ);
+        ctx.save();
+        ctx.translate(px, py);
+        ctx.rotate(-st.playerHeadingYaw);
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#00f2ff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -10);
+        ctx.lineTo(7.5, 7.5);
+        ctx.lineTo(0, 3.5);
+        ctx.lineTo(-7.5, 7.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      ctx.restore();
+      rafId = requestAnimationFrame(render);
+    };
+
+    rafId = requestAnimationFrame(render);
+    return () => {
+      disposed = true;
+      cancelAnimationFrame(rafId);
+    };
+  }, [isOpen, gpsRef, homeAnchor, parkedVehicle]);
+
+  if (!isOpen) return null;
+
+  const zoomBy = (factor: number) => {
+    viewRef.current.pxPerMeter = Math.max(0.16, Math.min(2.4, viewRef.current.pxPerMeter * factor));
+  };
+
+  const focusLocation = (wx: number, wz: number, key: string | null, zoomMin = 0.65) => {
+    viewRef.current.centerX = wx;
+    viewRef.current.centerZ = wz;
+    viewRef.current.pxPerMeter = Math.max(viewRef.current.pxPerMeter, zoomMin);
+    setSelectedPlaceKey(key);
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-[#050914] flex flex-col text-slate-100 select-none"
+      onPointerDown={(e) => e.stopPropagation()}
+    >
+      {/* Top Bar: Clean 3-zone header */}
+      <header className="flex items-center justify-between gap-8 px-6 py-3 border-b border-white/10 bg-[#070c18]">
+        <h2 className="text-lg font-display font-bold tracking-tight text-white whitespace-nowrap shrink-0">
+          Карта города
+        </h2>
+
+        <div className="flex items-center gap-2 overflow-x-auto">
+          <button
+            type="button"
+            onClick={() => focusLocation(gpsRef.current.playerWorldX, gpsRef.current.playerWorldZ, null, 0.52)}
+            className="px-3 py-1.5 rounded-md bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-cyan-300 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Где я
+          </button>
+          <button
+            type="button"
+            onClick={() => focusLocation(homeAnchor.worldX, homeAnchor.worldZ, 'home_anchor', 0.68)}
+            className="px-3 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-xs font-semibold text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Мой дом
+          </button>
+          {parkedVehicle && (
+            <button
+              type="button"
+              onClick={() => {
+                focusLocation(parkedVehicle.worldX, parkedVehicle.worldZ, 'parked_vehicle_pin', 0.72);
+                onSetWaypoint(parkedVehicle.worldX, parkedVehicle.worldZ);
+              }}
+              className="px-3 py-1.5 rounded-md bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/50 text-xs font-semibold text-pink-200 whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              Найти {parkedVehicle.kind === 'marshrutka' ? 'маршрутку' : 'байк'}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowTransitLines((prev) => !prev)}
+            className={`px-3 py-1.5 rounded-md border text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+              showTransitLines
+                ? 'bg-amber-400/20 border-amber-400/50 text-amber-200'
+                : 'bg-slate-800 border-white/10 text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            Маршрутки и остановки
+          </button>
+          <div className="inline-flex items-center rounded-md bg-slate-800 border border-white/10 shrink-0">
+            <button
+              type="button"
+              onClick={() => zoomBy(0.8)}
+              className="px-2.5 py-1.5 text-xs font-bold hover:text-cyan-300 cursor-pointer"
+              aria-label="Уменьшить масштаб"
+            >
+              −
+            </button>
+            <button
+              type="button"
+              onClick={() => zoomBy(1.25)}
+              className="px-2.5 py-1.5 text-xs font-bold hover:text-cyan-300 cursor-pointer"
+              aria-label="Увеличить масштаб"
+            >
+              +
+            </button>
+          </div>
+        </div>
+
+        <button
+          type="button"
+          onClick={onClose}
+          className="px-4 py-1.5 rounded-md bg-cyan-400 hover:bg-cyan-300 text-slate-950 text-xs font-bold whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          Закрыть [Esc]
+        </button>
+      </header>
+
+      {/* Main Split Workspace: Left Navigator Directory + Right Interactive Night Atlas */}
+      <div className="flex-1 min-h-0 flex">
+        {/* Left Directory & Filter Sidebar */}
+        <aside className="w-80 lg:w-96 border-r border-white/10 bg-[#070c18] flex flex-col shrink-0">
+          <div className="p-4 border-b border-white/10 space-y-3">
+            <div className="relative">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Поиск места, АЗС, района..."
+                className="w-full rounded-lg bg-[#0c1425] border border-white/15 px-3 py-2 pr-8 text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white text-sm px-1 cursor-pointer"
+                  aria-label="Очистить поиск"
+                >
+                  ×
+                </button>
+              )}
+            </div>
+
+            <div className="flex flex-wrap gap-1.5">
+              {CATEGORY_TABS.map((tab) => {
+                const active = categoryFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    onClick={() => setCategoryFilter(tab.id)}
+                    className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                      active
+                        ? 'bg-cyan-400 text-slate-950'
+                        : 'bg-[#0c1425] text-slate-300 hover:bg-slate-800 border border-white/10'
+                    }`}
+                  >
+                    {tab.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Scrollable Directory List */}
+          <div className="flex-1 overflow-y-auto divide-y divide-white/[0.06]">
+            {filteredDirectory.length === 0 ? (
+              <div className="p-6 text-center text-xs text-slate-400">
+                Ничего не найдено по запросу. Попробуйте сбросить фильтр.
+              </div>
+            ) : (
+              filteredDirectory.map((place) => {
+                const isSelected = selectedPlaceKey === place.key;
+                return (
+                  <div
+                    key={place.key}
+                    className={`px-4 py-3 flex items-center justify-between gap-3 transition-colors ${
+                      isSelected ? 'bg-cyan-500/12' : 'hover:bg-white/[0.03]'
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => focusLocation(place.worldX, place.worldZ, place.key, 0.72)}
+                      className="min-w-0 flex-1 text-left cursor-pointer"
+                    >
+                      <div className="text-xs font-semibold text-white truncate">
+                        {place.title}
+                      </div>
+                      <div className="mt-1 flex items-center gap-1.5 text-[11px] text-slate-400 truncate">
+                        <span style={{ color: place.accentColor }}>{place.kindLabel}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="truncate">{place.district}</span>
+                        <span aria-hidden="true">·</span>
+                        <span className="font-mono-num text-slate-300 shrink-0">
+                          {place.distMeters} м
+                        </span>
+                      </div>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        focusLocation(place.worldX, place.worldZ, place.key, 0.72);
+                        onSetWaypoint(place.worldX, place.worldZ);
+                      }}
+                      className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-[11px] font-semibold text-cyan-300 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                    >
+                      Маршрут
+                    </button>
+                  </div>
+                );
+              })
+            )}
+          </div>
+        </aside>
+
+        {/* Right Full Interactive Map Canvas */}
+        <div className="relative flex-1 overflow-hidden">
+          <canvas
+            ref={canvasRef}
+            className="w-full h-full block cursor-grab active:cursor-grabbing"
+            onWheel={(e) => {
+              e.preventDefault();
+              zoomBy(e.deltaY < 0 ? 1.15 : 0.87);
+            }}
+            onPointerDown={(e) => {
+              viewRef.current.dragging = true;
+              viewRef.current.moved = false;
+              viewRef.current.lastClientX = e.clientX;
+              viewRef.current.lastClientY = e.clientY;
+            }}
+            onPointerMove={(e) => {
+              const canvas = canvasRef.current;
+              if (canvas) {
+                const rect = canvas.getBoundingClientRect();
+                const sx = e.clientX - rect.left;
+                const sy = e.clientY - rect.top;
+                const wx =
+                  viewRef.current.centerX + (sx - rect.width * 0.5) / viewRef.current.pxPerMeter;
+                const wz =
+                  viewRef.current.centerZ + (sy - rect.height * 0.5) / viewRef.current.pxPerMeter;
+                setCursorCoords({
+                  district: getDistrictName(wx, wz),
+                  x: Math.round(wx),
+                  z: Math.round(wz),
+                });
+              }
+              if (!viewRef.current.dragging) return;
+              const dx = e.clientX - viewRef.current.lastClientX;
+              const dy = e.clientY - viewRef.current.lastClientY;
+              if (Math.hypot(dx, dy) > 3) viewRef.current.moved = true;
+              viewRef.current.lastClientX = e.clientX;
+              viewRef.current.lastClientY = e.clientY;
+              viewRef.current.centerX -= dx / viewRef.current.pxPerMeter;
+              viewRef.current.centerZ -= dy / viewRef.current.pxPerMeter;
+            }}
+            onPointerUp={(e) => {
+              const wasClick = viewRef.current.dragging && !viewRef.current.moved;
+              viewRef.current.dragging = false;
+              if (wasClick && canvasRef.current) {
+                const rect = canvasRef.current.getBoundingClientRect();
+                const sx = e.clientX - rect.left;
+                const sy = e.clientY - rect.top;
+                const wx =
+                  viewRef.current.centerX + (sx - rect.width * 0.5) / viewRef.current.pxPerMeter;
+                const wz =
+                  viewRef.current.centerZ + (sy - rect.height * 0.5) / viewRef.current.pxPerMeter;
+                onSetWaypoint(wx, wz);
+              }
+            }}
+            onPointerLeave={() => {
+              viewRef.current.dragging = false;
+            }}
+          />
+
+          {/* Compact Bottom Legend & Live Coordinates */}
+          <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-3 px-4 py-2 rounded-lg bg-[#070c18]/92 border border-white/10 text-[11px] text-slate-300">
+            <span>Клик по карте задаёт GPS</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-emerald-300">Мой дом</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-pink-300">Транспорт</span>
+            <span aria-hidden="true">·</span>
+            <span className="text-yellow-300">Остановки и маршруты</span>
+            {cursorCoords && (
+              <>
+                <span aria-hidden="true">·</span>
+                <span className="text-slate-400 font-mono-num">
+                  {cursorCoords.district} ({cursorCoords.x}, {cursorCoords.z})
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+};
