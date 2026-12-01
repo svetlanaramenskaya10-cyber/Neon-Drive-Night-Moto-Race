@@ -169,14 +169,14 @@ export function buildNightCityEnvironment(
   scene.add(highwayGroup);
   scene.add(garageGroup);
 
-  const ambientLight = new THREE.AmbientLight(0x362e66, 0.98);
+  const ambientLight = new THREE.AmbientLight(0x221b3e, 0.68);
   scene.add(ambientLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x7c8ae6, 0x1f143a, 1.4);
+  const hemiLight = new THREE.HemisphereLight(0x6c79a8, 0x1a1030, 1.12);
   hemiLight.position.set(0, 80, 0);
   scene.add(hemiLight);
 
-  const moonDirLight = new THREE.DirectionalLight(0xb4c6ff, 1.4);
+  const moonDirLight = new THREE.DirectionalLight(0xa8c0ff, 1.18);
   moonDirLight.position.set(-38, 66, 28);
   highwayGroup.add(moonDirLight);
 
@@ -735,7 +735,7 @@ export function buildNightCityEnvironment(
       map: roadTexture,
       emissiveMap: roadEmissiveTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.42,
       roughness: 0.78,
       metalness: 0.08,
     })
@@ -980,7 +980,7 @@ export function buildNightCityEnvironment(
     new THREE.MeshStandardMaterial({
       color: 0xeef2ff,
       emissive: 0x5c647d,
-      emissiveIntensity: 0.28,
+      emissiveIntensity: 0.34,
       roughness: 0.72,
     })
   );
@@ -2145,7 +2145,7 @@ export function buildNightCityEnvironment(
       map: windowTex,
       emissiveMap: windowTex,
       emissive: 0xffffff,
-      emissiveIntensity: 1.15,
+      emissiveIntensity: 1.24,
       vertexColors: true,
       roughness: 0.84,
       metalness: 0.08,
@@ -2180,7 +2180,7 @@ export function buildNightCityEnvironment(
       map: tinyDataTex,
       emissiveMap: tinyDataTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.92,
+      emissiveIntensity: 1.02,
       roughness: 0.45,
       metalness: 0.1,
     })
@@ -2203,7 +2203,7 @@ export function buildNightCityEnvironment(
       map: tinyDataTex,
       emissiveMap: tinyDataTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.84,
+      emissiveIntensity: 0.92,
       roughness: 0.38,
       metalness: 0.08,
     })
@@ -3309,26 +3309,26 @@ export function buildNightCityEnvironment(
       activeHighwayFogHex = 0x2c1635;
       activeHighwayFogDensity = 0.0029;
       moonDirLight.color.setHex(0xff9e5e);
-      moonDirLight.intensity = 1.56;
+      moonDirLight.intensity = 1.44;
       hemiLight.color.setHex(0xd97757);
       hemiLight.groundColor.setHex(0x281532);
-      hemiLight.intensity = 1.38;
+      hemiLight.intensity = 1.24;
     } else if (preset === 'rain') {
       activeHighwayFogHex = 0x111528;
       activeHighwayFogDensity = 0.0045;
       moonDirLight.color.setHex(0x7c93c9);
-      moonDirLight.intensity = 1.08;
+      moonDirLight.intensity = 0.88;
       hemiLight.color.setHex(0x5264a8);
       hemiLight.groundColor.setHex(0x121428);
-      hemiLight.intensity = 1.18;
+      hemiLight.intensity = 1.04;
     } else {
       activeHighwayFogHex = highwayFogHex;
       activeHighwayFogDensity = preset === 'wet' ? 0.0034 : 0.0031;
-      moonDirLight.color.setHex(0xb4c6ff);
-      moonDirLight.intensity = 1.4;
-      hemiLight.color.setHex(0x7c8ae6);
-      hemiLight.groundColor.setHex(0x1f143a);
-      hemiLight.intensity = 1.4;
+      moonDirLight.color.setHex(0xa8c0ff);
+      moonDirLight.intensity = 1.18;
+      hemiLight.color.setHex(0x6c79a8);
+      hemiLight.groundColor.setHex(0x1a1030);
+      hemiLight.intensity = 1.12;
     }
 
     if (highwayBaseBuilt) {
@@ -3431,12 +3431,12 @@ export function buildNightCityEnvironment(
     garageGroup.visible = isGarage;
     highwayGroup.visible = !isGarage;
     scene.environment = envReflectionsEnabled ? studioEnvTex : null;
-    scene.environmentIntensity = isGarage ? 1.08 : 0.98;
+    scene.environmentIntensity = isGarage ? 1.04 : 0.82;
 
     if (isGarage) {
-      hemiLight.color.setHex(0x7c8ae6);
-      hemiLight.groundColor.setHex(0x1f143a);
-      hemiLight.intensity = 1.22;
+      hemiLight.color.setHex(0x6c79a8);
+      hemiLight.groundColor.setHex(0x1a1030);
+      hemiLight.intensity = 1.16;
       bgColor.setHex(garageSkyHex);
       fog.color.setHex(garageSkyHex);
       fog.density = 0.016;

@@ -4251,7 +4251,7 @@ export default function App({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = startInHighway ? 1.34 : 1.18;
+    renderer.toneMappingExposure = startInHighway ? 1.25 : 1.15;
 
     const canvasEl = renderer.domElement;
     canvasEl.className = 'block w-full h-full outline-none';
@@ -4276,12 +4276,12 @@ export default function App({
       const h = Math.max(1, mount.clientHeight || window.innerHeight);
       const nextComposer = new EffectComposer(renderer);
       nextComposer.addPass(new RenderPass(scene, camera));
-      // Balanced HDR bloom without overexposure (threshold 1.22)
+      // Balanced HDR bloom without grey wash (threshold 1.28)
       const nextBloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 3)), Math.max(1, Math.floor(h / 3))),
-        0.38,
-        0.3,
-        1.22
+        0.42,
+        0.32,
+        1.28
       );
       nextComposer.addPass(nextBloom);
       nextComposer.setSize(w, h);
@@ -4916,14 +4916,14 @@ export default function App({
       if (mode === 'garage') {
         renderer.toneMappingExposure = THREE.MathUtils.damp(
           renderer.toneMappingExposure,
-          1.18,
+          1.15,
           6,
           dt
         );
         if (bloomPass) {
           bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.45, 6, dt);
           bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.34, 6, dt);
-          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.88, 6, dt);
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.92, 6, dt);
         }
 
         if (!sim.isDraggingTurntable) {
@@ -5003,14 +5003,14 @@ export default function App({
       }
       renderer.toneMappingExposure = THREE.MathUtils.damp(
         renderer.toneMappingExposure,
-        1.34,
+        1.25,
         6,
         dt
       );
       if (bloomPass) {
-        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.38, 6, dt);
-        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.3, 6, dt);
-        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.22, 6, dt);
+        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.42, 6, dt);
+        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.32, 6, dt);
+        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.28, 6, dt);
       }
 
       const activeBikeId = stateRefs.current.bikeId;
@@ -7465,7 +7465,7 @@ export default function App({
                 }
               }
 
-              if (!car.isEmergency && !convoyFollowThrough && distToStop > 0.4 && distToStop < 38) {
+              if (!car.isEmergency && car.convoyId === 0 && !convoyFollowThrough && distToStop > 0.4 && distToStop < 38) {
                 if (sig === 'red' || sig === 'yellow') {
                   const stopSpd = distToStop < 4.2 ? 0 : Math.min(car.baseSpeed, distToStop * 2.1);
                   if (stopSpd < targetCarSpeed) targetCarSpeed = stopSpd;
@@ -7991,11 +7991,11 @@ export default function App({
 
           if (distCarToPlayer > 275) {
             if (car.convoyId > 0) {
-              if (car.convoyRole === 'lead' && distCarToPlayer > 505) {
+              if (car.convoyRole === 'lead' && distCarToPlayer > 335) {
                 const allConvoyFar = traffic.every(
                   (other) =>
                     other.convoyId !== car.convoyId ||
-                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 310
+                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 225
                 );
                 if (allConvoyFar) {
                   entityFactory.respawnTrafficVehicleInCity(
@@ -10235,38 +10235,40 @@ export default function App({
       {screenMode === 'highway' && !zenMode && !isGameOver && (
         <>
           {/* Minimalist Top-Left Speedometer + USD Balance (+ Active Shift Trackers) */}
-          <div className="pointer-events-none absolute top-4 left-4 sm:left-6 z-20 space-y-2">
-            <div className="flex flex-wrap items-center gap-3">
+          <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1.5">
+            <div className="flex flex-wrap items-center gap-1.5">
               {cameraMode !== CameraMode.Cockpit && (
-                <div className="inline-flex items-baseline gap-1.5 px-3 py-1.5 rounded-xl bg-[#080a16] border border-white/15 shadow-lg">
-                  <span className="font-display font-black text-2xl sm:text-3xl tracking-wider font-mono-num text-white">
+                <div className="inline-flex items-baseline gap-1 px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-white/15 shadow-lg">
+                  <span className="font-display font-black text-base sm:text-lg tracking-wider font-mono-num tabular-nums leading-none text-white">
                     {speedKmh < 0 ? `R ${Math.abs(speedKmh)}` : speedKmh}
                   </span>
-                  <span className="text-[11px] font-bold tracking-wider text-cyan-300">КМ/Ч</span>
+                  <span className="text-[10px] font-bold tracking-wider text-cyan-300 leading-none">
+                    КМ/Ч
+                  </span>
                   {playerVehicleMode === 'on_foot' && (
-                    <span className="ml-1.5 text-[11px] font-semibold text-emerald-300">
+                    <span className="ml-1 text-[10px] font-semibold text-emerald-300 leading-none">
                       {isSprintingOnFoot ? 'БЕГ' : Math.abs(speedKmh) > 1 ? 'ШАГ' : 'ПЕШКОМ'}
                     </span>
                   )}
                 </div>
               )}
 
-              <div className="inline-flex items-center px-3 py-1.5 rounded-xl bg-[#080a16] border border-amber-400/40 shadow-lg">
-                <span className="font-display font-black text-lg sm:text-xl font-mono-num text-amber-300">
+              <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-amber-400/40 shadow-lg">
+                <span className="font-display font-black text-sm sm:text-base font-mono-num tabular-nums leading-none text-amber-300">
                   {formatUsd(tuningCredits)}
                 </span>
               </div>
 
               {isFuelEmptyUi && !towCutsceneUi && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-[#080a16] border border-rose-500/70 text-xs font-bold text-rose-300 animate-pulse">
-                  <Fuel className="w-3.5 h-3.5" />
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#080a16]/90 border border-rose-500/70 text-[10px] font-bold text-rose-300 animate-pulse">
+                  <Fuel className="w-3 h-3" />
                   <span>БАК ПУСТ</span>
                 </span>
               )}
             </div>
 
             {playerVehicleMode === 'on_foot' && playerLocation === 'interior' && (
-              <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#080a16] border border-emerald-400/50 text-[11px] font-semibold text-emerald-200">
+              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#080a16]/88 backdrop-blur-sm border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
                 <Home className="w-3 h-3 text-emerald-300" />
                 <span>
                   ДОМ №12 · Подъезд {PLAYER_HOME_ANCHOR.porchNumber} · Кв.{' '}
@@ -10276,7 +10278,7 @@ export default function App({
             )}
 
             {venueHudStatus && (
-              <div className="text-xs font-mono-num text-emerald-300 font-semibold">
+              <div className="text-[11px] font-mono-num text-emerald-300 font-semibold leading-tight">
                 {venueHudStatus.mode === 'cooldown'
                   ? `${venueHudStatus.chainName} · Обслужено · Повтор через ${venueHudStatus.cooldownSec} с · [W] выезд`
                   : venueHudStatus.venueType === 'sto'
@@ -10361,19 +10363,19 @@ export default function App({
           {/* Minimalist Top-Right FM Radio Station + Menu [M] Button */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto absolute top-4 right-4 sm:right-6 z-30 flex items-center gap-2"
+            className="pointer-events-auto absolute top-2.5 right-3 z-30 flex items-center gap-1.5"
           >
-            <div className="inline-flex items-center gap-2 px-3 py-2 rounded-xl bg-[#080a16] border border-white/15 shadow-lg">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-white/15 shadow-lg">
               <button
                 onClick={toggleMusic}
                 title={musicEnabled ? 'Выключить FM-радио' : 'Включить FM-радио'}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold cursor-pointer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold cursor-pointer"
               >
                 <Music
-                  className={`w-3.5 h-3.5 ${musicEnabled ? 'text-fuchsia-400' : 'text-slate-500'}`}
+                  className={`w-3 h-3 ${musicEnabled ? 'text-fuchsia-400' : 'text-slate-500'}`}
                 />
                 <span
-                  className={`hidden sm:inline truncate max-w-44 ${
+                  className={`hidden sm:inline truncate max-w-32 ${
                     musicEnabled ? 'text-slate-100' : 'text-slate-500'
                   }`}
                 >
@@ -10383,9 +10385,9 @@ export default function App({
               <button
                 onClick={nextRadioTrack}
                 title="Следующий трек FM [N]"
-                className="inline-flex items-center gap-1 pl-1.5 border-l border-white/12 text-[11px] font-mono-num text-fuchsia-300 hover:text-white cursor-pointer"
+                className="inline-flex items-center gap-0.5 pl-1.5 border-l border-white/12 text-[10px] font-mono-num text-fuchsia-300 hover:text-white cursor-pointer"
               >
-                <SkipForward className="w-3.5 h-3.5" />
+                <SkipForward className="w-3 h-3" />
                 <span className="hidden md:inline">[N]</span>
               </button>
             </div>
@@ -10393,13 +10395,13 @@ export default function App({
             <button
               onClick={toggleHudMenu}
               title="Открыть / закрыть меню [M]"
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border text-xs font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg ${
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg ${
                 isHudMenuOpen
                   ? 'bg-cyan-400 border-cyan-300 text-slate-950'
-                  : 'bg-[#080a16] hover:bg-[#11152c] border-cyan-400/50 text-white'
+                  : 'bg-[#080a16]/88 backdrop-blur-sm hover:bg-[#11152c] border-cyan-400/50 text-white'
               }`}
             >
-              {isHudMenuOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4 text-cyan-400" />}
+              {isHudMenuOpen ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5 text-cyan-400" />}
               <span>Меню [M]</span>
             </button>
           </div>
@@ -10408,7 +10410,7 @@ export default function App({
           {isHudMenuOpen && (
             <aside
               onPointerDown={(e) => e.stopPropagation()}
-              className="pointer-events-auto absolute top-16 right-4 sm:right-6 z-40 w-[min(92vw,370px)] max-h-[calc(100vh-5.5rem)] overflow-y-auto rounded-2xl bg-[#080a16] border border-white/15 p-4 space-y-4 shadow-2xl"
+              className="pointer-events-auto absolute top-12 right-3 z-40 w-[min(92vw,370px)] max-h-[calc(100vh-4.5rem)] overflow-y-auto rounded-2xl bg-[#080a16] border border-white/15 p-4 space-y-4 shadow-2xl"
             >
               <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-white/10">
                 <div>

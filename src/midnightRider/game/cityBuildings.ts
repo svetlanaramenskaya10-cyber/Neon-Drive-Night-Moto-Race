@@ -5170,7 +5170,7 @@ export function getPlotParkedCarPlacements(
   if (archIdx === 42) {
     return [
       makeSpec(-11.4, 0.03, 16.2, 0, 0, 'АВТОМОБИЛЬ У РЕСТОРАНА'),
-      makeSpec(11.4, 0.03, 16.2, 0, 1, 'БИЗНЕС-ТАКСИ У РЕСТОРАНА', 25),
+      makeSpec(-16.2, 0.03, 16.2, 0, 1, 'БИЗНЕС-ТАКСИ У РЕСТОРАНА', 25),
     ];
   }
 
@@ -6925,8 +6925,8 @@ export function getResidentialEntranceForPlot(
     blockCenterX + qx + lx * cosR + lz * sinR,
     blockCenterZ + qz - lx * sinR + lz * cosR,
   ];
-  // Street curb approach & rider handoff spot (lx, lz + 5.8 sits cleanly on sidewalk/curb edge right before the porch stairs!)
-  const [appX, appZ] = toW(pLx, pLz + 5.2);
+  // Street curb approach & rider handoff spot (lx, lz + 5.95 sits cleanly on pavement well clear of bottom steps & cheek walls!)
+  const [appX, appZ] = toW(pLx, pLz + 5.95);
   const [porchX, porchZ] = toW(pLx, pLz + 1.05);
   const [doorX, doorZ] = toW(pLx - 0.15, pLz + 0.05);
   const hasElevatedStairs =
@@ -7000,7 +7000,7 @@ export function getNearestResidentialEntranceAnchor(
               blockCenterX + qx + lx * cosR + lz * sinR,
               blockCenterZ + qz - lx * sinR + lz * cosR,
             ];
-            const [appX, appZ] = toW(pLx, pLz + 3.8);
+            const [appX, appZ] = toW(pLx, pLz + 5.95);
             const [porchX, porchZ] = toW(pLx, pLz + 1.05);
             const [doorX, doorZ] = toW(pLx - 0.15, pLz + 0.05);
             const dist = Math.hypot(porchX - fromWorldX, porchZ - fromWorldZ);
@@ -7095,7 +7095,7 @@ export function getNearbyResidentialEntrances(
           const ddz = porchZ - playerZ;
           if (ddx * ddx + ddz * ddz > maxDistSq) continue;
 
-          const [appX, appZ] = toW(pLx, pLz + 3.8);
+          const [appX, appZ] = toW(pLx, pLz + 5.95);
           const [doorX, doorZ] = toW(pLx - 0.15, pLz + 0.05);
           const inDirX = -sinR;
           const inDirZ = -cosR;
@@ -7130,7 +7130,7 @@ export function getNearbyResidentialEntrances(
         out.push({
           key: `${bx},${bz},courtyard_garages`,
           approachWorldX: gAnchX + (-8.5) * cosG,
-          approachWorldZ: gAnchZ + 4.4 * cosG,
+          approachWorldZ: gAnchZ + 3.75 * cosG,
           porchWorldX: porchX,
           porchWorldZ: porchZ,
           doorWorldX: gAnchX + (-8.88) * cosG,
@@ -7378,7 +7378,7 @@ const PLAYER_HOME_FALLBACK: PlayerHomeAnchor = {
   floorNumber: 4,
   apartmentNumber: 42,
   approachWorldX: 76,
-  approachWorldZ: -459.22,
+  approachWorldZ: -459.97,
   porchWorldX: 76,
   porchWorldZ: -455.07,
   doorWorldX: 76.15,
@@ -7654,6 +7654,79 @@ export function getCityAtlasPlots(
   return out;
 }
 
+export interface BurgerVenueAnchor {
+  key: string;
+  archIdx: 4 | 42;
+  label: string;
+  plotOriginX: number;
+  plotOriginZ: number;
+  rotY: number;
+  cosR: number;
+  sinR: number;
+  counterWorldX: number;
+  counterWorldZ: number;
+  facingYaw: number;
+  queueAxisX: number;
+  queueAxisZ: number;
+  variant: number;
+}
 
+export function getNearbyBurgerVenueAnchors(
+  centerX: number,
+  centerZ: number,
+  maxDist = 210
+): BurgerVenueAnchor[] {
+  const centerBx = Math.floor(centerX / BLOCK_PITCH);
+  const centerBz = Math.floor(centerZ / BLOCK_PITCH);
+  const maxDistSq = maxDist * maxDist;
+  const out: Array<BurgerVenueAnchor & { distSq: number }> = [];
 
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const bx = centerBx + dx;
+      const bz = centerBz + dz;
+      const blockCenterX = (bx + 0.5) * BLOCK_PITCH;
+      const blockCenterZ = (bz + 0.5) * BLOCK_PITCH;
 
+      for (let q = 0; q < 4; q++) {
+        const archIdx = selectBuildingArchetypeIndex(bx, bz, q);
+        if (archIdx !== 4 && archIdx !== 42) continue;
+
+        const [qx, qz, qRot] = QUAD_OFFSETS[q];
+        const cosR = Math.cos(qRot);
+        const sinR = Math.sin(qRot);
+        const originX = blockCenterX + qx;
+        const originZ = blockCenterZ + qz;
+        const localCounterX = archIdx === 4 ? -1.6 : -5.5;
+        const localCounterZ = archIdx === 4 ? 5.8 : 16.4;
+        const counterWorldX = originX + localCounterX * cosR + localCounterZ * sinR;
+        const counterWorldZ = originZ - localCounterX * sinR + localCounterZ * cosR;
+        const ddx = counterWorldX - centerX;
+        const ddz = counterWorldZ - centerZ;
+        const distSq = ddx * ddx + ddz * ddz;
+        if (distSq > maxDistSq) continue;
+
+        out.push({
+          key: `burger:${bx},${bz},${q}`,
+          archIdx,
+          label: getVenueChainName(archIdx),
+          plotOriginX: originX,
+          plotOriginZ: originZ,
+          rotY: qRot,
+          cosR,
+          sinR,
+          counterWorldX,
+          counterWorldZ,
+          facingYaw: Math.atan2(-sinR, -cosR),
+          queueAxisX: sinR,
+          queueAxisZ: cosR,
+          variant: Math.abs(bx * 7 + bz * 13 + q),
+          distSq,
+        });
+      }
+    }
+  }
+
+  out.sort((a, b) => a.distSq - b.distSq);
+  return out;
+}

@@ -1352,9 +1352,10 @@ export function getBlockLandscapeColliders(landIdx: number): ReadonlyArray<Block
         addSubBox(4.8, 5.9, 3.0, 0.2, 'ОГРАЖДЕНИЕ ПЛОЩАДКИ');
         break;
       case 'hotdog_stand':
-        addSubBox(0, 0, 1.75, 1.12, 'КИОСК С ХОТ-ДОГАМИ');
-        addSubBox(-3.15, 1.35, 1.12, 0.4, 'СКАМЬЯ У КИОСКА ХОТ-ДОГОВ', Math.PI / 2);
-        addSubBox(3.15, 1.35, 1.12, 0.4, 'СКАМЬЯ У КИОСКА ХОТ-ДОГОВ', -Math.PI / 2);
+        addSubBox(0, -0.05, 1.88, 1.12, 'КИОСК «ХОТ-ДОГ • БУРГЕР • ШАУРМА»');
+        addSubBox(2.18, 1.68, 0.44, 0.36, 'ШТЕНДЕР АКЦИИ «ХОТ-ДОГ • БУРГЕР • ШАУРМА»');
+        addSubBox(-3.15, 1.35, 1.12, 0.4, 'СКАМЬЯ У КИОСКА', Math.PI / 2);
+        addSubBox(3.48, 1.35, 1.12, 0.4, 'СКАМЬЯ У КИОСКА', -Math.PI / 2);
         break;
       case 'drink_vending_bank':
         addSubBox(0, 0, 1.62, 0.72, 'АВТОМАТЫ С НАПИТКАМИ');
@@ -1702,7 +1703,7 @@ export function getActivityAdjacentBenchSeats(anc: BlockActivityAnchor): Activit
     anc.kind === 'hotdog_stand'
       ? [
           [-3.15, 1.35, Math.PI / 2],
-          [3.15, 1.35, -Math.PI / 2],
+          [3.48, 1.35, -Math.PI / 2],
         ]
       : anc.kind === 'mobile_payment_terminal'
         ? [
@@ -3011,7 +3012,8 @@ function appendKidsSandboxPlayground(
 }
 
 /**
- * 8. Яркий уличный киоск / тележка с хот-догами ("HOT DOGS 24/7") — выдача на +Z!
+ * 8. Полноценный уличный киоск стрит-фуда («ХОТ-ДОГ • БУРГЕР • ШАУРМА 24/7») с открытым окном выдачи (+Z),
+ *    вертелом шаурмы, холодильником напитков, поваром внутри и уличным штендером акции!
  */
 function appendHotDogStand(
   sParts: THREE.BufferGeometry[],
@@ -3028,58 +3030,130 @@ function appendHotDogStand(
     z - lx * sinR + lz * cosR,
   ];
 
-  // Crimson & mustard stainless-steel hot-dog kiosk cart + spoked wheels
-  sParts.push(partBox(x, 0.62, z, 2.95, 1.04, 1.65, '#dc2626', rotY));
-  sParts.push(partBox(x, 0.82, z, 3.02, 0.22, 1.7, '#facc15', rotY));
-  sParts.push(partBox(x, 1.18, z, 3.12, 0.1, 1.82, '#e2e8f0', rotY)); // stainless counter
+  const mainCol = variant % 2 === 0 ? '#b91c1c' : '#c2410c';
+  const stripeCol = '#facc15';
 
-  for (const wxOff of [-1.1, 1.1]) {
-    const [wx, wz] = toW(wxOff, 0.86);
-    sParts.push(partCyl(wx, 0.34, wz, 0.34, 0.34, 0.12, 10, '#1e293b', Math.PI / 2, 0, rotY));
+  // 1. Kiosk plinth floor & open pavilion shell (back wall + two side walls + front corner posts)
+  const [flX, flZ] = toW(0, -0.05);
+  sParts.push(partBox(flX, 0.04, flZ, 3.64, 0.08, 2.04, '#334155', rotY));
+
+  const [bwX, bwZ] = toW(0, -0.98);
+  sParts.push(partBox(bwX, 1.28, bwZ, 3.64, 2.44, 0.14, mainCol, rotY));
+  const [bwInX, bwInZ] = toW(0, -0.89);
+  sParts.push(partBox(bwInX, 1.28, bwInZ, 3.44, 2.34, 0.05, '#1e293b', rotY));
+
+  for (const sx of [-1.76, 1.76]) {
+    const [swX, swZ] = toW(sx, -0.14);
+    sParts.push(partBox(swX, 1.28, swZ, 0.12, 2.44, 1.74, mainCol, rotY));
+    const [postX, postZ] = toW(sx, 0.78);
+    sParts.push(partBox(postX, 1.28, postZ, 0.12, 2.44, 0.14, '#e2e8f0', rotY));
   }
 
-  // Illuminated roller-grill glass case + grilled hot-dogs + ketchup/mustard bottles on +Z customer counter
-  const [grX, grZ] = toW(-0.35, 0.42);
-  lParts.push(
-    partBox(grX, 1.48, grZ, 1.55, 0.52, 0.62, new THREE.Color('#ffedd5').multiplyScalar(1.32), rotY)
-  );
-  for (let hd = -2; hd <= 2; hd++) {
-    const [hx, hz] = toW(-0.35 + hd * 0.26, 0.42);
-    sParts.push(partCyl(hx, 1.36, hz, 0.045, 0.045, 0.38, 6, '#9a3412', Math.PI / 2, 0, rotY));
-  }
-  const [kX, kZ] = toW(0.92, 0.56);
-  const [mX, mZ] = toW(1.12, 0.56);
-  sParts.push(partCyl(kX, 1.34, kZ, 0.045, 0.055, 0.24, 6, '#ef4444'));
-  sParts.push(partCyl(mX, 1.34, mZ, 0.045, 0.055, 0.24, 6, '#facc15'));
+  // 2. Front lower counter apron (0.04..1.00m) + brushed stainless serving ledge at y=1.04m (wide open window above!)
+  const [apX, apZ] = toW(0, 0.62);
+  sParts.push(partBox(apX, 0.52, apZ, 3.52, 0.96, 0.44, mainCol, rotY));
+  sParts.push(partBox(apX, 0.68, apZ, 3.56, 0.24, 0.48, stripeCol, rotY));
+  const [cntX, cntZ] = toW(0, 0.58);
+  sParts.push(partBox(cntX, 1.04, cntZ, 3.68, 0.1, 0.74, '#e2e8f0', rotY)); // open serving counter
 
-  // Striped canopy posts + cheerful awning + glowing rooftop hot-dog sign!
-  for (const px of [-1.36, 1.36]) {
-    const [wx, wz] = toW(px, 0);
-    sParts.push(partCyl(wx, 1.92, wz, 0.045, 0.045, 1.55, 6, '#cbd5e1'));
+  // 3. Low flat roller-grill & burger griddle on left counter (height 1.10..1.16m — zero view obstruction!)
+  const [grX, grZ] = toW(-0.82, 0.46);
+  sParts.push(partBox(grX, 1.12, grZ, 0.96, 0.07, 0.42, '#475569', rotY));
+  lParts.push(partBox(grX, 1.14, grZ, 0.86, 0.03, 0.34, new THREE.Color('#fb923c').multiplyScalar(1.25), rotY));
+  for (let hd = 0; hd < 4; hd++) {
+    const [hx, hz] = toW(-1.12 + hd * 0.16, 0.46);
+    sParts.push(partCyl(hx, 1.17, hz, 0.026, 0.026, 0.24, 6, '#9a3412', Math.PI / 2, 0, rotY));
   }
-  const canopyCol = variant % 2 === 0 ? '#dc2626' : '#ea580c';
-  sParts.push(partBox(x, 2.72, z + 0.18 * cosR, 3.45, 0.16, 2.35, canopyCol, rotY, 0.1));
-  lParts.push(
-    partBox(
-      x + 0.95 * sinR,
-      2.95,
-      z + 0.95 * cosR,
-      2.65,
-      0.42,
-      0.16,
-      new THREE.Color('#fde047').multiplyScalar(1.4),
-      rotY
-    )
-  );
-  // Sculpted 3D rooftop giant hot-dog emblem!
-  const [embX, embZ] = toW(0, 0.35);
-  sParts.push(partCyl(embX, 3.3, embZ, 0.18, 0.18, 1.15, 8, '#d97706', 0, Math.PI / 2, rotY));
-  sParts.push(partCyl(embX, 3.36, embZ, 0.12, 0.12, 1.32, 8, '#b91c1c', 0, Math.PI / 2, rotY));
+  for (const bxOff of [-0.52, -0.38]) {
+    const [bx, bz] = toW(bxOff, 0.46);
+    sParts.push(partCyl(bx, 1.17, bz, 0.055, 0.055, 0.035, 8, '#78350f'));
+  }
 
-  // Two cozy sidewalk park benches flanking the stand for seated hot-dog diners
+  // Ketchup, mustard & white garlic-sauce squeeze bottles on right counter
+  const [kX, kZ] = toW(0.92, 0.62);
+  const [mX, mZ] = toW(1.06, 0.62);
+  const [wX, wZ] = toW(1.2, 0.62);
+  sParts.push(partCyl(kX, 1.2, kZ, 0.036, 0.044, 0.22, 6, '#ef4444'));
+  sParts.push(partCyl(mX, 1.2, mZ, 0.036, 0.044, 0.22, 6, '#facc15'));
+  sParts.push(partCyl(wX, 1.2, wZ, 0.036, 0.044, 0.22, 6, '#f8fafc'));
+
+  // 4. Interior Vertical Shawarma Rotisserie Spit («ВЕРТЕЛ ШАУРМЫ») at left-rear (-1.22, -0.52)
+  const [shX, shZ] = toW(-1.22, -0.52);
+  sParts.push(partBox(shX, 1.04, shZ, 0.56, 0.16, 0.52, '#cbd5e1', rotY));
+  sParts.push(partCyl(shX, 1.54, shZ, 0.02, 0.02, 0.96, 6, '#94a3b8'));
+  sParts.push(partCyl(shX, 1.48, shZ, 0.2, 0.14, 0.62, 10, '#9a3412'));
+  sParts.push(partCyl(shX, 1.68, shZ, 0.22, 0.19, 0.24, 10, '#b45309'));
+  sParts.push(partBox(shX, 2.02, shZ, 0.48, 0.12, 0.44, '#475569', rotY));
+  const [shHeatX, shHeatZ] = toW(-1.42, -0.52);
+  lParts.push(partBox(shHeatX, 1.52, shHeatZ, 0.06, 0.72, 0.26, new THREE.Color('#fb923c').multiplyScalar(1.5), rotY));
+
+  // 5. Interior Glass Beverage Cooler Fridge at right-rear (+1.22, -0.48)
+  const [frX, frZ] = toW(1.22, -0.48);
+  sParts.push(partBox(frX, 1.02, frZ, 0.74, 1.94, 0.54, '#0f172a', rotY));
+  const [frLitX, frLitZ] = toW(1.22, -0.25);
+  lParts.push(partBox(frLitX, 1.12, frLitZ, 0.6, 1.54, 0.06, new THREE.Color('#bae6fd').multiplyScalar(1.15), rotY));
+  const drinkCols = ['#ef4444', '#38bdf8', '#22c55e', '#facc15'];
+  for (let shelf = 0; shelf < 3; shelf++) {
+    const sy = 0.72 + shelf * 0.42;
+    for (let cIdx = 0; cIdx < 4; cIdx++) {
+      const [cX, cZ] = toW(1.01 + cIdx * 0.14, -0.22);
+      sParts.push(partCyl(cX, sy, cZ, 0.036, 0.036, 0.15, 6, drinkCols[(shelf + cIdx) % drinkCols.length]));
+    }
+  }
+
+  // 6. Roof Slab, Warm Interior Window Strip Light, Striped Awning & Rooftop 3D Hot-Dog + Burger Emblems
+  const [rfX, rfZ] = toW(0, -0.08);
+  sParts.push(partBox(rfX, 2.54, rfZ, 3.74, 0.14, 2.06, '#0f172a', rotY));
+  const [stripX, stripZ] = toW(0, 0.36);
+  lParts.push(partBox(stripX, 2.41, stripZ, 3.16, 0.06, 0.12, new THREE.Color('#fef3c7').multiplyScalar(1.45), rotY));
+
+  for (let st = 0; st < 7; st++) {
+    const [awX, awZ] = toW(-1.5 + st * 0.5, 1.02);
+    sParts.push(
+      partBox(
+        awX,
+        2.32,
+        awZ,
+        0.51,
+        0.1,
+        0.92,
+        st % 2 === 0 ? mainCol : '#fef3c7',
+        rotY,
+        0.24
+      )
+    );
+  }
+
+  // Upper illuminated fascia lightbox housing (CanvasTexture banner attaches at +Z in urbanLife.ts)
+  const [hdSignX, hdSignZ] = toW(0, 0.76);
+  sParts.push(partBox(hdSignX, 2.86, hdSignZ, 3.68, 0.56, 0.24, '#090d16', rotY));
+  lParts.push(partBox(hdSignX, 2.86, hdSignZ, 3.52, 0.48, 0.26, new THREE.Color('#fde047').multiplyScalar(1.25), rotY));
+
+  // Giant 3D rooftop Hot-Dog emblem (left) + 3D Layered Burger emblem (right)
+  const [embX, embZ] = toW(-0.85, 0.42);
+  sParts.push(partCyl(embX, 3.36, embZ, 0.17, 0.17, 1.05, 8, '#d97706', 0, Math.PI / 2, rotY));
+  sParts.push(partCyl(embX, 3.43, embZ, 0.11, 0.11, 1.22, 8, '#b91c1c', 0, Math.PI / 2, rotY));
+
+  const [bgX, bgZ] = toW(0.88, 0.42);
+  sParts.push(partCyl(bgX, 3.24, bgZ, 0.34, 0.36, 0.11, 10, '#d97706'));
+  sParts.push(partCyl(bgX, 3.33, bgZ, 0.36, 0.36, 0.08, 10, '#78350f'));
+  sParts.push(partCyl(bgX, 3.39, bgZ, 0.38, 0.38, 0.04, 10, '#22c55e'));
+  sParts.push(partBox(bgX, 3.43, bgZ, 0.6, 0.03, 0.6, '#facc15', rotY + 0.4));
+  sParts.push(partCyl(bgX, 3.52, bgZ, 0.24, 0.36, 0.14, 10, '#d97706'));
+
+  // 7. Sidewalk A-Frame Promo Stand («ШТЕНДЕР АКЦИЯ») beside the kiosk at (+2.18, +1.68)
+  const standYaw = rotY - 0.36;
+  const [stX, stZ] = toW(2.18, 1.68);
+  const stCos = Math.cos(standYaw);
+  const stSin = Math.sin(standYaw);
+  sParts.push(partBox(stX + 0.15 * stSin, 0.58, stZ + 0.15 * stCos, 0.82, 1.18, 0.04, '#0f172a', standYaw, -0.17));
+  sParts.push(partBox(stX - 0.15 * stSin, 0.58, stZ - 0.15 * stCos, 0.82, 1.18, 0.04, '#0f172a', standYaw, 0.17));
+  sParts.push(partBox(stX, 1.17, stZ, 0.84, 0.07, 0.1, '#facc15', standYaw));
+
+  // 8. Two flanking sidewalk park benches for seated hot-dog/shawarma diners
   const [hb1x, hb1z] = toW(-3.15, 1.35);
   appendParkBench(sParts, hb1x, hb1z, rotY + Math.PI / 2);
-  const [hb2x, hb2z] = toW(3.15, 1.35);
+  const [hb2x, hb2z] = toW(3.48, 1.35);
   appendParkBench(sParts, hb2x, hb2z, rotY - Math.PI / 2);
 }
 

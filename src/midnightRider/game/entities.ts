@@ -724,6 +724,10 @@ export const FULL_NEON_DRIFT_TRAFFIC_ROSTER: TrafficKind[] = [
   'mayor_escort',
   'mayor_limo',
   'mayor_escort',
+  // Second 3-Vehicle VIP Escort Motorcade (Slots 70..72: Lead Escort + Mayor Limo + Tail Escort)
+  'mayor_escort',
+  'mayor_limo',
+  'mayor_escort',
 ];
 
 export function buildVehicleTuning(
@@ -1039,10 +1043,13 @@ export function createEntityFactory(): EntityFactory {
     let chosenLaneOffset = RIGHT_SIDE_LANES[chosenLaneIdx];
     let chosenAlong = 0;
 
-    // Heavily favor the player's current and adjacent avenues so moving traffic is dense and frequent!
-    const linePool = preferNear
-      ? [-1, 0, 0, 0, 1, -2, 2]
-      : [-1, -1, 0, 0, 0, 1, 1, -2, 2];
+    // Heavily favor the player's current and adjacent avenues so moving traffic & motorcades are frequent!
+    const linePool =
+      car.convoyId > 0
+        ? [-1, 0, 0, 1]
+        : preferNear
+          ? [-1, 0, 0, 0, 1, -2, 2]
+          : [-1, -1, 0, 0, 0, 1, 1, -2, 2];
 
     const assignedRoute = getTransitRouteById(car.transitRouteId);
     const isShuttleOrTransit = Boolean(assignedRoute);
@@ -1138,8 +1145,8 @@ export function createEntityFactory(): EntityFactory {
       const alongSide: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
 
       if (preferNear) {
-        const minDist = isRareSpecial ? 165 : 38;
-        const maxDist = isRareSpecial ? 420 : 435;
+        const minDist = car.convoyId > 0 ? 140 : isRareSpecial ? 165 : 38;
+        const maxDist = car.convoyId > 0 ? 310 : isRareSpecial ? 420 : 435;
         chosenAlong =
           refAlong + alongSide * (minDist + Math.random() * (maxDist - minDist));
         chosenTravelSign = isRareSpecial
@@ -1148,16 +1155,21 @@ export function createEntityFactory(): EntityFactory {
             ? -1
             : 1;
       } else {
-        // Spawn strictly inside the 445m..518m deep-fog horizon ring AND direct 82% of incoming cars
-        // INWARD toward the player's active corridor so streets buzz with moving vehicles!
-        const targetRadial = (isRareSpecial ? 468 : 448) + Math.random() * 60;
+        // Spawn strictly inside the fog horizon ring AND direct incoming cars/convoys
+        // INWARD toward the player's active corridor so streets & motorcades stay active!
+        const targetRadial =
+          car.convoyId > 0
+            ? 240 + Math.random() * 90
+            : (isRareSpecial ? 468 : 448) + Math.random() * 60;
         const alongMag =
           perpDist >= targetRadial - 30
             ? 35 + Math.random() * 135
             : Math.sqrt(Math.max(900, targetRadial * targetRadial - perpDist * perpDist));
         chosenAlong = refAlong + alongSide * alongMag;
         chosenTravelSign =
-          Math.random() < 0.82 ? (-alongSide as -1 | 1) : (alongSide as -1 | 1);
+          car.convoyId > 0 || Math.random() < 0.82
+            ? (-alongSide as -1 | 1)
+            : (alongSide as -1 | 1);
       }
 
       if (assignedRoute) {
@@ -1181,12 +1193,16 @@ export function createEntityFactory(): EntityFactory {
       const distToBike = Math.hypot(candidateX - playerWorldX, candidateZ - playerWorldZ);
 
       const minAllowedDist = preferNear
-        ? isRareSpecial
-          ? 140
-          : 36
-        : isShuttleOrTransit
-          ? 395
-          : 430;
+        ? car.convoyId > 0
+          ? 135
+          : isRareSpecial
+            ? 140
+            : 36
+        : car.convoyId > 0
+          ? 175
+          : isShuttleOrTransit
+            ? 395
+            : 430;
       const maxAllowedDist = preferNear ? 525 : 548;
 
       const crowded =
@@ -1331,7 +1347,7 @@ export function createEntityFactory(): EntityFactory {
       rightBlinkers.push(br);
     }
 
-    // Assign 4-vehicle Mayor Motorcade formation roles for roster slots 66..69
+    // Assign VIP Mayor Motorcade formation roles (Convoy 1: slots 66..69, Convoy 2: slots 70..72)
     let convoyId = 0;
     let convoyRole: 'none' | 'lead' | 'vip' | 'tail' = 'none';
     let convoyOffsetMeters = 0;
@@ -1351,6 +1367,18 @@ export function createEntityFactory(): EntityFactory {
       convoyId = 1;
       convoyRole = 'tail';
       convoyOffsetMeters = 39.0;
+    } else if (index === 70 && kind === 'mayor_escort') {
+      convoyId = 2;
+      convoyRole = 'lead';
+      convoyOffsetMeters = 0;
+    } else if (index === 71 && kind === 'mayor_limo') {
+      convoyId = 2;
+      convoyRole = 'vip';
+      convoyOffsetMeters = 12.6;
+    } else if (index === 72 && kind === 'mayor_escort') {
+      convoyId = 2;
+      convoyRole = 'tail';
+      convoyOffsetMeters = 26.2;
     }
 
     const vehicle: TrafficVehicle = {
