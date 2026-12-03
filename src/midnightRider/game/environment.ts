@@ -40,6 +40,16 @@ import {
 import { createAdaptivePbrMaterial, getPerfProfile } from '../../game/perfProfile';
 import { GameScreenMode, ROAD_WIDTH, WeatherPreset } from './types';
 import { buildUrbanLifeRig, UrbanLifeRig, UrbanStaticCollisionResult } from './urbanLife';
+import {
+  AQUAPARK_QUAY_X_OFFSET,
+  AQUAPARK_QUAY_X_THICKNESS,
+  AQUAPARK_QUAY_Z_OFFSET,
+  AQUAPARK_QUAY_Z_THICKNESS,
+  AQUAPARK_WATER_BASE_Y,
+  AQUAPARK_WATER_DEPTH,
+  AQUAPARK_WATER_WIDTH,
+  AQUAPARK_WAVE_MAX_AMPLITUDE,
+} from './urbanLifeInvariants';
 
 const _dummy = new THREE.Object3D();
 
@@ -2312,23 +2322,27 @@ export function buildNightCityEnvironment(
       [54, 54, 0],
     ];
 
-    const canalWaterGeo = track(new THREE.PlaneGeometry(264, 212, 48, 36));
+    const canalWaterGeo = track(
+      new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH, 44, 34)
+    );
     canalWaterGeo.rotateX(-Math.PI / 2);
     const canalWaterMat = track(
       new THREE.ShaderMaterial({
         uniforms: {
           uTime: { value: 0 },
         },
+        transparent: true,
+        opacity: 0.88,
         vertexShader: `
           uniform float uTime;
           varying vec3 vWorldPos;
           varying float vWaveH;
           void main() {
             vec4 worldPos = modelMatrix * vec4(position, 1.0);
-            float w1 = sin(worldPos.x * 0.17 + uTime * 1.65 + worldPos.z * 0.08) * 0.095;
-            float w2 = cos(worldPos.z * 0.24 - uTime * 1.95 + worldPos.x * 0.09) * 0.075;
-            float w3 = sin((worldPos.x - worldPos.z) * 0.42 + uTime * 2.7) * 0.035;
-            float h = w1 + w2 + w3;
+            float w1 = sin(worldPos.x * 0.22 + uTime * 1.65 + worldPos.z * 0.09) * 0.042;
+            float w2 = cos(worldPos.z * 0.28 - uTime * 1.95 + worldPos.x * 0.11) * 0.033;
+            float w3 = sin((worldPos.x - worldPos.z) * 0.45 + uTime * 2.5) * 0.018;
+            float h = clamp(w1 + w2 + w3, -${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)}, ${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)});
             vWaveH = h;
             vec3 displaced = position + vec3(0.0, h, 0.0);
             vec4 wp = modelMatrix * vec4(displaced, 1.0);
@@ -2343,37 +2357,61 @@ export function buildNightCityEnvironment(
           void main() {
             float ripple = sin(vWorldPos.x * 0.95 + uTime * 2.4 + sin(vWorldPos.z * 0.55) * 1.4);
             float ripple2 = cos(vWorldPos.z * 1.15 - uTime * 2.1 + cos(vWorldPos.x * 0.45) * 1.3);
-            float crest = smoothstep(0.05, 0.20, vWaveH + 0.03 * ripple);
-            vec3 deepCol = vec3(0.016, 0.078, 0.165);
-            vec3 midCol = vec3(0.035, 0.175, 0.345);
-            vec3 foamCol = vec3(0.24, 0.68, 0.96);
-            vec3 nightGlint = vec3(0.75, 0.90, 1.0) * pow(max(0.0, ripple * ripple2), 5.0) * 0.55;
-            float shoreFoam = smoothstep(92.5, 100.2, abs(vWorldPos.z - 650.0)) * (0.28 + 0.22 * sin(vWorldPos.x * 0.6 + uTime * 2.6));
-            vec3 col = mix(deepCol, midCol, clamp(vWaveH * 3.5 + 0.48, 0.0, 1.0));
-            col = mix(col, foamCol, clamp(crest * 0.48 + shoreFoam * 0.55, 0.0, 0.85));
+            float crest = smoothstep(0.025, 0.095, vWaveH + 0.015 * ripple);
+            vec3 deepCol = vec3(0.014, 0.145, 0.265);
+            vec3 midCol = vec3(0.032, 0.345, 0.545);
+            vec3 foamCol = vec3(0.38, 0.86, 0.98);
+            vec3 nightGlint = vec3(0.78, 0.94, 1.0) * pow(max(0.0, ripple * ripple2), 5.0) * 0.52;
+            float shoreFoam = smoothstep(73.5, 82.0, abs(vWorldPos.z - 650.0)) * (0.28 + 0.20 * sin(vWorldPos.x * 0.7 + uTime * 2.5));
+            vec3 col = mix(deepCol, midCol, clamp(vWaveH * 5.2 + 0.48, 0.0, 1.0));
+            col = mix(col, foamCol, clamp(crest * 0.46 + shoreFoam * 0.52, 0.0, 0.82));
             col += nightGlint;
-            gl_FragColor = vec4(col, 1.0);
+            gl_FragColor = vec4(col, 0.90);
           }
         `,
       })
     );
-    const canalQuayGeo = track(new THREE.BoxGeometry(224, 1.25, 5.6));
+    const poolFloorGeo = track(
+      new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH)
+    );
+    poolFloorGeo.rotateX(-Math.PI / 2);
+    const poolFloorMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x0e7490,
+        roughness: 0.42,
+        metalness: 0.12,
+      })
+    );
+    const swimLaneRopeGeo = track(new THREE.BoxGeometry(176, 0.09, 0.32));
+    const swimLaneMat = track(
+      new THREE.MeshBasicMaterial({
+        color: new THREE.Color('#67e8f9').multiplyScalar(1.25),
+      })
+    );
+    const canalQuayGeo = track(
+      new THREE.BoxGeometry(226, 1.36, AQUAPARK_QUAY_Z_THICKNESS)
+    );
+    const canalSideQuayGeo = track(
+      new THREE.BoxGeometry(AQUAPARK_QUAY_X_THICKNESS, 1.36, AQUAPARK_WATER_DEPTH)
+    );
     const canalQuayMat = track(
       new THREE.MeshStandardMaterial({
         color: 0x334155,
-        roughness: 0.78,
-        metalness: 0.15,
+        roughness: 0.76,
+        metalness: 0.14,
       })
     );
-    const canalCopingGeo = track(new THREE.BoxGeometry(224, 0.24, 0.9));
+    const canalCopingGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 2.4, 0.24, 1.1));
+    const canalSideCopingGeo = track(new THREE.BoxGeometry(1.1, 0.24, AQUAPARK_WATER_DEPTH + 2.4));
     const canalCopingMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0x64748b,
-        roughness: 0.58,
-        metalness: 0.22,
+        color: 0xcbd5e1,
+        roughness: 0.52,
+        metalness: 0.18,
       })
     );
-    const canalRailBarGeo = track(new THREE.BoxGeometry(212, 0.075, 0.075));
+    const canalRailBarGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH - 2, 0.075, 0.075));
+    const canalSideRailBarGeo = track(new THREE.BoxGeometry(0.075, 0.075, AQUAPARK_WATER_DEPTH - 2));
     const canalRailPostGeo = track(new THREE.CylinderGeometry(0.065, 0.075, 1.05, 8));
     const canalMetalMat = track(
       new THREE.MeshStandardMaterial({
@@ -2382,10 +2420,11 @@ export function buildNightCityEnvironment(
         metalness: 0.75,
       })
     );
-    const canalRimLightGeo = track(new THREE.BoxGeometry(216, 0.16, 0.22));
+    const canalRimLightGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 0.8, 0.16, 0.22));
+    const canalSideRimLightGeo = track(new THREE.BoxGeometry(0.22, 0.16, AQUAPARK_WATER_DEPTH + 0.8));
     const canalRimLightMat = track(
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#38bdf8').multiplyScalar(1.2),
+        color: new THREE.Color('#22d3ee').multiplyScalar(1.35),
       })
     );
     const quayLampPostGeo = track(new THREE.CylinderGeometry(0.065, 0.095, 3.8, 8));
@@ -2396,22 +2435,53 @@ export function buildNightCityEnvironment(
         color: new THREE.Color('#fde68a').multiplyScalar(1.45),
       })
     );
-    const pierDeckGeo = track(new THREE.BoxGeometry(7.2, 0.28, 28));
+    const pierDeckGeo = track(new THREE.BoxGeometry(14.5, 0.28, 22));
     const pierDeckMat = track(
       new THREE.MeshStandardMaterial({
-        color: 0x78350f,
-        roughness: 0.85,
+        color: 0x92400e,
+        roughness: 0.82,
         metalness: 0.08,
       })
     );
     const pierPilingGeo = track(new THREE.CylinderGeometry(0.22, 0.25, 2.2, 8));
-    const pierRailGeo = track(new THREE.BoxGeometry(0.075, 0.075, 27.6));
+    const pierRailGeo = track(new THREE.BoxGeometry(0.075, 0.075, 21.6));
     const bollardGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 0.52, 10));
     const buoyGeo = track(new THREE.CylinderGeometry(0.36, 0.48, 0.85, 8));
     const buoyMat = track(
       new THREE.MeshBasicMaterial({
         color: new THREE.Color('#fbbf24').multiplyScalar(1.4),
       })
+    );
+    // Aquapark Launch Tower, Twin Water Slides, Lifeguard Tower, Loungers & Umbrellas
+    const slideTowerColGeo = track(new THREE.BoxGeometry(0.36, 6.8, 0.36));
+    const slideDeckGeo = track(new THREE.BoxGeometry(6.8, 0.32, 5.4));
+    const slideChuteGeo = track(new THREE.BoxGeometry(1.55, 0.32, 18.5));
+    const slideAmberMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.18 })
+    );
+    const slideCyanMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, metalness: 0.18 })
+    );
+    const slideArchSignGeo = track(new THREE.BoxGeometry(6.4, 0.52, 0.28));
+    const slideNeonMat = track(
+      new THREE.MeshBasicMaterial({ color: new THREE.Color('#38bdf8').multiplyScalar(1.45) })
+    );
+    const loungerFrameGeo = track(new THREE.BoxGeometry(0.86, 0.28, 2.05));
+    const loungerMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.52, metalness: 0.08 })
+    );
+    const umbrellaPoleGeo = track(new THREE.CylinderGeometry(0.045, 0.055, 2.55, 8));
+    const umbrellaConeGeo = track(new THREE.ConeGeometry(1.55, 0.65, 8));
+    const umbrellaCoralMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.65, metalness: 0.05 })
+    );
+    const umbrellaTealMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.65, metalness: 0.05 })
+    );
+    const lifeguardHutGeo = track(new THREE.BoxGeometry(2.1, 1.9, 2.1));
+    const lifeguardPostGeo = track(new THREE.BoxGeometry(0.18, 2.4, 0.18));
+    const lifeguardWhiteMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.45, metalness: 0.1 })
     );
     const boatHullGeo = track(new THREE.BoxGeometry(3.1, 1.05, 9.2));
     const boatDeckGeo = track(new THREE.BoxGeometry(2.75, 0.24, 8.6));
@@ -2445,87 +2515,182 @@ export function buildNightCityEnvironment(
 
       const canalGroup = new THREE.Group();
       canalGroup.visible = false;
+
+      // Sunken tiled pool basin floor + sealed recessed water plane (never overlaps sidewalks or roads)
+      const poolFloor = new THREE.Mesh(poolFloorGeo, poolFloorMat);
+      poolFloor.position.y = -1.68;
+      canalGroup.add(poolFloor);
+
       const waterMesh = new THREE.Mesh(canalWaterGeo, canalWaterMat);
-      waterMesh.position.y = 0.04;
+      waterMesh.position.y = AQUAPARK_WATER_BASE_Y;
       canalGroup.add(waterMesh);
 
-      // North & South Stone Quays + Guard Railings (перила) + Harbor Lamps
-      for (const zWall of [-101, 101]) {
+      for (const laneZ of [-48, -16, 16, 48]) {
+        const rope = new THREE.Mesh(swimLaneRopeGeo, swimLaneMat);
+        rope.position.set(0, AQUAPARK_WATER_BASE_Y + 0.02, laneZ);
+        canalGroup.add(rope);
+      }
+
+      // 4-sided Stone Aquapark Promenade Decks, Inner Pool Coping Rim, Safety Railings & Lamps
+      for (const zWall of [-AQUAPARK_QUAY_Z_OFFSET, AQUAPARK_QUAY_Z_OFFSET]) {
         const innerSign = zWall > 0 ? -1 : 1;
+        const innerEdgeZ = zWall + innerSign * (AQUAPARK_QUAY_Z_THICKNESS * 0.5);
         const wall = new THREE.Mesh(canalQuayGeo, canalQuayMat);
-        wall.position.set(0, 0.55, zWall);
+        wall.position.set(0, -0.54, zWall);
         canalGroup.add(wall);
 
         const coping = new THREE.Mesh(canalCopingGeo, canalCopingMat);
-        coping.position.set(0, 1.24, zWall + innerSign * 2.35);
+        coping.position.set(0, 0.26, innerEdgeZ - innerSign * 0.55);
         canalGroup.add(coping);
 
         const rim = new THREE.Mesh(canalRimLightGeo, canalRimLightMat);
-        rim.position.set(0, 1.05, zWall + innerSign * 2.86);
+        rim.position.set(0, 0.06, innerEdgeZ - innerSign * 0.06);
         canalGroup.add(rim);
 
-        // Double horizontal steel protective railings (x in [-106..+106] clear of N-S avenue bridges at ±130)
-        const railZ = zWall + innerSign * 2.48;
-        for (const rH of [1.72, 2.22]) {
+        const railZ = innerEdgeZ - innerSign * 0.85;
+        for (const rH of [0.76, 1.24]) {
           const bar = new THREE.Mesh(canalRailBarGeo, canalMetalMat);
           bar.position.set(0, rH, railZ);
           canalGroup.add(bar);
         }
-        for (let px = -104; px <= 104; px += 8) {
+        for (let px = -90; px <= 90; px += 9) {
           const post = new THREE.Mesh(canalRailPostGeo, canalMetalMat);
-          post.position.set(px, 1.78, railZ);
+          post.position.set(px, 0.82, railZ);
           canalGroup.add(post);
         }
-        for (let lx = -84; lx <= 84; lx += 42) {
-          const lpZ = zWall + innerSign * 0.85;
+        for (let lx = -72; lx <= 72; lx += 36) {
+          const lpZ = innerEdgeZ - innerSign * 3.8;
           const lPost = new THREE.Mesh(quayLampPostGeo, canalMetalMat);
-          lPost.position.set(lx, 3.05, lpZ);
+          lPost.position.set(lx, 2.04, lpZ);
           canalGroup.add(lPost);
           const lArm = new THREE.Mesh(quayLampArmGeo, canalMetalMat);
-          lArm.position.set(lx, 4.92, lpZ + innerSign * 0.36);
+          lArm.position.set(lx, 3.92, lpZ + innerSign * 0.36);
           canalGroup.add(lArm);
           const lHead = new THREE.Mesh(quayLampHeadGeo, quayLampMat);
-          lHead.position.set(lx, 4.84, lpZ + innerSign * 0.72);
+          lHead.position.set(lx, 3.84, lpZ + innerSign * 0.72);
           canalGroup.add(lHead);
         }
       }
 
-      // Timber Harbor Pier (причал) extending from south quay with bollards & pier railings
+      for (const xWall of [-AQUAPARK_QUAY_X_OFFSET, AQUAPARK_QUAY_X_OFFSET]) {
+        const innerSign = xWall > 0 ? -1 : 1;
+        const innerEdgeX = xWall + innerSign * (AQUAPARK_QUAY_X_THICKNESS * 0.5);
+        const sideWall = new THREE.Mesh(canalSideQuayGeo, canalQuayMat);
+        sideWall.position.set(xWall, -0.54, 0);
+        canalGroup.add(sideWall);
+
+        const sideCoping = new THREE.Mesh(canalSideCopingGeo, canalCopingMat);
+        sideCoping.position.set(innerEdgeX - innerSign * 0.55, 0.26, 0);
+        canalGroup.add(sideCoping);
+
+        const sideRim = new THREE.Mesh(canalSideRimLightGeo, canalRimLightMat);
+        sideRim.position.set(innerEdgeX - innerSign * 0.06, 0.06, 0);
+        canalGroup.add(sideRim);
+
+        const railX = innerEdgeX - innerSign * 0.85;
+        for (const rH of [0.76, 1.24]) {
+          const bar = new THREE.Mesh(canalSideRailBarGeo, canalMetalMat);
+          bar.position.set(railX, rH, 0);
+          canalGroup.add(bar);
+        }
+        for (let pz = -76; pz <= 76; pz += 11) {
+          const post = new THREE.Mesh(canalRailPostGeo, canalMetalMat);
+          post.position.set(railX, 0.82, pz);
+          canalGroup.add(post);
+        }
+      }
+
+      // Aquapark Twin Water Slides & Launch Tower (South-East side plunging into pool)
+      const slideTowerX = 56;
+      const slideTowerZ = 87.5;
+      for (const cx of [-2.8, 2.8]) {
+        for (const cz of [-2.2, 2.2]) {
+          const col = new THREE.Mesh(slideTowerColGeo, canalMetalMat);
+          col.position.set(slideTowerX + cx, 3.55, slideTowerZ + cz);
+          canalGroup.add(col);
+        }
+      }
+      const slideDeck = new THREE.Mesh(slideDeckGeo, canalCopingMat);
+      slideDeck.position.set(slideTowerX, 6.85, slideTowerZ);
+      const slideNeonBar = new THREE.Mesh(slideArchSignGeo, slideNeonMat);
+      slideNeonBar.position.set(slideTowerX, 8.2, slideTowerZ - 2.3);
+      canalGroup.add(slideDeck, slideNeonBar);
+
+      const chuteLeft = new THREE.Mesh(slideChuteGeo, slideAmberMat);
+      chuteLeft.position.set(slideTowerX - 1.4, 3.35, slideTowerZ - 10.6);
+      chuteLeft.rotation.x = 0.38;
+      const chuteRight = new THREE.Mesh(slideChuteGeo, slideCyanMat);
+      chuteRight.position.set(slideTowerX + 1.4, 3.35, slideTowerZ - 10.6);
+      chuteRight.rotation.x = 0.38;
+      canalGroup.add(chuteLeft, chuteRight);
+
+      // Sun-Deck Loungers & Colorful Parasol Umbrellas along South Promenade
+      for (let li = 0; li < 6; li++) {
+        const lx = -62 + li * 7.5;
+        const lz = 88.5;
+        const lounger = new THREE.Mesh(loungerFrameGeo, loungerMat);
+        lounger.position.set(lx, 0.28, lz);
+        canalGroup.add(lounger);
+        if (li % 2 === 0) {
+          const pole = new THREE.Mesh(umbrellaPoleGeo, canalMetalMat);
+          pole.position.set(lx + 1.6, 1.42, lz + 0.4);
+          const canopy = new THREE.Mesh(
+            umbrellaConeGeo,
+            li % 4 === 0 ? umbrellaCoralMat : umbrellaTealMat
+          );
+          canopy.position.set(lx + 1.6, 2.72, lz + 0.4);
+          canalGroup.add(pole, canopy);
+        }
+      }
+
+      // Lifeguard Watch Tower on North Promenade
+      for (const gx of [-0.85, 0.85]) {
+        for (const gz of [-0.85, 0.85]) {
+          const leg = new THREE.Mesh(lifeguardPostGeo, canalMetalMat);
+          leg.position.set(18 + gx, 1.35, -88 + gz);
+          canalGroup.add(leg);
+        }
+      }
+      const lgHut = new THREE.Mesh(lifeguardHutGeo, lifeguardWhiteMat);
+      lgHut.position.set(18, 3.45, -88);
+      canalGroup.add(lgHut);
+
+      // Timber Sun-Pier extending cleanly inside the pool water
       const pierX = -38;
-      const pierZ = 84.5;
+      const pierZ = 71.5;
       const pierDeck = new THREE.Mesh(pierDeckGeo, pierDeckMat);
-      pierDeck.position.set(pierX, 1.18, pierZ);
+      pierDeck.position.set(pierX, 0.12, pierZ);
       canalGroup.add(pierDeck);
-      for (const pSide of [-3.35, 3.35]) {
+      for (const pSide of [-6.95, 6.95]) {
         const pRailTop = new THREE.Mesh(pierRailGeo, canalMetalMat);
-        pRailTop.position.set(pierX + pSide, 2.1, pierZ);
+        pRailTop.position.set(pierX + pSide, 1.05, pierZ);
         canalGroup.add(pRailTop);
         const pRailMid = new THREE.Mesh(pierRailGeo, canalMetalMat);
-        pRailMid.position.set(pierX + pSide, 1.65, pierZ);
+        pRailMid.position.set(pierX + pSide, 0.62, pierZ);
         canalGroup.add(pRailMid);
       }
-      for (let pz = 71; pz <= 97; pz += 6.5) {
-        for (const pSide of [-3.1, 3.1]) {
+      for (let pz = 61; pz <= 81; pz += 5) {
+        for (const pSide of [-6.6, 6.6]) {
           const pile = new THREE.Mesh(pierPilingGeo, canalMetalMat);
-          pile.position.set(pierX + pSide, 0.35, pz);
+          pile.position.set(pierX + pSide, -0.75, pz);
           canalGroup.add(pile);
           const pPost = new THREE.Mesh(canalRailPostGeo, canalMetalMat);
-          pPost.position.set(pierX + pSide * 1.08, 1.72, pz);
+          pPost.position.set(pierX + pSide * 1.05, 0.68, pz);
           canalGroup.add(pPost);
         }
         const bollard = new THREE.Mesh(bollardGeo, canalMetalMat);
-        bollard.position.set(pierX - 2.6, 1.48, pz);
+        bollard.position.set(pierX - 5.8, 0.42, pz);
         canalGroup.add(bollard);
       }
       const pierEndLamp = new THREE.Mesh(quayLampHeadGeo, quayLampMat);
-      pierEndLamp.position.set(pierX, 2.55, 70.8);
+      pierEndLamp.position.set(pierX, 1.48, 60.4);
       canalGroup.add(pierEndLamp);
 
-      // Moored Harbor Boats / Cabin Cruisers gently bobbing beside pier & along channel
+      // Moored Aquapark Patrol Boats floating strictly at AQUAPARK_WATER_BASE_Y inside pool
       const boatConfigs: Array<[number, number, number]> = [
-        [-44.5, 78, 0.04],
-        [-31.2, 81, -0.06],
-        [42.0, -48, Math.PI * 0.48],
+        [-47.5, 66, 0.04],
+        [-28.5, 68, -0.06],
+        [18.0, -34, Math.PI * 0.48],
       ];
       for (let bi = 0; bi < boatConfigs.length; bi++) {
         const [bxPos, bzPos, bRot] = boatConfigs[bi];
@@ -2545,7 +2710,7 @@ export function buildNightCityEnvironment(
         const navLight = new THREE.Mesh(boatNavLightGeo, boatBeaconMat);
         navLight.position.set(0, 4.02, -0.65);
         bRoot.add(hull, deck, stripe, cabin, windshield, mast, navLight);
-        bRoot.position.set(bxPos, 0.08, bzPos);
+        bRoot.position.set(bxPos, AQUAPARK_WATER_BASE_Y + 0.08, bzPos);
         bRoot.rotation.y = bRot;
         canalGroup.add(bRoot);
         animatedCanalBoats.push({
@@ -2556,9 +2721,9 @@ export function buildNightCityEnvironment(
         });
       }
 
-      for (const bxPos of [-72, -12, 24, 72]) {
+      for (const bxPos of [-66, -12, 24, 68]) {
         const buoy = new THREE.Mesh(buoyGeo, buoyMat);
-        buoy.position.set(bxPos, 0.42, (bxPos % 48 === 0 ? -1 : 1) * 34);
+        buoy.position.set(bxPos, AQUAPARK_WATER_BASE_Y + 0.25, (bxPos % 48 === 0 ? -1 : 1) * 32);
         canalGroup.add(buoy);
       }
       group.add(canalGroup);
@@ -3519,9 +3684,10 @@ export function buildNightCityEnvironment(
       for (let bi = 0; bi < animatedCanalBoats.length; bi++) {
         const cb = animatedCanalBoats[bi];
         if (!cb.root.parent || !cb.root.parent.visible) continue;
-        cb.root.position.y = 0.1 + Math.sin(elapsedSec * 1.85 + cb.phase) * 0.085;
-        cb.root.rotation.x = Math.sin(elapsedSec * 1.45 + cb.phase * 1.3) * 0.028;
-        cb.root.rotation.z = Math.cos(elapsedSec * 1.7 + cb.phase * 0.8) * 0.036;
+        cb.root.position.y =
+          AQUAPARK_WATER_BASE_Y + 0.08 + Math.sin(elapsedSec * 1.85 + cb.phase) * 0.055;
+        cb.root.rotation.x = Math.sin(elapsedSec * 1.45 + cb.phase * 1.3) * 0.024;
+        cb.root.rotation.z = Math.cos(elapsedSec * 1.7 + cb.phase * 0.8) * 0.030;
       }
     }
 
@@ -3772,21 +3938,36 @@ export function buildNightCityEnvironment(
     const poleHitR = radius + 0.22;
     const poleHitRSq = poleHitR * poleHitR;
 
-    // 0. Canal Quay Railing & Water Guard (allow N-S bridges at x ≈ nearIx * CITY_BLOCK_PITCH; block falling off quay embankments!)
+    // 0. Enclosed City Aquapark & Pool Promenade Guardrail (strictly matches inner pool coping ±83m Z, ±92m X)
     const canalCenterZ = (CANAL_BLOCK_Z + 0.5) * CITY_BLOCK_PITCH;
     const dzCanal = worldZ - canalCenterZ;
-    if (Math.abs(dzCanal) < 99.6) {
-      const evBridge = evalNsRoadAtZ(nearIx, worldZ);
-      const halfBridgeWalk = ROAD_WIDTH * 0.5 + 3.6;
-      if (Math.abs(worldX - evBridge.centerX) > halfBridgeWalk - radius) {
-        const signZ = dzCanal >= 0 ? 1 : -1;
+    const poolHalfZ = AQUAPARK_WATER_DEPTH * 0.5 + 0.6;
+    const poolHalfX = AQUAPARK_WATER_WIDTH * 0.5 + 0.6;
+    if (Math.abs(dzCanal) < poolHalfZ) {
+      const nearestBlockCenterX = (Math.floor(worldX / CITY_BLOCK_PITCH) + 0.5) * CITY_BLOCK_PITCH;
+      const dxBlockCenter = worldX - nearestBlockCenterX;
+      if (Math.abs(dxBlockCenter) < poolHalfX) {
+        const penZ = poolHalfZ - Math.abs(dzCanal);
+        const penX = poolHalfX - Math.abs(dxBlockCenter);
+        if (penZ <= penX) {
+          const signZ = dzCanal >= 0 ? 1 : -1;
+          return {
+            hit: true,
+            resolvedX: worldX,
+            resolvedZ: canalCenterZ + signZ * (poolHalfZ + radius),
+            normalX: 0,
+            normalZ: signZ,
+            hitLabel: 'АКВАПАРК · ПЕРИЛА БАССЕЙНА',
+          };
+        }
+        const signX = dxBlockCenter >= 0 ? 1 : -1;
         return {
           hit: true,
-          resolvedX: worldX,
-          resolvedZ: canalCenterZ + signZ * (99.6 + radius),
-          normalX: 0,
-          normalZ: signZ,
-          hitLabel: 'НАБЕРЕЖНАЯ КАНАЛА · ПЕРИЛА',
+          resolvedX: nearestBlockCenterX + signX * (poolHalfX + radius),
+          resolvedZ: worldZ,
+          normalX: signX,
+          normalZ: 0,
+          hitLabel: 'АКВАПАРК · БОРТ БАССЕЙНА',
         };
       }
     }

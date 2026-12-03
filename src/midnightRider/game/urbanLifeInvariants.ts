@@ -36,6 +36,68 @@ export function getCharacterAppearanceKey(spec: CharacterAppearanceKeySpec): str
 export const BLOCK_ACTIVITY_VISIBILITY_DIST = 178;
 
 /**
+ * Enclosed City Aquapark & Pool Promenade invariants (used by `bz = 2` blocks).
+ * Keeps water physically recessed below road level (y < 0) and strictly inside stone coping walls
+ * so zero water can ever spill onto sidewalks, avenues, or bridge approaches.
+ */
+export const AQUAPARK_WATER_WIDTH = 184; // |localX| <= 92
+export const AQUAPARK_WATER_DEPTH = 166; // |localZ| <= 83
+export const AQUAPARK_WATER_BASE_Y = -0.46;
+export const AQUAPARK_WAVE_MAX_AMPLITUDE = 0.095; // max crest = -0.365m < 0.0m road
+export const AQUAPARK_QUAY_Z_OFFSET = 98.0; // spans |localZ| in [83.0 .. 113.0]
+export const AQUAPARK_QUAY_Z_THICKNESS = 30.0;
+export const AQUAPARK_QUAY_X_OFFSET = 102.5; // spans |localX| in [92.0 .. 113.0]
+export const AQUAPARK_QUAY_X_THICKNESS = 21.0;
+
+export type CitizenDepartureOutcome = 'vehicle' | 'bench' | 'porch' | 'bus_stop';
+
+/**
+ * Exact 10-customer distribution requested for mobile payment terminals:
+ * 3 -> personal vehicle, 3 -> sidewalk bench (then home), 3 -> specific house porch, 1 -> bus stop.
+ */
+export const MOBILE_TERMINAL_OUTCOME_CYCLE: ReadonlyArray<CitizenDepartureOutcome> = [
+  'vehicle',
+  'vehicle',
+  'vehicle',
+  'bench',
+  'bench',
+  'bench',
+  'porch',
+  'porch',
+  'porch',
+  'bus_stop',
+];
+
+/**
+ * Named food-kiosk and e-scooter station invariants.
+ * Ensures every visible kiosk serves strictly 1 chef + 6 named buyers approaching
+ * through a clear open front-apron gateway (+4.4m) with zero rear-wall clipping.
+ */
+export const HOTDOG_CUSTOMERS_PER_KIOSK = 6;
+export const HOTDOG_FRONT_APRON_Z = 4.4;
+export const SCOOTER_RIDERS_PER_STATION = 3;
+
+/**
+ * Global anti-moonwalk invariant: no walking NPC may cycle walk leg animation
+ * when actual ground displacement speed falls below MIN_WALK_ACTUAL_SPEED_MPS.
+ */
+export const MIN_WALK_ACTUAL_SPEED_MPS = 0.14;
+
+export type PorchChoreKind = 'trash_drop' | 'dog_walk' | 'mailbox_check' | 'neighbor_visit';
+
+export const PORCH_CHORE_ROLES: ReadonlyArray<PorchChoreKind> = [
+  'trash_drop',
+  'dog_walk',
+  'mailbox_check',
+  'neighbor_visit',
+];
+
+export const SUPERMARKET_SHOPPERS_PER_STORE = 3;
+export const BURGER_CUSTOMERS_PER_VENUE = 6;
+export const AQUAPARK_GUESTS_PER_BLOCK = 3;
+export const POSTMAN_ROUTE_COUNT = 2;
+
+/**
  * Computes local Y offset for a character built with `seated: true`
  * (where hip pivot is at local y = 0.50m and thigh underside is at 0.438m)
  * so thighs rest flush on `seatTopY`.

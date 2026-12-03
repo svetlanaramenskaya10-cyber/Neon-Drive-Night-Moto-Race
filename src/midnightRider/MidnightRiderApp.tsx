@@ -6856,6 +6856,7 @@ export default function App({
                 car.kind === 'taxi_econ' ||
                 car.kind === 'taxi_biz' ||
                 car.kind === 'city_bus' ||
+                car.kind === 'school_bus' ||
                 car.kind === 'gazelle_marshrutka')
             ) {
               for (let sIdx = 0; sIdx < cachedServiceBays.length; sIdx++) {
@@ -6867,7 +6868,9 @@ export default function App({
                       car.kind === 'taxi_econ' ||
                       car.kind === 'taxi_biz')) ||
                   (bay.role === 'city_bus' &&
-                    (car.kind === 'city_bus' || car.kind === 'gazelle_marshrutka'));
+                    (car.kind === 'city_bus' ||
+                      car.kind === 'school_bus' ||
+                      car.kind === 'gazelle_marshrutka'));
                 if (
                   !matchesServiceRole ||
                   bay.axis !== car.axis ||

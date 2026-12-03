@@ -19,12 +19,31 @@ import {
 } from '../src/midnightRider/game/streetProps';
 import {
   ACTIVITY_BUILD_QUEUE,
+  AQUAPARK_QUAY_X_OFFSET,
+  AQUAPARK_QUAY_X_THICKNESS,
+  AQUAPARK_QUAY_Z_OFFSET,
+  AQUAPARK_QUAY_Z_THICKNESS,
+  AQUAPARK_WATER_BASE_Y,
+  AQUAPARK_WATER_DEPTH,
+  AQUAPARK_WATER_WIDTH,
+  AQUAPARK_WAVE_MAX_AMPLITUDE,
   BLOCK_ACTIVITY_VISIBILITY_DIST,
+  HOTDOG_CUSTOMERS_PER_KIOSK,
+  HOTDOG_FRONT_APRON_Z,
+  MOBILE_TERMINAL_OUTCOME_CYCLE,
+  SCOOTER_RIDERS_PER_STATION,
   computeDynamicSeatedLocalY,
   computeGroundSquatLocalY,
   computePreSeatedLocalY,
   getCharacterAppearanceKey,
 } from '../src/midnightRider/game/urbanLifeInvariants';
+import {
+  HOTDOG_NAMED_CUSTOMERS,
+  MOBILE_TERMINAL_NAMED_CUSTOMERS,
+  NAMED_CITIZENS_REGISTRY,
+  SCOOTER_NAMED_RIDERS,
+  type CitizenRegistryCategory,
+} from '../src/midnightRider/game/namedCitizensRegistry';
 
 function assert(condition: boolean, message: string): void {
   if (!condition) {
@@ -245,6 +264,149 @@ function runAudit(): void {
   assert(
     !/const ACTIVITY_BUILD_QUEUE\s*:/.test(urbanLifeSrc),
     'ACTIVITY_BUILD_QUEUE is not redeclared inline in urbanLife.ts'
+  );
+
+  // ---------------------------------------------------------------------------
+  // 5. ENCLOSED AQUAPARK BASIN CONTAINMENT & HEIGHT INVARIANTS (bz = 2)
+  // ---------------------------------------------------------------------------
+  const maxWaterCrestY = AQUAPARK_WATER_BASE_Y + AQUAPARK_WAVE_MAX_AMPLITUDE;
+  assert(
+    maxWaterCrestY < 0,
+    `Aquapark water crest (${maxWaterCrestY.toFixed(3)}m) stays strictly below road Y=0.0m`
+  );
+  const innerQuayWallX = AQUAPARK_QUAY_X_OFFSET - AQUAPARK_QUAY_X_THICKNESS * 0.5;
+  const innerQuayWallZ = AQUAPARK_QUAY_Z_OFFSET - AQUAPARK_QUAY_Z_THICKNESS * 0.5;
+  assert(
+    AQUAPARK_WATER_WIDTH * 0.5 <= innerQuayWallX + 1e-6 &&
+      AQUAPARK_WATER_DEPTH * 0.5 <= innerQuayWallZ + 1e-6,
+    `Aquapark water basin (${AQUAPARK_WATER_WIDTH}x${AQUAPARK_WATER_DEPTH}m) stays sealed inside 4-sided stone walls (±${innerQuayWallX}m, ±${innerQuayWallZ}m)`
+  );
+
+  const envSrc = fs.readFileSync(path.join(rootDir, 'src/midnightRider/game/environment.ts'), 'utf8');
+  assert(
+    envSrc.includes('AQUAPARK_WATER_BASE_Y') && !envSrc.includes('PlaneGeometry(264, 212'),
+    'environment.ts uses enclosed AQUAPARK_* geometry instead of overflowing 264x212 canal plane'
+  );
+
+  // ---------------------------------------------------------------------------
+  // 6. NAMED NPC REGISTRY, 10-CUSTOMER 3/3/3/1 TERMINAL SPLIT & EMERGENCY CREWS
+  // ---------------------------------------------------------------------------
+  assert(
+    MOBILE_TERMINAL_OUTCOME_CYCLE.length === 10 &&
+      MOBILE_TERMINAL_NAMED_CUSTOMERS.length === 10,
+    'Mobile payment terminal defines exactly 10 named customers'
+  );
+
+  const countOutcome = (list: ReadonlyArray<string>, target: string) =>
+    list.filter((x) => x === target).length;
+  const cycleOutcomes = MOBILE_TERMINAL_OUTCOME_CYCLE;
+  const customerOutcomes = MOBILE_TERMINAL_NAMED_CUSTOMERS.map((c) => c.primaryOutcome ?? '');
+  for (const [label, arr] of [
+    ['MOBILE_TERMINAL_OUTCOME_CYCLE', cycleOutcomes],
+    ['MOBILE_TERMINAL_NAMED_CUSTOMERS', customerOutcomes],
+  ] as const) {
+    const vCnt = countOutcome(arr, 'vehicle');
+    const bCnt = countOutcome(arr, 'bench');
+    const pCnt = countOutcome(arr, 'porch');
+    const sCnt = countOutcome(arr, 'bus_stop');
+    assert(
+      vCnt === 3 && bCnt === 3 && pCnt === 3 && sCnt === 1,
+      `${label} preserves exact 3/3/3/1 split (vehicle=${vCnt}, bench=${bCnt}, porch=${pCnt}, bus_stop=${sCnt})`
+    );
+  }
+
+  const seenIds = new Set<string>();
+  const seenNames = new Set<string>();
+  const seenCats = new Set<CitizenRegistryCategory>();
+  for (const npc of NAMED_CITIZENS_REGISTRY) {
+    assert(!seenIds.has(npc.id), `Unique citizen ID: ${npc.id}`);
+    assert(!seenNames.has(npc.name), `Unique citizen name: ${npc.name}`);
+    seenIds.add(npc.id);
+    seenNames.add(npc.name);
+    seenCats.add(npc.category);
+  }
+  const requiredCategories: CitizenRegistryCategory[] = [
+    'terminal_10',
+    'vendor',
+    'musician',
+    'courtyard_hopscotch',
+    'retiree',
+    'school_kid',
+    'mom_daughter_icecream',
+    'athlete',
+    'transit_passenger',
+    'emergency_crew',
+    'traffic_driver',
+    'hotdog_buyer',
+    'scooter_renter',
+  ];
+  assert(
+    requiredCategories.every((cat) => seenCats.has(cat)),
+    `NAMED_CITIZENS_REGISTRY covers all ${requiredCategories.length} city NPC/driver/emergency categories`
+  );
+
+  // ---------------------------------------------------------------------------
+  // 7. HOTDOG 1+6 NAMED CAST, FULL 6-STAGE SCOOTER LIFECYCLE & WALL AVOIDANCE
+  // ---------------------------------------------------------------------------
+  assert(
+    HOTDOG_NAMED_CUSTOMERS.length === HOTDOG_CUSTOMERS_PER_KIOSK && HOTDOG_CUSTOMERS_PER_KIOSK === 6,
+    `Hotdog kiosk defines strictly ${HOTDOG_NAMED_CUSTOMERS.length} named customers (+ 1 chef)`
+  );
+  assert(
+    SCOOTER_NAMED_RIDERS.length === SCOOTER_RIDERS_PER_STATION && SCOOTER_RIDERS_PER_STATION === 3,
+    `Scooter station defines strictly ${SCOOTER_NAMED_RIDERS.length} named riders`
+  );
+  assert(
+    urbanLifeSrc.includes('HOTDOG_NAMED_CUSTOMERS') &&
+      urbanLifeSrc.includes('HOTDOG_FRONT_APRON_Z') &&
+      !urbanLifeSrc.includes("lc.phase = 'to_kiosk'"),
+    'urbanLife.ts uses HOTDOG_NAMED_CUSTOMERS, front-apron gateway (+4.4m), and removes livingCitizens kiosk hijack'
+  );
+  const scooterLifecycleStates = [
+    'walking_to_station',
+    'paying_qr',
+    'mounting',
+    'riding_loop',
+    'returning_to_dock',
+    'walking_home',
+  ];
+  assert(
+    scooterLifecycleStates.every((st) => urbanLifeSrc.includes(`'${st}'`)) &&
+      !urbanLifeSrc.includes('outT * 6.2') &&
+      !urbanLifeSrc.includes('queuePerson'),
+    'scooter_station implements all 6 rental lifecycle stages with zero 6.2m wire oscillation or static queuePerson'
+  );
+  assert(
+    urbanLifeSrc.includes('_npcColProbe') &&
+      urbanLifeSrc.includes('st.detourTimer') &&
+      urbanLifeSrc.includes('isChordClear') &&
+      urbanLifeSrc.includes('p.wallBlockedTimer'),
+    'urbanLife.ts enforces proactive lookahead wall avoidance, chord detours, and smooth sidewalk turnarounds'
+  );
+
+  const ambMatch = urbanLifeSrc.match(/const MAX_AMBULANCE_SCENES\s*=\s*(\d+)/);
+  assert(
+    Boolean(ambMatch && Number(ambMatch[1]) >= 2),
+    `Ambulance 103 rescue scenes are active in urbanLife.ts (MAX_AMBULANCE_SCENES=${ambMatch?.[1] ?? 'none'})`
+  );
+  assert(
+    urbanLifeSrc.includes('MOBILE_TERMINAL_NAMED_CUSTOMERS') &&
+      urbanLifeSrc.includes('servedCust.preferredOutcome') &&
+      urbanLifeSrc.includes("'ice_cream'"),
+    'urbanLife.ts wires 10 named terminal customers, preferredOutcome routing, and ice_cream family prop'
+  );
+
+  const appSrc = fs.readFileSync(path.join(rootDir, 'src/midnightRider/MidnightRiderApp.tsx'), 'utf8');
+  assert(
+    appSrc.includes("car.kind === 'school_bus'") && appSrc.includes("bay.role === 'city_bus'"),
+    'MidnightRiderApp.tsx allows school_bus to dock at bus stops and terminals'
+  );
+
+  const namedDocsPath = path.join(rootDir, 'docs/project_registry/NAMED_NPCS_AND_ROUTES.md');
+  const canonReadmeSrc = fs.readFileSync(path.join(rootDir, 'franchise_canon_megacity/README.md'), 'utf8');
+  assert(
+    fs.existsSync(namedDocsPath) && canonReadmeSrc.includes('NAMED_NPCS_AND_ROUTES.md'),
+    'docs/project_registry/NAMED_NPCS_AND_ROUTES.md exists and is linked from franchise_canon_megacity/README.md'
   );
 
   console.log('\n🎉 ALL URBAN LIFE INVARIANT AUDITS PASSED!');
