@@ -47,6 +47,14 @@ import {
   getNearbyTrashBinAnchors,
 } from './streetProps';
 import {
+  ACTIVITY_BUILD_QUEUE,
+  BLOCK_ACTIVITY_VISIBILITY_DIST,
+  computeDynamicSeatedLocalY,
+  computeGroundSquatLocalY,
+  computePreSeatedLocalY,
+  getCharacterAppearanceKey,
+} from './urbanLifeInvariants';
+import {
   CorridorTerminalSpec,
   getRouteTerminalBounds,
   getSegmentTerminalStationSpec,
@@ -5149,13 +5157,13 @@ export function buildUrbanLifeRig(
     const f = pax.fig;
     const clamped = Math.max(0, Math.min(1, standFrac));
     const sitBend = 1 - clamped;
-    // Dynamic hip drop (-0.36m * baseScale) puts thigh underside flush on shelter/stage 0.50m bench seat!
+    const sitY = computeDynamicSeatedLocalY(0.515, f.baseScale);
     const benchForwardStep = pax.isSeatedHome ? clamped * 0.28 : 0;
     const fwdX = Math.sin(pax.baseLocalYaw) * benchForwardStep;
     const fwdZ = Math.cos(pax.baseLocalYaw) * benchForwardStep;
     f.group.position.set(
       pax.localX + fwdX,
-      pax.baseLocalY - 0.36 * f.baseScale * sitBend,
+      THREE.MathUtils.lerp(sitY, pax.baseLocalY, clamped),
       pax.localZ + fwdZ
     );
 
@@ -5954,16 +5962,17 @@ export function buildUrbanLifeRig(
     const passengerGroup = new THREE.Group();
     const passengers: WaitingPassenger[] = [];
     for (let p = 0; p < 6; p++) {
+      const isTerminalSeated = p === 1 || p === 4;
       const fig = createDetailedCharacter({
         kind: (seedIdx + p) % 2 === 0 ? 'male' : 'female',
         seed: seedIdx * 13 + p * 7 + 41,
         rightProp: p % 2 === 0 ? 'phone' : 'coffee',
         leftProp: p % 3 === 0 ? 'handbag' : p % 3 === 1 ? 'grocery_bag' : 'none',
-        seated: p === 1 || p === 4,
+        seated: isTerminalSeated,
       });
       const posZ = -3.2 + p * 1.35;
-      const posX = p === 1 || p === 4 ? 0.56 : -0.22;
-      const posY = p === 1 || p === 4 ? 0.04 : 0.03;
+      const posX = isTerminalSeated ? 0.56 : -0.22;
+      const posY = isTerminalSeated ? computePreSeatedLocalY(0.52, fig.baseScale) : 0.03;
       fig.group.position.set(posX, posY, posZ);
       fig.group.rotation.y = -Math.PI / 2;
       passengerGroup.add(fig.group);
@@ -7335,6 +7344,7 @@ export function buildUrbanLifeRig(
 
   interface HotdogCustomerState {
     mode: 'absent' | 'arriving' | 'queued';
+    appearance: CharacterBuildOptions;
     lx: number;
     lz: number;
     yaw: number;
@@ -7368,6 +7378,7 @@ export function buildUrbanLifeRig(
 
   interface SidewalkQueueCustomer {
     mode: 'absent' | 'arriving' | 'queued';
+    appearance: CharacterBuildOptions;
     lx: number;
     lz: number;
     yaw: number;
@@ -7779,96 +7790,6 @@ export function buildUrbanLifeRig(
   );
   const carHeadlightLensMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
 
-  const ACTIVITY_BUILD_QUEUE: BlockActivityKind[] = [
-    'grand_fountain_ensemble',
-    'street_musicians',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'hotdog_stand',
-    'road_asphalt_works',
-    'courtyard_chalk_hopscotch',
-    'residential_garages',
-    'pigeon_feeding',
-    'outdoor_cafe',
-    'scooter_station',
-    'street_musicians',
-    'mobile_payment_terminal',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'garbage_truck_scene',
-    'road_asphalt_works',
-    'courtyard_chalk_hopscotch',
-    'residential_garages',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'skate_bmx_park',
-    'hotdog_stand',
-    'drink_vending_bank',
-    'football_cage',
-    'basketball_court',
-    'workout_gym',
-    'kids_sandbox_playground',
-    'tennis_court',
-    'ping_pong_zone',
-    'grand_fountain_ensemble',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'road_asphalt_works',
-    'courtyard_chalk_hopscotch',
-    'residential_garages',
-    'pigeon_feeding',
-    'outdoor_cafe',
-    'scooter_station',
-    'street_musicians',
-    'mobile_payment_terminal',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'garbage_truck_scene',
-    'skate_bmx_park',
-    'hotdog_stand',
-    'drink_vending_bank',
-    'football_cage',
-    'basketball_court',
-    'workout_gym',
-    'kids_sandbox_playground',
-    'tennis_court',
-    'ping_pong_zone',
-    'grand_fountain_ensemble',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'road_asphalt_works',
-    'courtyard_chalk_hopscotch',
-    'residential_garages',
-    'mobile_payment_terminal',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'garbage_truck_scene',
-    'pigeon_feeding',
-    'outdoor_cafe',
-    'scooter_station',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'mobile_payment_terminal',
-    'hotdog_stand',
-    'hotdog_stand',
-    'hotdog_stand',
-    'drink_vending_bank',
-    'grand_fountain_ensemble',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-    'street_musicians',
-    'gardener_flowerbed',
-    'courtyard_sweeper',
-  ];
   const blockActivitySlots: BlockActivitySlot[] = [];
 
   // Composite 3D Municipal Garbage Truck («ЭКО-ГОРОД МУСОРОВОЗ») with cab, ribbed compactor body, open rear hopper & 6 wheels!
@@ -8153,11 +8074,11 @@ export function buildUrbanLifeRig(
         seated: true,
         rightProp: 'coffee',
       });
-      sandBoy.group.position.set(-4.55, 0.24 - 0.438 * sandBoy.baseScale, -1.85);
+      sandBoy.group.position.set(-4.55, computePreSeatedLocalY(0.24, sandBoy.baseScale), -1.85);
       sandBoy.group.rotation.y = 0.72;
-      sandGirl.group.position.set(-3.65, 0.24 - 0.438 * sandGirl.baseScale, -1.15);
+      sandGirl.group.position.set(-3.65, computePreSeatedLocalY(0.24, sandGirl.baseScale), -1.15);
       sandGirl.group.rotation.y = -2.35;
-      parentFig.group.position.set(-0.2, 0.5 - 0.438 * parentFig.baseScale, 4.8);
+      parentFig.group.position.set(-0.2, computePreSeatedLocalY(0.5, parentFig.baseScale), 4.8);
       parentFig.group.rotation.y = Math.PI;
       root.add(sandBoy.group, sandGirl.group, parentFig.group);
 
@@ -8181,7 +8102,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 27,
         seated: true,
       });
-      swingChild.group.position.set(0, -1.79 - 0.438 * swingChild.baseScale, 0);
+      swingChild.group.position.set(0, computePreSeatedLocalY(-1.79, swingChild.baseScale), 0);
       swingPivot.add(swingChild.group);
       root.add(swingPivot);
       figs.push(sandBoy, sandGirl, parentFig, swingChild);
@@ -8228,7 +8149,7 @@ export function buildUrbanLifeRig(
       const custs: HotdogCustomerState[] = [];
       for (let q = 0; q < 8; q++) {
         const cKind = hotdogKinds[q];
-        const cust = createDetailedCharacter({
+        const custAppearance: CharacterBuildOptions = {
           kind: cKind,
           seed: baseSeed + 9 + q * 11,
           leftProp:
@@ -8239,12 +8160,14 @@ export function buildUrbanLifeRig(
                 : q % 4 === 3
                   ? 'school_satchel'
                   : 'none',
-        });
+        };
+        const cust = createDetailedCharacter(custAppearance);
         cust.group.visible = false;
         root.add(cust.group);
         figs.push(cust);
         custs.push({
           mode: 'absent',
+          appearance: custAppearance,
           lx: 0,
           lz: 3.0,
           yaw: Math.PI,
@@ -8290,11 +8213,12 @@ export function buildUrbanLifeRig(
       ];
       const vCusts: SidewalkQueueCustomer[] = [];
       for (let q = 0; q < 6; q++) {
-        const cust = createDetailedCharacter({
+        const vendAppearance: CharacterBuildOptions = {
           kind: vendKinds[q],
           seed: baseSeed + 5 + q * 13,
           leftProp: q % 3 === 0 ? 'handbag' : q % 3 === 2 ? 'phone' : 'none',
-        });
+        };
+        const cust = createDetailedCharacter(vendAppearance);
         const drinkMesh = new THREE.Mesh(vendCanGeo, humanVertexMat);
         drinkMesh.visible = false;
         cust.rightForearm.add(drinkMesh);
@@ -8304,6 +8228,7 @@ export function buildUrbanLifeRig(
         figs.push(cust);
         vCusts.push({
           mode: 'absent',
+          appearance: vendAppearance,
           lx: 0,
           lz: 2.2,
           yaw: Math.PI,
@@ -8391,7 +8316,7 @@ export function buildUrbanLifeRig(
           seated: true,
           rightProp: sp.prop,
         });
-        guest.group.position.set(sp.lx, 0.5 - 0.438 * guest.baseScale, sp.lz);
+        guest.group.position.set(sp.lx, computePreSeatedLocalY(0.5, guest.baseScale), sp.lz);
         guest.group.rotation.y = sp.rotY;
         root.add(guest.group);
         figs.push(guest);
@@ -8463,17 +8388,19 @@ export function buildUrbanLifeRig(
       ];
       const pCusts: SidewalkQueueCustomer[] = [];
       for (let q = 0; q < 6; q++) {
-        const payer = createDetailedCharacter({
+        const payAppearance: CharacterBuildOptions = {
           kind: payKinds[q],
           seed: baseSeed + 9 + q * 13,
           leftProp: q % 3 === 0 ? 'handbag' : q % 3 === 1 ? 'school_satchel' : 'none',
           rightProp: q % 2 === 1 ? 'phone' : 'none',
-        });
+        };
+        const payer = createDetailedCharacter(payAppearance);
         payer.group.visible = false;
         root.add(payer.group);
         figs.push(payer);
         pCusts.push({
           mode: 'absent',
+          appearance: payAppearance,
           lx: 0,
           lz: 2.0,
           yaw: Math.PI,
@@ -8615,13 +8542,13 @@ export function buildUrbanLifeRig(
       root.add(hopGirl.group);
       figs.push(hopGirl);
 
-      // 2. Child Boy drawing sun, grass & flowers with chalk on asphalt beside chalk sun (2.4, 0.6)
+      // 2. Child Boy squatting flush on asphalt drawing sun, grass & flowers with chalk beside chalk sun (2.4, 0.6)
       const chalkBoy = createDetailedCharacter({
         kind: 'child_boy',
         seed: baseSeed + 19,
         rightProp: 'chalk_piece',
       });
-      chalkBoy.group.position.set(1.85, 0.02, -0.55);
+      chalkBoy.group.position.set(1.85, computeGroundSquatLocalY(0.02, chalkBoy.baseScale, -1.42, 1.48), -0.55);
       chalkBoy.group.rotation.y = 0.45;
       root.add(chalkBoy.group);
       figs.push(chalkBoy);
@@ -8634,7 +8561,7 @@ export function buildUrbanLifeRig(
         leftProp: 'handbag',
         rightProp: 'coffee',
       });
-      parentFig.group.position.set(2.4, 0.5 - 0.438 * parentFig.baseScale, -2.9);
+      parentFig.group.position.set(2.4, computePreSeatedLocalY(0.5, parentFig.baseScale), -2.9);
       parentFig.group.rotation.y = 0;
       root.add(parentFig.group);
       figs.push(parentFig);
@@ -8653,7 +8580,7 @@ export function buildUrbanLifeRig(
       });
       mother.group.position.set(
         blx0 - 0.42 * Math.cos(bRot0),
-        0.5 - 0.438 * mother.baseScale,
+        computePreSeatedLocalY(0.5, mother.baseScale),
         blz0 + 0.42 * Math.sin(bRot0)
       );
       mother.group.rotation.y = bRot0;
@@ -8666,7 +8593,7 @@ export function buildUrbanLifeRig(
       daughter.group.scale.setScalar(0.7);
       daughter.group.position.set(
         blx0 + 0.42 * Math.cos(bRot0),
-        0.5 - 0.438 * 0.7,
+        computePreSeatedLocalY(0.5, 0.7),
         blz0 - 0.42 * Math.sin(bRot0)
       );
       daughter.group.rotation.y = bRot0;
@@ -8678,7 +8605,7 @@ export function buildUrbanLifeRig(
         seated: true,
       });
       otherChild.group.scale.setScalar(0.74);
-      otherChild.group.position.set(0, 0.5 - 0.438 * 0.74, -9.55);
+      otherChild.group.position.set(0, computePreSeatedLocalY(0.5, 0.74), -9.55);
       otherChild.group.rotation.y = 0;
 
       // Bench 2 at r=9.55, 150° facing fountain inward
@@ -8692,7 +8619,7 @@ export function buildUrbanLifeRig(
         seated: true,
         rightProp: 'phone',
       });
-      businessman.group.position.set(blx2, 0.5 - 0.438 * businessman.baseScale, blz2);
+      businessman.group.position.set(blx2, computePreSeatedLocalY(0.5, businessman.baseScale), blz2);
       businessman.group.rotation.y = bRot2;
 
       root.add(mother.group, daughter.group, otherChild.group, businessman.group);
@@ -8918,7 +8845,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 101,
         seated: true,
       });
-      swingChild.group.position.set(0, -2.35 - 0.438 * swingChild.baseScale, 0);
+      swingChild.group.position.set(0, computePreSeatedLocalY(-2.35, swingChild.baseScale), 0);
       swPiv.add(swingChild.group);
       root.add(swPiv);
       swingPivot = swPiv;
@@ -8930,7 +8857,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 202,
         seated: true,
       });
-      elder1.group.position.set(-13.2, 0.5 - 0.438 * elder1.baseScale, 3.8);
+      elder1.group.position.set(-13.2, computePreSeatedLocalY(0.5, elder1.baseScale), 3.8);
       elder1.group.rotation.y = 0;
       root.add(elder1.group);
       figs.push(elder1);
@@ -8940,7 +8867,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 303,
         seated: true,
       });
-      elder2.group.position.set(-13.2, 0.5 - 0.438 * elder2.baseScale, 5.8);
+      elder2.group.position.set(-13.2, computePreSeatedLocalY(0.5, elder2.baseScale), 5.8);
       elder2.group.rotation.y = Math.PI;
       root.add(elder2.group);
       figs.push(elder2);
@@ -9054,7 +8981,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 755,
         seated: true,
       });
-      sandKid1.group.position.set(8.22, 0.26 - 0.438 * sandKid1.baseScale, 3.65);
+      sandKid1.group.position.set(8.22, computePreSeatedLocalY(0.26, sandKid1.baseScale), 3.65);
       sandKid1.group.rotation.y = 1.25;
 
       const sandKid2 = createDetailedCharacter({
@@ -9062,7 +8989,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 777,
         seated: true,
       });
-      sandKid2.group.position.set(9.35, 0.26 - 0.438 * sandKid2.baseScale, 3.92);
+      sandKid2.group.position.set(9.35, computePreSeatedLocalY(0.26, sandKid2.baseScale), 3.92);
       sandKid2.group.rotation.y = -1.65;
       root.add(sandKid1.group, sandKid2.group);
       figs.push(sandKid1, sandKid2);
@@ -9074,7 +9001,7 @@ export function buildUrbanLifeRig(
         leftProp: 'handbag',
         rightProp: 'coffee',
       });
-      benchParent.group.position.set(12.6, 0.5 - 0.438 * benchParent.baseScale, 3.6);
+      benchParent.group.position.set(12.6, computePreSeatedLocalY(0.5, benchParent.baseScale), 3.6);
       benchParent.group.rotation.y = -Math.PI / 2;
       root.add(benchParent.group);
       figs.push(benchParent);
@@ -9119,7 +9046,7 @@ export function buildUrbanLifeRig(
         seated: true,
         rightProp: instrKind,
       });
-      musician.group.position.set(-0.95, 0.44 - 0.438 * musician.baseScale, 0.1);
+      musician.group.position.set(-0.95, computePreSeatedLocalY(0.44, musician.baseScale), 0.1);
       musician.group.rotation.y = Math.atan2(0.95, 1.05);
       root.add(musician.group);
       figs.push(musician);
@@ -9131,7 +9058,7 @@ export function buildUrbanLifeRig(
         seated: true,
         rightProp: 'coffee',
       });
-      benchGuest1.group.position.set(-2.2, 0.5 - 0.438 * benchGuest1.baseScale, 1.6);
+      benchGuest1.group.position.set(-2.2, computePreSeatedLocalY(0.5, benchGuest1.baseScale), 1.6);
       benchGuest1.group.rotation.y = 0.4;
       root.add(benchGuest1.group);
       figs.push(benchGuest1);
@@ -9141,7 +9068,7 @@ export function buildUrbanLifeRig(
         seed: baseSeed + 29,
         seated: true,
       });
-      benchGuest2.group.position.set(2.2, 0.5 - 0.438 * benchGuest2.baseScale, 1.6);
+      benchGuest2.group.position.set(2.2, computePreSeatedLocalY(0.5, benchGuest2.baseScale), 1.6);
       benchGuest2.group.rotation.y = -0.4;
       root.add(benchGuest2.group);
       figs.push(benchGuest2);
@@ -9291,6 +9218,10 @@ export function buildUrbanLifeRig(
 
   interface HotdogDepartureAgent {
     fig: ArticulatedHuman;
+    defaultFig: ArticulatedHuman;
+    figCache: Map<string, ArticulatedHuman>;
+    propGroup: THREE.Group;
+    matchedRightProp: HandPropKind;
     hotdogMesh: THREE.Mesh;
     burgerMesh: THREE.Mesh;
     phoneMesh: THREE.Mesh;
@@ -9516,12 +9447,16 @@ export function buildUrbanLifeRig(
       const assignedVehicle = PERSONAL_VEHICLE_MODES[dIdx % PERSONAL_VEHICLE_MODES.length];
       const useDressOk = assignedVehicle === 'car' || assignedVehicle === 'scooter';
       const charSeed = 9100 + dIdx * 37 + (useDressOk ? 0 : 3);
-      const fig = createDetailedCharacter({
+      const defaultOptions: CharacterBuildOptions = {
         kind: depKinds[dIdx % depKinds.length],
         seed: charSeed,
         rightProp: 'none',
         leftProp: dIdx % 4 === 0 ? 'handbag' : dIdx % 4 === 1 ? 'school_satchel' : 'none',
-      });
+      };
+      const fig = createDetailedCharacter(defaultOptions);
+      const figCache = new Map<string, ArticulatedHuman>();
+      figCache.set(getCharacterAppearanceKey(defaultOptions), fig);
+      const propGroup = new THREE.Group();
       const hotdogMesh = new THREE.Mesh(depHotdogGeo, humanVertexMat);
       const burgerMesh = new THREE.Mesh(depBurgerGeo, humanVertexMat);
       const phoneMesh = new THREE.Mesh(depPhoneGeo, humanVertexMat);
@@ -9529,7 +9464,8 @@ export function buildUrbanLifeRig(
       burgerMesh.visible = false;
       phoneMesh.visible = false;
       drinkMesh.visible = false;
-      fig.rightForearm.add(hotdogMesh, burgerMesh, phoneMesh, drinkMesh);
+      propGroup.add(hotdogMesh, burgerMesh, phoneMesh, drinkMesh);
+      fig.rightForearm.add(propGroup);
       fig.group.visible = false;
       highwayGroup.add(fig.group);
 
@@ -9539,6 +9475,10 @@ export function buildUrbanLifeRig(
 
       return {
         fig,
+        defaultFig: fig,
+        figCache,
+        propGroup,
+        matchedRightProp: 'none',
         hotdogMesh,
         burgerMesh,
         phoneMesh,
@@ -10231,12 +10171,43 @@ export function buildUrbanLifeRig(
     return true;
   };
 
+  const attachDepartureAppearance = (
+    dep: HotdogDepartureAgent,
+    appearance?: CharacterBuildOptions
+  ) => {
+    dep.fig.group.visible = false;
+    let nextFig = dep.defaultFig;
+    let nextRightProp: HandPropKind = 'none';
+    if (appearance) {
+      const normalizedSpec: CharacterBuildOptions = {
+        ...appearance,
+        seated: false,
+        rightProp: appearance.rightProp ?? 'none',
+        leftProp: appearance.leftProp ?? 'none',
+      };
+      nextRightProp = normalizedSpec.rightProp ?? 'none';
+      const key = getCharacterAppearanceKey(normalizedSpec);
+      let cached = dep.figCache.get(key);
+      if (!cached) {
+        cached = createDetailedCharacter(normalizedSpec);
+        cached.group.visible = false;
+        highwayGroup.add(cached.group);
+        dep.figCache.set(key, cached);
+      }
+      nextFig = cached;
+    }
+    dep.fig = nextFig;
+    dep.matchedRightProp = nextRightProp;
+    nextFig.rightForearm.add(dep.propGroup);
+  };
+
   const dispatchServedBuyer = (
     startWx: number,
     startWz: number,
     epochIdx: number,
     rightProp: 'hotdog' | 'burger' | 'phone' | 'drink' | 'none' = 'hotdog',
-    sourceAnc?: BlockActivityAnchor
+    sourceAnc?: BlockActivityAnchor,
+    appearance?: CharacterBuildOptions
   ): boolean => {
     for (let dOff = 0; dOff < hotdogDepartures.length; dOff++) {
       const dIdx = (hotdogDepCursor + dOff) % hotdogDepartures.length;
@@ -10253,6 +10224,7 @@ export function buildUrbanLifeRig(
       const finalPool = untargeted.length > 0 ? untargeted : pool;
       const ent = finalPool[(epochIdx + dIdx) % finalPool.length];
 
+      attachDepartureAppearance(dep, appearance);
       dep.targetEnt = ent;
       dep.targetPorchKey = ent.key;
       dep.hasElevatedStairs = ent.hasElevatedStairs;
@@ -10260,7 +10232,7 @@ export function buildUrbanLifeRig(
       dep.carriedProp = rightProp;
       dep.hotdogMesh.visible = rightProp === 'hotdog';
       dep.burgerMesh.visible = rightProp === 'burger';
-      dep.phoneMesh.visible = rightProp === 'phone';
+      dep.phoneMesh.visible = rightProp === 'phone' && dep.matchedRightProp !== 'phone';
       dep.drinkMesh.visible = rightProp === 'drink';
       dep.worldX = startWx;
       dep.worldZ = startWz;
@@ -10925,6 +10897,7 @@ export function buildUrbanLifeRig(
      ========================================================================== */
   interface BurgerCustomerState {
     mode: 'absent' | 'arriving' | 'queued';
+    appearance: CharacterBuildOptions;
     worldX: number;
     worldZ: number;
     worldY: number;
@@ -10973,16 +10946,18 @@ export function buildUrbanLifeRig(
       const figs: ArticulatedHuman[] = [];
       const custs: BurgerCustomerState[] = [];
       for (let q = 0; q < 6; q++) {
-        const fig = createDetailedCharacter({
+        const custAppearance: CharacterBuildOptions = {
           kind: burgerCustKinds[q],
           seed: 16200 + bIdx * 97 + q * 19,
           leftProp: q % 3 === 0 ? 'handbag' : q % 3 === 1 ? 'phone' : 'none',
-        });
+        };
+        const fig = createDetailedCharacter(custAppearance);
         fig.group.visible = false;
         highwayGroup.add(fig.group);
         figs.push(fig);
         custs.push({
           mode: 'absent',
+          appearance: custAppearance,
           worldX: 0,
           worldZ: 0,
           worldY: SIDEWALK_ELEVATION + 0.01,
@@ -11645,7 +11620,7 @@ export function buildUrbanLifeRig(
 
     // 5. Build pooled Sports Grounds, Playgrounds, Municipal Workers & Terminals
     let actBuilt = 0;
-    while (blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length && actBuilt < budget * 3) {
+    while (blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length && actBuilt < budget * 12) {
       createOneBlockActivitySlot(blockActivitySlots.length);
       actBuilt++;
     }
@@ -14245,7 +14220,7 @@ export function buildUrbanLifeRig(
 
         chosen.assignedKey = anc.key;
         const distAct = Math.hypot(anc.worldX - playerX, anc.worldZ - playerZ);
-        if (distAct > 178) {
+        if (distAct > BLOCK_ACTIVITY_VISIBILITY_DIST) {
           chosen.root.visible = false;
           continue;
         }
@@ -14255,7 +14230,6 @@ export function buildUrbanLifeRig(
         chosen.root.rotation.set(0, anc.rotY, 0);
         chosen.root.scale.setScalar(1);
 
-        if (distAct > 142) continue;
         const t = elapsedSec + chosen.phaseSeed + (anc.variant % 7) * 1.31;
 
         if (chosen.kind === 'football_cage') {
@@ -14761,7 +14735,7 @@ export function buildUrbanLifeRig(
                   const startWx = anc.worldX + servedCust.lx * anc.cosR + servedCust.lz * anc.sinR;
                   const startWz = anc.worldZ - servedCust.lx * anc.sinR + servedCust.lz * anc.cosR;
                   const foodChoice: 'hotdog' | 'burger' = hs.lastServedEpoch % 3 === 1 ? 'burger' : 'hotdog';
-                  if (dispatchServedBuyer(startWx, startWz, hs.lastServedEpoch + 1, foodChoice, anc)) {
+                  if (dispatchServedBuyer(startWx, startWz, hs.lastServedEpoch + 1, foodChoice, anc, servedCust.appearance)) {
                     servedCust.mode = 'absent';
                     hs.lastServedEpoch++;
                     hs.serveTimer = 5.8 + ((Math.floor(t * 7) + hs.lastServedEpoch) % 4) * 1.1;
@@ -14946,7 +14920,7 @@ export function buildUrbanLifeRig(
               (servedCust) => {
                 const startWx = anc.worldX + servedCust.lx * anc.cosR + servedCust.lz * anc.sinR;
                 const startWz = anc.worldZ - servedCust.lx * anc.sinR + servedCust.lz * anc.cosR;
-                return dispatchServedBuyer(startWx, startWz, chosen.vendingState?.serveCount ?? 0, 'drink', anc);
+                return dispatchServedBuyer(startWx, startWz, chosen.vendingState?.serveCount ?? 0, 'drink', anc, servedCust.appearance);
               }
             );
           }
@@ -14970,7 +14944,7 @@ export function buildUrbanLifeRig(
               (servedCust) => {
                 const startWx = anc.worldX + servedCust.lx * anc.cosR + servedCust.lz * anc.sinR;
                 const startWz = anc.worldZ - servedCust.lx * anc.sinR + servedCust.lz * anc.cosR;
-                return dispatchServedBuyer(startWx, startWz, chosen.paymentState?.serveCount ?? 0, 'phone', anc);
+                return dispatchServedBuyer(startWx, startWz, chosen.paymentState?.serveCount ?? 0, 'phone', anc, servedCust.appearance);
               }
             );
           }
@@ -15497,10 +15471,15 @@ export function buildUrbanLifeRig(
           }
 
           if (chalkBoy) {
-            chalkBoy.leftLeg.rotation.x = -1.18;
-            chalkBoy.rightLeg.rotation.x = -1.18;
-            chalkBoy.leftShin.rotation.x = 1.38;
-            chalkBoy.rightShin.rotation.x = 1.38;
+            chalkBoy.group.position.set(
+              1.85,
+              computeGroundSquatLocalY(0.02, chalkBoy.baseScale, -1.42, 1.48),
+              -0.55
+            );
+            chalkBoy.leftLeg.rotation.x = -1.42;
+            chalkBoy.rightLeg.rotation.x = -1.42;
+            chalkBoy.leftShin.rotation.x = 1.48;
+            chalkBoy.rightShin.rotation.x = 1.48;
             chalkBoy.headGroup.rotation.x = 0.42;
             const chalkSweep = Math.sin(t * 3.6);
             chalkBoy.rightArm.rotation.x = -0.82 + chalkSweep * 0.32;
@@ -15532,7 +15511,7 @@ export function buildUrbanLifeRig(
             daughter.rightArm.rotation.x = -0.35 - toss * 0.95;
             daughter.headGroup.rotation.x = 0.28;
             daughter.headGroup.rotation.y = -0.15 + Math.sin(t * 2.2) * 0.18;
-            daughter.group.position.y = 0.5 - 0.438 * 0.7 + toss * 0.03;
+            daughter.group.position.y = computePreSeatedLocalY(0.5, 0.7) + toss * 0.03;
           }
 
           if (otherChild) {
@@ -16747,7 +16726,7 @@ export function buildUrbanLifeRig(
               fig.rightArm.rotation.x = c.serviceProgress < 0.65 ? -0.95 - tapWave * 0.16 : -0.68;
               fig.rightForearm.rotation.x = c.serviceProgress < 0.65 ? -0.45 + tapWave * 0.12 : -0.82;
               if (c.serviceProgress >= 1.0) {
-                if (dispatchServedBuyer(c.worldX, c.worldZ, slot.serveCount + 1, 'burger', undefined)) {
+                if (dispatchServedBuyer(c.worldX, c.worldZ, slot.serveCount + 1, 'burger', undefined, c.appearance)) {
                   slot.serveCount++;
                   c.mode = 'absent';
                   fig.group.visible = false;
@@ -17456,7 +17435,7 @@ export function buildUrbanLifeRig(
         isSittingPose = true;
         dep.headingYaw = dep.sitFacingYaw;
         const benchGroundY = queryCitySurface(dep.worldX, dep.worldZ, dep.sitFacingYaw).groundY;
-        dep.worldY = benchGroundY + 0.5 - 0.80 * dep.fig.baseScale;
+        dep.worldY = computeDynamicSeatedLocalY(benchGroundY + 0.5, dep.fig.baseScale);
         dep.sitTimer -= dt;
         if (dep.sitTimer <= 0) {
           releaseBenchSeat(dep.sitBenchKey, depOwnerId);
@@ -17630,7 +17609,7 @@ export function buildUrbanLifeRig(
           resetDepartureLimbRest(dep.fig);
           dep.hotdogMesh.visible = dep.carriedProp === 'hotdog';
           dep.burgerMesh.visible = dep.carriedProp === 'burger';
-          dep.phoneMesh.visible = dep.carriedProp === 'phone';
+          dep.phoneMesh.visible = dep.carriedProp === 'phone' && dep.matchedRightProp !== 'phone';
           dep.drinkMesh.visible = dep.carriedProp === 'drink';
           dep.vehicleParkedTimer = 14.0;
           const curbSideOffsetX = Math.cos(dep.vehicleYaw) * 1.25;
@@ -17781,7 +17760,7 @@ export function buildUrbanLifeRig(
             const fz = Math.cos(dep.vehicleYaw);
             dep.fig.group.position.set(
               dep.vehicleX + fx * seatZ,
-              dep.vehicleY + seatY - 0.80 * s,
+              computeDynamicSeatedLocalY(dep.vehicleY + seatY, s),
               dep.vehicleZ + fz * seatZ
             );
             dep.fig.group.rotation.set(veh === 'motorcycle' ? 0.16 : 0.04, dep.vehicleYaw, 0);

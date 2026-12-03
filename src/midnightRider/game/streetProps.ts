@@ -1084,7 +1084,7 @@ export interface BlockActivityAnchor {
   variant: number;
 }
 
-interface TemplateSectorSpec {
+export interface TemplateSectorSpec {
   kind: BlockActivityKind | 'pergola_fountain';
   lx: number;
   lz: number;
@@ -1092,7 +1092,7 @@ interface TemplateSectorSpec {
   variant: number;
 }
 
-function getTemplateActivitySpecs(t: number): TemplateSectorSpec[] {
+export function getTemplateActivitySpecs(t: number): TemplateSectorSpec[] {
   const groundCycle: BlockActivityKind[] = [
     'football_cage',
     'basketball_court',
@@ -2255,92 +2255,6 @@ function appendMultiTierFlowerbed(
     sParts.push(partCyl(bx, 0.46, bz, 0.09, 0.12, 0.92, 6, '#334155'));
     lParts.push(partCyl(bx, 0.84, bz, 0.11, 0.11, 0.22, 6, warmGlow));
   }
-}
-
-function appendFoodTruck(
-  sParts: THREE.BufferGeometry[],
-  lParts: THREE.BufferGeometry[],
-  x: number,
-  z: number,
-  rotY: number,
-  variant: number
-) {
-  const liveries = [
-    { body: '#e11d48', stripe: '#fbbf24', awning: '#f97316', glow: '#ffe4a0' },
-    { body: '#1e3a8a', stripe: '#38bdf8', awning: '#ec4899', glow: '#ffd6f5' },
-    { body: '#d97706', stripe: '#fef08a', awning: '#dc2626', glow: '#ffedd5' },
-    { body: '#0d9488', stripe: '#99f6e4', awning: '#f472b6', glow: '#d1fae5' },
-  ];
-  const liv = liveries[variant % liveries.length];
-  const cosR = Math.cos(rotY);
-  const sinR = Math.sin(rotY);
-  const toWorld = (lx: number, lz: number): [number, number] => [
-    x + lx * cosR + lz * sinR,
-    z - lx * sinR + lz * cosR,
-  ];
-
-  const [bx, bz] = toWorld(-0.55, 0);
-  sParts.push(partBox(bx, 1.62, bz, 4.5, 2.45, 2.35, liv.body, rotY));
-  sParts.push(partBox(bx, 0.68, bz, 4.56, 0.26, 2.4, liv.stripe, rotY));
-  sParts.push(partBox(bx, 2.98, bz, 1.5, 0.28, 1.2, '#cbd5e1', rotY));
-
-  const [cx, cz] = toWorld(2.45, 0);
-  sParts.push(partBox(cx, 1.32, cz, 1.65, 1.85, 2.25, liv.body, rotY));
-  const [wx, wz] = toWorld(3.26, 0);
-  sParts.push(partBox(wx, 1.62, wz, 0.1, 0.72, 1.88, '#0f172a', rotY));
-
-  for (const lx of [-1.85, 2.35]) {
-    for (const lz of [-1.08, 1.08]) {
-      const [tx, tz] = toWorld(lx, lz);
-      sParts.push(partCyl(tx, 0.42, tz, 0.42, 0.42, 0.28, 10, '#0f172a', Math.PI / 2, 0, rotY));
-    }
-  }
-
-  const [svX, svZ] = toWorld(-0.55, 1.19);
-  lParts.push(
-    partBox(svX, 1.72, svZ, 2.8, 1.05, 0.08, new THREE.Color(liv.glow).multiplyScalar(1.28), rotY)
-  );
-  const [cntX, cntZ] = toWorld(-0.55, 1.38);
-  sParts.push(partBox(cntX, 1.16, cntZ, 3.0, 0.1, 0.42, '#e2e8f0', rotY));
-
-  const [awX, awZ] = toWorld(-0.55, 1.72);
-  sParts.push(partBox(awX, 2.34, awZ, 3.1, 0.08, 1.15, liv.awning, rotY, 0.24));
-
-  lParts.push(
-    partBox(
-      svX,
-      3.05,
-      svZ - 0.15 * sinR,
-      3.2,
-      0.38,
-      0.14,
-      new THREE.Color(liv.stripe).multiplyScalar(1.3),
-      rotY
-    )
-  );
-}
-
-function appendStreetKiosk(
-  sParts: THREE.BufferGeometry[],
-  lParts: THREE.BufferGeometry[],
-  x: number,
-  z: number,
-  rotY: number,
-  accentHex: string
-) {
-  const cosR = Math.cos(rotY);
-  const sinR = Math.sin(rotY);
-  sParts.push(partBox(x, 1.45, z, 3.6, 2.7, 2.4, '#1e293b', rotY));
-  sParts.push(partBox(x, 2.9, z, 4.2, 0.26, 3.0, '#0f172a', rotY));
-
-  const fx = x + 1.22 * sinR;
-  const fz = z + 1.22 * cosR;
-  lParts.push(
-    partBox(fx, 1.52, fz, 2.5, 1.35, 0.08, new THREE.Color('#ffe6b3').multiplyScalar(1.28), rotY)
-  );
-  lParts.push(
-    partBox(x, 2.92, z, 4.26, 0.1, 3.06, new THREE.Color(accentHex).multiplyScalar(1.3), rotY)
-  );
 }
 
 function appendOutdoorCafePatio(
@@ -4368,7 +4282,6 @@ export function buildSingleBlockLandscapeTemplate(
 ): BlockLandscapeTemplate {
   const allSpecies: TreeSpecies[] = ['oak', 'maple', 'birch', 'poplar', 'spruce'];
   const umbrellaPalette = ['#e11d48', '#0284c7', '#059669', '#d97706', '#7c3aed', '#f43f5e'];
-  const kioskAccents = ['#38bdf8', '#fb923c', '#e879f9', '#4ade80'];
 
   const pickNaturalTreeScale = (rng: () => number): number => {
     const roll = rng();
@@ -4477,17 +4390,7 @@ export function buildSingleBlockLandscapeTemplate(
       }
     }
 
-    // Sidewalk Food Trucks & Kiosks at ±18m (Outdoor Café Terraces are built via sectorSpecs below!)
-    if (t % 3 === 0) {
-      appendFoodTruck(sParts, lParts, -83.5, 18, -Math.PI / 2, t);
-      appendStreetKiosk(sParts, lParts, -18, -83.8, Math.PI, kioskAccents[t % kioskAccents.length]);
-    } else if (t % 3 === 1) {
-      appendFoodTruck(sParts, lParts, 18, 83.5, 0, t + 1);
-      appendStreetKiosk(sParts, lParts, 83.8, -18, Math.PI / 2, kioskAccents[t % kioskAccents.length]);
-    } else {
-      appendFoodTruck(sParts, lParts, -18, -83.5, Math.PI, t + 2);
-      appendStreetKiosk(sParts, lParts, -83.8, 18, -Math.PI / 2, kioskAccents[t % kioskAccents.length]);
-    }
+    // Note: every sidewalk food booth is spawned exclusively via live NPC-staffed sectorSpecs below (zero empty/vendorless kiosks!).
 
     // 4 Corner Flowerbeds (note: NE corner (86.5, -86.5) uses low flowerbed well below billboard #4's 4.5m clearance!)
     for (const cx of [-86.5, 86.5]) {
