@@ -6,8 +6,11 @@ import {
   BikeUpgradeLevels,
   CameraMode,
   DashboardStyle,
+  DEFAULT_PLAYER_APPEARANCE,
   LeaderboardEntry,
   MAX_UPGRADE_LEVEL,
+  PlayerAppearanceConfig,
+  sanitizePlayerAppearance,
   TIRE_COMPOUNDS,
   TireCompoundId,
   TransmissionMode,
@@ -76,6 +79,7 @@ export interface SaveProfileV2 {
   missionState: MissionState;
   pizzaState: PizzaProfessionState;
   careerState?: CareerSaveData;
+  playerAppearance?: PlayerAppearanceConfig;
 }
 
 export interface NightMotoSaveSlot {
@@ -193,6 +197,7 @@ export function createDefaultSaveProfile(): SaveProfileV2 {
     missionState: createDefaultMissionState(),
     pizzaState: createDefaultPizzaProfessionState(),
     careerState: createDefaultCareerSaveData(),
+    playerAppearance: { ...DEFAULT_PLAYER_APPEARANCE },
   };
 }
 
@@ -380,6 +385,7 @@ class AtomicSaveManager {
               sanitizeMissionState(p.missionState),
               cloudSaveAdapter.getSession()
             ),
+            playerAppearance: sanitizePlayerAppearance(p.playerAppearance),
           };
         }
       } catch {
@@ -454,6 +460,7 @@ class AtomicSaveManager {
             sanitizeMissionState(moto.missionState),
             cloudSaveAdapter.getSession()
           ),
+          playerAppearance: sanitizePlayerAppearance(moto.playerAppearance),
         };
         this.cache = profile;
         return profile;
@@ -527,6 +534,7 @@ class AtomicSaveManager {
       unified.nightMotoRaceState.dashboardStyle = profile.settings.dashboardStyle;
       unified.nightMotoRaceState.weatherPreset = profile.settings.weatherPreset;
       unified.nightMotoRaceState.gearboxMode = profile.settings.transmissionMode;
+      unified.nightMotoRaceState.playerAppearance = sanitizePlayerAppearance(profile.playerAppearance);
       unified.nightMotoRaceState.leaderboard = profile.leaderboard;
       unified.nightMotoRaceState.missionState = JSON.parse(
         JSON.stringify(sanitizeMissionState(profile.missionState))
@@ -721,6 +729,7 @@ class AtomicSaveManager {
         sanitizeMissionState(rawProfile.missionState),
         cloudSaveAdapter.getSession()
       ),
+      playerAppearance: sanitizePlayerAppearance(rawProfile.playerAppearance),
     };
 
     if (Array.isArray(incomingSlots)) {
@@ -1088,6 +1097,7 @@ class AtomicSaveManager {
       restored.missionState,
       cloudSaveAdapter.getSession()
     );
+    restored.playerAppearance = sanitizePlayerAppearance(restored.playerAppearance);
     restored.savedAt = Date.now();
     restored.lastSaveReason = `slot_loaded: ${found.name}`;
     this.cache = restored;
@@ -1255,6 +1265,7 @@ class AtomicSaveManager {
           sanitizeMissionState(rawProfile.missionState),
           cloudSaveAdapter.getSession()
         ),
+        playerAppearance: sanitizePlayerAppearance(rawProfile.playerAppearance),
       };
 
       // Import validated slots if present in bundle

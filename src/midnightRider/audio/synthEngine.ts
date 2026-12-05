@@ -2743,6 +2743,65 @@ export class CyberAudioEngine {
     }
   }
 
+  public playMicrowaveBeep(): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    // Soft microwave bell ding
+    const osc = this.actx.createOscillator();
+    const g = this.actx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(1760, now);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.008);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.55);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.58);
+  }
+
+  public playPerfumeSpray(): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    const dur = 0.24;
+    const len = Math.floor(this.actx.sampleRate * dur);
+    const buf = this.actx.createBuffer(1, len, this.actx.sampleRate);
+    const ch = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      ch[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.3);
+    }
+    const src = this.actx.createBufferSource();
+    src.buffer = buf;
+    const hp = this.actx.createBiquadFilter();
+    hp.type = 'highpass';
+    hp.frequency.setValueAtTime(3200, now);
+    const g = this.actx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.16, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.sfxGain);
+    src.start(now);
+  }
+
+  public playSmartHomeClick(): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    const osc = this.actx.createOscillator();
+    const g = this.actx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(1046.5, now);
+    osc.frequency.exponentialRampToValueAtTime(1318.5, now + 0.07);
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(0.12, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + 0.12);
+  }
+
   public playBasketballBounce(pan = 0, intensity = 1): void {
     if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
     const now = this.actx.currentTime;

@@ -37,6 +37,7 @@ export interface GpsLiveState {
   pois?: GpsRadarPoi[];
   missionTargetActive?: boolean;
   pizzaTargetActive?: boolean;
+  homeTargetActive?: boolean;
   transitRoute?: {
     accentHex: string;
     activeStopIndex: number;
@@ -293,16 +294,20 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
       // 4. Active 2D GPS Route Line & Destination Waypoint Marker
       const isTransitRoute = Boolean(st.transitRoute);
       const isPizzaRoute = !isTransitRoute && Boolean(st.pizzaTargetActive);
-      const isMissionRoute = !isTransitRoute && !isPizzaRoute && Boolean(st.missionTargetActive);
+      const isHomeRoute = !isTransitRoute && !isPizzaRoute && Boolean(st.homeTargetActive);
+      const isMissionRoute =
+        !isTransitRoute && !isPizzaRoute && !isHomeRoute && Boolean(st.missionTargetActive);
       const routeHex = isTransitRoute
         ? st.transitRoute?.accentHex || '#facc15'
         : isPizzaRoute
           ? '#fb923c'
-          : isMissionRoute
-            ? '#f59e0b'
-            : '#00f2ff';
+          : isHomeRoute
+            ? '#10b981'
+            : isMissionRoute
+              ? '#f59e0b'
+              : '#00f2ff';
       ctx.strokeStyle = routeHex;
-      ctx.lineWidth = isPizzaRoute ? 3.2 : 3.0;
+      ctx.lineWidth = isPizzaRoute || isHomeRoute ? 3.2 : 3.0;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -339,22 +344,24 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
       }
       ctx.stroke();
 
-      // Waypoint bullseye (or clamped radar edge pointer if far away)
-      const [wpx, wpy] = projectWorld(st.waypointWorldX, st.waypointWorldZ);
-      const wpRelX = wpx - R;
-      const wpRelY = wpy - R;
-      const wpRadarDist = Math.hypot(wpRelX, wpRelY);
-      const maxRadarR = R - 10;
-      const drawWpX = wpRadarDist > maxRadarR ? R + (wpRelX / wpRadarDist) * maxRadarR : wpx;
-      const drawWpY = wpRadarDist > maxRadarR ? R + (wpRelY / wpRadarDist) * maxRadarR : wpy;
+      // Waypoint bullseye (suppress circular dot if destination is Home — the 🏠 badge marks it)
+      if (!isHomeRoute) {
+        const [wpx, wpy] = projectWorld(st.waypointWorldX, st.waypointWorldZ);
+        const wpRelX = wpx - R;
+        const wpRelY = wpy - R;
+        const wpRadarDist = Math.hypot(wpRelX, wpRelY);
+        const maxRadarR = R - 10;
+        const drawWpX = wpRadarDist > maxRadarR ? R + (wpRelX / wpRadarDist) * maxRadarR : wpx;
+        const drawWpY = wpRadarDist > maxRadarR ? R + (wpRelY / wpRadarDist) * maxRadarR : wpy;
 
-      ctx.fillStyle = routeHex;
-      ctx.beginPath();
-      ctx.arc(drawWpX, drawWpY, isPizzaRoute || isMissionRoute ? 5.2 : 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = '#ffffff';
-      ctx.lineWidth = 1.4;
-      ctx.stroke();
+        ctx.fillStyle = routeHex;
+        ctx.beginPath();
+        ctx.arc(drawWpX, drawWpY, isPizzaRoute || isMissionRoute ? 5.2 : 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
 
       // 5. Live Intersection Traffic Light Dots (showing phase along rider's primary axis)
       const riderNs = Math.abs(Math.cos(st.playerHeadingYaw)) >= Math.abs(Math.sin(st.playerHeadingYaw));
@@ -389,6 +396,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
 
       // 6B. Nearby City POI Markers: Car Dealerships, Services, ГАИ, Player Home & Pulsing Parked Vehicle
       let parkedPoi: GpsRadarPoi | null = null;
+      let homePoi: GpsRadarPoi | null = null;
       if (st.pois && st.pois.length > 0) {
         for (let i = 0; i < st.pois.length; i++) {
           const poi = st.pois[i];
@@ -396,33 +404,15 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
             parkedPoi = poi;
             continue;
           }
+          if (poi.kind === 'player_home') {
+            homePoi = poi;
+            continue;
+          }
           const [px, py] = projectWorld(poi.worldX, poi.worldZ);
           const rDist = Math.hypot(px - R, py - R);
-          if (rDist > R - 8 && poi.kind !== 'player_home') continue;
+          if (rDist > R - 8) continue;
 
-          if (poi.kind === 'player_home') {
-            const clampedR = Math.min(rDist, R - 11);
-            const ang = Math.atan2(py - R, px - R);
-            const hx = rDist > R - 11 ? R + Math.cos(ang) * clampedR : px;
-            const hy = rDist > R - 11 ? R + Math.sin(ang) * clampedR : py;
-            ctx.save();
-            ctx.translate(hx, hy);
-            ctx.fillStyle = '#22c55e';
-            ctx.strokeStyle = '#090d1c';
-            ctx.lineWidth = 1.3;
-            ctx.beginPath();
-            ctx.moveTo(0, -5.5);
-            ctx.lineTo(5.2, -0.8);
-            ctx.lineTo(3.6, -0.8);
-            ctx.lineTo(3.6, 4.4);
-            ctx.lineTo(-3.6, 4.4);
-            ctx.lineTo(-3.6, -0.8);
-            ctx.lineTo(-5.2, -0.8);
-            ctx.closePath();
-            ctx.fill();
-            ctx.stroke();
-            ctx.restore();
-          } else if (poi.kind === 'dealership') {
+          if (poi.kind === 'dealership') {
             ctx.save();
             ctx.translate(px, py);
             ctx.fillStyle = '#fbbf24';
@@ -633,6 +623,77 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         ctx.restore();
       }
 
+      // 6D. Always-visible Player Home Badge (🏠 on bright green badge + distance + guide line)
+      if (homePoi) {
+        const [px, py] = projectWorld(homePoi.worldX, homePoi.worldZ);
+        const relX = px - R;
+        const relY = py - R;
+        const rDist = Math.hypot(relX, relY);
+        const clampedR = R - 18;
+        const outOfRange = rDist > clampedR;
+        const hx = outOfRange ? R + (relX / rDist) * clampedR : px;
+        const hy = outOfRange ? R + (relY / rDist) * clampedR : py;
+        const homeDistM = Math.round(
+          Math.hypot(homePoi.worldX - st.playerWorldX, homePoi.worldZ - st.playerWorldZ)
+        );
+        const homeDistText =
+          homeDistM >= 1000 ? `${(homeDistM / 1000).toFixed(1)}км` : `${homeDistM}м`;
+
+        // Direct emerald guide line toward home so direction is always obvious from afar
+        if (!isHomeRoute && homeDistM > 14) {
+          ctx.save();
+          ctx.strokeStyle = outOfRange
+            ? 'rgba(16, 185, 129, 0.78)'
+            : 'rgba(16, 185, 129, 0.56)';
+          ctx.lineWidth = 1.8;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.moveTo(bikeCx, bikeCy);
+          ctx.lineTo(hx, hy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
+        }
+
+        ctx.save();
+        ctx.translate(hx, hy);
+
+        // Soft emerald glow halo
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.28)';
+        ctx.beginPath();
+        ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Bright green circular badge with crisp white outline
+        ctx.fillStyle = '#10b981';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Crisp 🏠 house emoji centered inside badge
+        ctx.font = '12.5px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏠', 0, 0.8);
+
+        // Compact distance label positioned safely inside the circular radar rim
+        const tagY = hy > cssSize - 28 ? -16.5 : 16.5;
+        ctx.font = 'bold 9px monospace';
+        const tagW = ctx.measureText(homeDistText).width + 7;
+        ctx.fillStyle = 'rgba(5, 46, 22, 0.92)';
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-tagW * 0.5, tagY - 5.5, tagW, 11);
+        ctx.strokeRect(-tagW * 0.5, tagY - 5.5, tagW, 11);
+
+        ctx.fillStyle = '#dcfce7';
+        ctx.fillText(homeDistText, 0, tagY + 0.5);
+        ctx.restore();
+      }
+
       // 7. Player Motorcycle Navigation Chevron (Crisp White/Cyan Arrow)
       ctx.save();
       ctx.translate(bikeCx, bikeCy);
@@ -739,7 +800,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
           <span className="text-amber-300">◆</span> Салон ·{' '}
           <span className="text-emerald-400">■</span> СТО ·{' '}
           <span className="text-pink-400">●</span> Байк ·{' '}
-          <span className="text-green-400">⌂</span> Дом
+          <span className="text-emerald-300 font-semibold">🏠 Дом</span>
         </div>
       </div>
     </div>

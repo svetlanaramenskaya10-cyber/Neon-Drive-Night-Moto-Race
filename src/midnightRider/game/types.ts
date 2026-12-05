@@ -545,3 +545,671 @@ export function computeEffectiveBikePerformance(
   };
 }
 
+/* ============================================================================
+   ГАРДЕРОБ, ОДЕЖДА, ЧАСЫ И ДУХИ (PERSISTENT 3D CHARACTER APPEARANCE)
+   ============================================================================ */
+
+export type PlayerShirtId =
+  | 'moto'
+  | 'white'
+  | 'black'
+  | 'red'
+  | 'blue'
+  | 'green'
+  | 'yellow';
+
+export type PlayerPantsId =
+  | 'moto'
+  | 'sport_black'
+  | 'sport_gray'
+  | 'sport_white'
+  | 'sport_navy';
+
+export type PlayerHatId =
+  | 'moto_helmet'
+  | 'cap_black'
+  | 'cap_white'
+  | 'cap_red'
+  | 'cap_blue'
+  | 'cap_green'
+  | 'cap_yellow'
+  | 'none';
+
+export type PlayerWatchId =
+  | 'none'
+  | 'silver'
+  | 'gold'
+  | 'neon_black'
+  | 'smart_black'
+  | 'smart_white'
+  | 'smart_pink'
+  | 'smart_blue'
+  | 'smart_green'
+  | 'smart_gold';
+
+export type PlayerPerfumeId = 'none' | 'aqua' | 'noir_oud' | 'citrus' | 'vanilla';
+
+export type PlayerGlassesId = 'none' | 'aviator_gold' | 'aviator_black';
+
+export type PlayerBeltId =
+  | 'none'
+  | 'leather_black'
+  | 'leather_brown'
+  | 'white_chrome'
+  | 'tactical';
+
+export type PlayerBagId =
+  | 'none'
+  | 'sling_black'
+  | 'sling_beige'
+  | 'barsetka_black'
+  | 'messenger_olive'
+  | 'mini_pack_navy';
+
+export type PlayerShoeStyleKind = 'auto' | 'moto' | 'runner' | 'hightop' | 'ked' | 'chelsea';
+
+export type PlayerShoesId =
+  | 'auto'
+  | 'moto_gp'
+  | 'run_white_cyan'
+  | 'run_black_volt'
+  | 'hightop_red'
+  | 'hightop_black_gold'
+  | 'ked_white'
+  | 'ked_navy'
+  | 'chelsea_black'
+  | 'chelsea_brown';
+
+export type PlayerChainId =
+  | 'none'
+  | 'thin_silver'
+  | 'thin_gold'
+  | 'cuban_silver'
+  | 'cuban_gold'
+  | 'dogtag_silver';
+
+export interface PlayerAppearanceConfig {
+  hatId: PlayerHatId;
+  shirtId: PlayerShirtId;
+  pantsId: PlayerPantsId;
+  watchId: PlayerWatchId;
+  perfumeId: PlayerPerfumeId;
+  glassesId: PlayerGlassesId;
+  beltId: PlayerBeltId;
+  bagId: PlayerBagId;
+  shoesId: PlayerShoesId;
+  chainId: PlayerChainId;
+}
+
+export interface WardrobeOptionSpec<T extends string> {
+  id: T;
+  name: string;
+  subtitle: string;
+  swatchHex: string;
+  accentHex?: string;
+  brand?: string;
+  kind?: string;
+}
+
+export const PLAYER_HATS: ReadonlyArray<WardrobeOptionSpec<PlayerHatId>> = [
+  {
+    id: 'cap_black',
+    name: 'Чёрная кепка',
+    subtitle: 'Бейсболка · Jet Black',
+    swatchHex: '#111827',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'cap_white',
+    name: 'Белая кепка',
+    subtitle: 'Бейсболка · Snow White',
+    swatchHex: '#f8fafc',
+    accentHex: '#94a3b8',
+  },
+  {
+    id: 'cap_red',
+    name: 'Красная кепка',
+    subtitle: 'Бейсболка · Racing Red',
+    swatchHex: '#dc2626',
+    accentHex: '#fca5a5',
+  },
+  {
+    id: 'cap_blue',
+    name: 'Синяя кепка',
+    subtitle: 'Бейсболка · Miami Blue',
+    swatchHex: '#2563eb',
+    accentHex: '#93c5fd',
+  },
+  {
+    id: 'cap_green',
+    name: 'Зелёная кепка',
+    subtitle: 'Бейсболка · Emerald',
+    swatchHex: '#16a34a',
+    accentHex: '#86efac',
+  },
+  {
+    id: 'cap_yellow',
+    name: 'Жёлтая кепка',
+    subtitle: 'Бейсболка · Solar Yellow',
+    swatchHex: '#eab308',
+    accentHex: '#fef08a',
+  },
+  {
+    id: 'none',
+    name: 'Без головного убора',
+    subtitle: 'Свободная причёска',
+    swatchHex: '#334155',
+    accentHex: '#cbd5e1',
+  },
+  {
+    id: 'moto_helmet',
+    name: 'Мотошлем GP',
+    subtitle: 'Карбон и тонированный визор',
+    swatchHex: '#0f172a',
+    accentHex: '#e11d48',
+  },
+];
+
+export const PLAYER_SHIRTS: ReadonlyArray<WardrobeOptionSpec<PlayerShirtId>> = [
+  {
+    id: 'white',
+    name: 'Белая футболка',
+    subtitle: 'Плотный люкс-хлопок · Snow White',
+    swatchHex: '#f8fafc',
+    accentHex: '#cbd5e1',
+  },
+  {
+    id: 'black',
+    name: 'Чёрная футболка',
+    subtitle: 'Минимализм · Jet Black',
+    swatchHex: '#111827',
+    accentHex: '#475569',
+  },
+  {
+    id: 'red',
+    name: 'Красная футболка',
+    subtitle: 'Спорт-крой · Crimson Red',
+    swatchHex: '#dc2626',
+    accentHex: '#fca5a5',
+  },
+  {
+    id: 'blue',
+    name: 'Синяя футболка',
+    subtitle: 'Океан Майами · Electric Blue',
+    swatchHex: '#2563eb',
+    accentHex: '#93c5fd',
+  },
+  {
+    id: 'green',
+    name: 'Зелёная футболка',
+    subtitle: 'Изумрудный кэжуал · Emerald',
+    swatchHex: '#16a34a',
+    accentHex: '#86efac',
+  },
+  {
+    id: 'yellow',
+    name: 'Жёлтая футболка',
+    subtitle: 'Калифорния · Solar Yellow',
+    swatchHex: '#eab308',
+    accentHex: '#fef08a',
+  },
+  {
+    id: 'moto',
+    name: 'Мотокуртка GP',
+    subtitle: 'Карбон, титан и перфорированная кожа',
+    swatchHex: '#1e293b',
+    accentHex: '#e11d48',
+  },
+];
+
+export const PLAYER_PANTS: ReadonlyArray<WardrobeOptionSpec<PlayerPantsId>> = [
+  {
+    id: 'sport_black',
+    name: 'Чёрные спортивные штаны',
+    subtitle: 'Джоггеры · белый лампас',
+    swatchHex: '#111827',
+    accentHex: '#f8fafc',
+  },
+  {
+    id: 'sport_gray',
+    name: 'Серые спортивные джоггеры',
+    subtitle: 'Мягкий трикотаж · Heather Slate',
+    swatchHex: '#64748b',
+    accentHex: '#e2e8f0',
+  },
+  {
+    id: 'sport_white',
+    name: 'Белоснежные спортивные штаны',
+    subtitle: 'Люкс-силуэт · Pure White',
+    swatchHex: '#f1f5f9',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'sport_navy',
+    name: 'Тёмно-синие спортивные штаны',
+    subtitle: 'Клубный фит · Deep Navy',
+    swatchHex: '#1e3a8a',
+    accentHex: '#60a5fa',
+  },
+  {
+    id: 'moto',
+    name: 'Мотоштаны со слайдерами',
+    subtitle: 'Защита коленей · спорт-крой',
+    swatchHex: '#0f172a',
+    accentHex: '#e11d48',
+  },
+];
+
+export const PLAYER_BELTS: ReadonlyArray<WardrobeOptionSpec<PlayerBeltId>> = [
+  {
+    id: 'none',
+    name: 'Без ремня',
+    subtitle: 'Свободный пояс',
+    swatchHex: '#334155',
+    accentHex: '#64748b',
+  },
+  {
+    id: 'leather_black',
+    name: 'Классик Black',
+    subtitle: 'Кожа · стальная пряжка',
+    swatchHex: '#111827',
+    accentHex: '#e2e8f0',
+  },
+  {
+    id: 'leather_brown',
+    name: 'Коньячный Heritage',
+    subtitle: 'Кожа · золотая пряжка',
+    swatchHex: '#7c3f1d',
+    accentHex: '#eab308',
+  },
+  {
+    id: 'white_chrome',
+    name: 'Снежный Chrome',
+    subtitle: 'Белая кожа · хром',
+    swatchHex: '#f8fafc',
+    accentHex: '#94a3b8',
+  },
+  {
+    id: 'tactical',
+    name: 'Тактический Cobra',
+    subtitle: 'Нейлон · титан-замок',
+    swatchHex: '#1f2937',
+    accentHex: '#38bdf8',
+  },
+];
+
+export const PLAYER_BAGS: ReadonlyArray<WardrobeOptionSpec<PlayerBagId>> = [
+  {
+    id: 'none',
+    name: 'Без сумки',
+    subtitle: 'Налегке',
+    swatchHex: '#334155',
+    accentHex: '#64748b',
+  },
+  {
+    id: 'sling_black',
+    name: 'Слинг Urban Black',
+    subtitle: 'Через плечо · Tech Nylon',
+    swatchHex: '#111827',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'sling_beige',
+    name: 'Слинг Sand Cream',
+    subtitle: 'Через плечо · Песочный',
+    swatchHex: '#d6c3a5',
+    accentHex: '#1e293b',
+  },
+  {
+    id: 'barsetka_black',
+    name: 'Барсетка Noir',
+    subtitle: 'Компактный клатч на пояс',
+    swatchHex: '#0f172a',
+    accentHex: '#d4af37',
+  },
+  {
+    id: 'messenger_olive',
+    name: 'Мессенджер Field',
+    subtitle: 'Через бок · Olive Canvas',
+    swatchHex: '#3f4f3c',
+    accentHex: '#cbd5e1',
+  },
+  {
+    id: 'mini_pack_navy',
+    name: 'Мини-рюкзак Navy',
+    subtitle: 'Компактный городской · Blue',
+    swatchHex: '#1e3a8a',
+    accentHex: '#f8fafc',
+  },
+];
+
+export const PLAYER_SHOES: ReadonlyArray<WardrobeOptionSpec<PlayerShoesId>> = [
+  {
+    id: 'auto',
+    name: 'Авто по стилю',
+    subtitle: 'Мотоботы или кроссовки',
+    swatchHex: '#475569',
+    accentHex: '#38bdf8',
+    brand: 'MIX',
+    kind: 'auto',
+  },
+  {
+    id: 'run_white_cyan',
+    name: 'AeroRun Pro White',
+    subtitle: 'Беговые · AeroRun',
+    swatchHex: '#f8fafc',
+    accentHex: '#06b6d4',
+    brand: 'AERORUN',
+    kind: 'runner',
+  },
+  {
+    id: 'run_black_volt',
+    name: 'VoltStrike Runner',
+    subtitle: 'Беговые · Black & Volt',
+    swatchHex: '#111827',
+    accentHex: '#a3e635',
+    brand: 'VOLT',
+    kind: 'runner',
+  },
+  {
+    id: 'hightop_red',
+    name: 'CourtLegend High',
+    subtitle: 'Хайтопы · Red & White',
+    swatchHex: '#dc2626',
+    accentHex: '#f8fafc',
+    brand: 'COURT',
+    kind: 'hightop',
+  },
+  {
+    id: 'hightop_black_gold',
+    name: 'Apex High Royal',
+    subtitle: 'Хайтопы · Black & Gold',
+    swatchHex: '#18181b',
+    accentHex: '#eab308',
+    brand: 'APEX',
+    kind: 'hightop',
+  },
+  {
+    id: 'ked_white',
+    name: 'StreetClassic Low',
+    subtitle: 'Кеды · White Canvas',
+    swatchHex: '#f1f5f9',
+    accentHex: '#2563eb',
+    brand: 'STREET',
+    kind: 'ked',
+  },
+  {
+    id: 'ked_navy',
+    name: 'SkateClub Navy',
+    subtitle: 'Кеды · Deep Navy',
+    swatchHex: '#1e3a8a',
+    accentHex: '#f8fafc',
+    brand: 'SK8',
+    kind: 'ked',
+  },
+  {
+    id: 'chelsea_black',
+    name: 'Milano Chelsea Black',
+    subtitle: 'Ботинки челси · Кожа',
+    swatchHex: '#0f172a',
+    accentHex: '#334155',
+    brand: 'MILANO',
+    kind: 'chelsea',
+  },
+  {
+    id: 'chelsea_brown',
+    name: 'Torino Chelsea Cognac',
+    subtitle: 'Ботинки челси · Коньяк',
+    swatchHex: '#7c3f1d',
+    accentHex: '#292524',
+    brand: 'TORINO',
+    kind: 'chelsea',
+  },
+  {
+    id: 'moto_gp',
+    name: 'Мотоботы Corsa GP',
+    subtitle: 'Титан-слайдеры · Карбон',
+    swatchHex: '#0b0e16',
+    accentHex: '#e11d48',
+    brand: 'CORSA',
+    kind: 'moto',
+  },
+];
+
+export const PLAYER_WATCHES: ReadonlyArray<WardrobeOptionSpec<PlayerWatchId>> = [
+  {
+    id: 'smart_black',
+    name: 'Смарт-часы Graphite',
+    subtitle: 'OLED-дисплей · Чёрный титан',
+    swatchHex: '#111827',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'smart_white',
+    name: 'Смарт-часы Snow',
+    subtitle: 'OLED-дисплей · Белый ремешок',
+    swatchHex: '#f8fafc',
+    accentHex: '#0ea5e9',
+  },
+  {
+    id: 'smart_pink',
+    name: 'Смарт-часы Neon Rose',
+    subtitle: 'OLED-дисплей · Розовый неон',
+    swatchHex: '#ec4899',
+    accentHex: '#fbcfe8',
+  },
+  {
+    id: 'smart_blue',
+    name: 'Смарт-часы Ocean',
+    subtitle: 'OLED-дисплей · Синий спорт',
+    swatchHex: '#2563eb',
+    accentHex: '#93c5fd',
+  },
+  {
+    id: 'smart_green',
+    name: 'Смарт-часы Emerald',
+    subtitle: 'OLED-дисплей · Зелёный пульс',
+    swatchHex: '#16a34a',
+    accentHex: '#86efac',
+  },
+  {
+    id: 'smart_gold',
+    name: 'Смарт-часы Luxury Gold',
+    subtitle: 'OLED-дисплей · Золотой корпус',
+    swatchHex: '#eab308',
+    accentHex: '#fef3c7',
+  },
+  {
+    id: 'silver',
+    name: 'Хронограф Silver Steel',
+    subtitle: 'Классика · Полированная сталь',
+    swatchHex: '#e2e8f0',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'gold',
+    name: 'Люкс Gold Royal',
+    subtitle: 'Классика · Матовое золото 18К',
+    swatchHex: '#d97706',
+    accentHex: '#fef3c7',
+  },
+  {
+    id: 'neon_black',
+    name: 'Carbon Sport Neon',
+    subtitle: 'Классика · Чёрный титан',
+    swatchHex: '#0f172a',
+    accentHex: '#ec4899',
+  },
+  {
+    id: 'none',
+    name: 'Без часов',
+    subtitle: 'Свободное запястье',
+    swatchHex: '#334155',
+    accentHex: '#94a3b8',
+  },
+];
+
+export const PLAYER_PERFUMES: ReadonlyArray<WardrobeOptionSpec<PlayerPerfumeId>> = [
+  {
+    id: 'aqua',
+    name: 'Aqua Monaco',
+    subtitle: 'Свежий морской бриз, бергамот и кедр',
+    swatchHex: '#38bdf8',
+    accentHex: '#bae6fd',
+  },
+  {
+    id: 'noir_oud',
+    name: 'Dubai Noir Oud',
+    subtitle: 'Восточный уд, чёрная амбра и кожа',
+    swatchHex: '#a855f7',
+    accentHex: '#f5d0fe',
+  },
+  {
+    id: 'citrus',
+    name: 'Beverly Citrus',
+    subtitle: 'Калифорнийский грейпфрут и белый чай',
+    swatchHex: '#f59e0b',
+    accentHex: '#fde68a',
+  },
+  {
+    id: 'vanilla',
+    name: 'White Musk',
+    subtitle: 'Белый мускус, ирис и кашемир',
+    swatchHex: '#f8fafc',
+    accentHex: '#f472b6',
+  },
+];
+
+export const PLAYER_GLASSES: ReadonlyArray<WardrobeOptionSpec<PlayerGlassesId>> = [
+  {
+    id: 'none',
+    name: 'Без очков',
+    subtitle: 'Открытый взгляд',
+    swatchHex: '#334155',
+    accentHex: '#94a3b8',
+  },
+  {
+    id: 'aviator_gold',
+    name: 'Авиаторы Gold',
+    subtitle: 'Золотая оправа · градиент',
+    swatchHex: '#d4af37',
+    accentHex: '#6d4c5c',
+  },
+  {
+    id: 'aviator_black',
+    name: 'Авиаторы Graphite',
+    subtitle: 'Тёмный титан · дымка',
+    swatchHex: '#181c24',
+    accentHex: '#475569',
+  },
+];
+
+export const PLAYER_CHAINS: ReadonlyArray<WardrobeOptionSpec<PlayerChainId>> = [
+  {
+    id: 'none',
+    name: 'Без цепочки',
+    subtitle: 'Открытая шея',
+    swatchHex: '#334155',
+    accentHex: '#64748b',
+  },
+  {
+    id: 'thin_silver',
+    name: 'Тонкая серебро',
+    subtitle: 'Стерлинг 925 · змейка',
+    swatchHex: '#e2e8f0',
+    accentHex: '#f8fafc',
+  },
+  {
+    id: 'thin_gold',
+    name: 'Тонкая золото',
+    subtitle: 'Золото 585 · классика',
+    swatchHex: '#eab308',
+    accentHex: '#fef08a',
+  },
+  {
+    id: 'cuban_silver',
+    name: 'Кубинская серебро',
+    subtitle: 'Массивное плетение Ice',
+    swatchHex: '#cbd5e1',
+    accentHex: '#38bdf8',
+  },
+  {
+    id: 'cuban_gold',
+    name: 'Кубинская золото',
+    subtitle: 'Широкое звено 18К',
+    swatchHex: '#d4af37',
+    accentHex: '#fef3c7',
+  },
+  {
+    id: 'dogtag_silver',
+    name: 'Цепь с жетоном',
+    subtitle: 'Сталь · армейский жетон',
+    swatchHex: '#94a3b8',
+    accentHex: '#e2e8f0',
+  },
+];
+
+export const DEFAULT_PLAYER_APPEARANCE: PlayerAppearanceConfig = {
+  hatId: 'moto_helmet',
+  shirtId: 'moto',
+  pantsId: 'moto',
+  watchId: 'silver',
+  perfumeId: 'none',
+  glassesId: 'none',
+  beltId: 'none',
+  bagId: 'none',
+  shoesId: 'auto',
+  chainId: 'none',
+};
+
+export function sanitizePlayerAppearance(
+  raw?: Partial<PlayerAppearanceConfig> | null
+): PlayerAppearanceConfig {
+  const validHat = PLAYER_HATS.some((h) => h.id === raw?.hatId)
+    ? (raw!.hatId as PlayerHatId)
+    : DEFAULT_PLAYER_APPEARANCE.hatId;
+  const validShirt = PLAYER_SHIRTS.some((s) => s.id === raw?.shirtId)
+    ? (raw!.shirtId as PlayerShirtId)
+    : DEFAULT_PLAYER_APPEARANCE.shirtId;
+  const validPants = PLAYER_PANTS.some((p) => p.id === raw?.pantsId)
+    ? (raw!.pantsId as PlayerPantsId)
+    : DEFAULT_PLAYER_APPEARANCE.pantsId;
+  const validWatch = PLAYER_WATCHES.some((w) => w.id === raw?.watchId)
+    ? (raw!.watchId as PlayerWatchId)
+    : DEFAULT_PLAYER_APPEARANCE.watchId;
+  const validPerfume =
+    raw?.perfumeId === 'none' || PLAYER_PERFUMES.some((f) => f.id === raw?.perfumeId)
+      ? (raw!.perfumeId as PlayerPerfumeId)
+      : DEFAULT_PLAYER_APPEARANCE.perfumeId;
+  const validGlasses = PLAYER_GLASSES.some((g) => g.id === raw?.glassesId)
+    ? (raw!.glassesId as PlayerGlassesId)
+    : DEFAULT_PLAYER_APPEARANCE.glassesId;
+  const validBelt = PLAYER_BELTS.some((b) => b.id === raw?.beltId)
+    ? (raw!.beltId as PlayerBeltId)
+    : DEFAULT_PLAYER_APPEARANCE.beltId;
+  const validBag = PLAYER_BAGS.some((b) => b.id === raw?.bagId)
+    ? (raw!.bagId as PlayerBagId)
+    : DEFAULT_PLAYER_APPEARANCE.bagId;
+  const validShoes = PLAYER_SHOES.some((s) => s.id === raw?.shoesId)
+    ? (raw!.shoesId as PlayerShoesId)
+    : DEFAULT_PLAYER_APPEARANCE.shoesId;
+  const validChain = PLAYER_CHAINS.some((c) => c.id === raw?.chainId)
+    ? (raw!.chainId as PlayerChainId)
+    : DEFAULT_PLAYER_APPEARANCE.chainId;
+
+  return {
+    hatId: validHat,
+    shirtId: validShirt,
+    pantsId: validPants,
+    watchId: validWatch,
+    perfumeId: validPerfume,
+    glassesId: validGlasses,
+    beltId: validBelt,
+    bagId: validBag,
+    shoesId: validShoes,
+    chainId: validChain,
+  };
+}
+
+
+

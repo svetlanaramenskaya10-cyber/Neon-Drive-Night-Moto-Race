@@ -52,6 +52,8 @@ import { CyberAudioEngine, RADIO_TRACKS } from './audio/synthEngine';
 import { GpsLiveState, GpsNavigator, GpsRadarPoi } from './components/GpsNavigator';
 import { CityMapModal } from './components/CityMapModal';
 import { IntercomModal } from './components/IntercomModal';
+import { WardrobeModal } from './components/WardrobeModal';
+import { SmartHomeModal } from './components/SmartHomeModal';
 import {
   findNearestGasStationAnchor,
   getNearbyRadarVenuePois,
@@ -90,10 +92,14 @@ import {
 import { buildNightCityEnvironment, EnvironmentRig } from './game/environment';
 import { buildDetailedSuperbike3D, SuperbikeRig } from './game/moto3d';
 import { buildPlayerCharacter3D, PlayerCharacterRig } from './game/playerCharacter3d';
+import { buildWearableBagRig, WearableBagRig } from './game/wearables3d';
 import {
+  ApartmentSeatId,
   buildPlayerResidentialInteriorRig,
   InteriorAudioCallbacks,
   PlayerApartmentRig,
+  SmartHomeState,
+  SmartHomeToggleKey,
 } from './game/playerApartment3d';
 import {
   CITY_BLOCK_PITCH,
@@ -127,8 +133,23 @@ import {
   MAX_UPGRADE_LEVEL,
   MirrorVehicleBlip,
   NEON_COLORS,
+  PLAYER_BAGS,
+  PLAYER_HATS,
+  PLAYER_PERFUMES,
+  PlayerAppearanceConfig,
+  PlayerBagId,
+  PlayerBeltId,
+  PlayerChainId,
+  PlayerGlassesId,
+  PlayerHatId,
+  PlayerPantsId,
+  PlayerPerfumeId,
+  PlayerShirtId,
+  PlayerShoesId,
+  PlayerWatchId,
   PopupEvent,
   RideSpeedMode,
+  sanitizePlayerAppearance,
   TIRE_COMPOUND_ORDER,
   TIRE_COMPOUNDS,
   TireCompoundId,
@@ -563,6 +584,28 @@ export default function App({
   const [playerLocation, setPlayerLocation] = useState<'street' | 'interior'>('street');
   const [isIntercomOpen, setIsIntercomOpen] = useState(false);
   const [isCityMapOpen, setIsCityMapOpen] = useState(false);
+  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
+  const [isSmartHomeOpen, setIsSmartHomeOpen] = useState(false);
+  const [playerAppearance, setPlayerAppearance] = useState<PlayerAppearanceConfig>(() =>
+    sanitizePlayerAppearance(initialSave.current.playerAppearance)
+  );
+  const [droppedBagUi, setDroppedBagUi] = useState<{
+    active: boolean;
+    bagName: string;
+    nearby: boolean;
+    distanceM: number;
+    sameLocation: boolean;
+  } | null>(null);
+  const [smartHomeState, setSmartHomeState] = useState<SmartHomeState>({
+    daylightOn: true,
+    neonGarlandOn: true,
+    curtainsOpen: true,
+    acOn: true,
+    tvChannel: 1,
+    recliner1Open: false,
+    recliner2Open: false,
+    plasmaMode: 0,
+  });
   const [nearHomePorchPrompt, setNearHomePorchPrompt] = useState(false);
   const [interiorPrompt, setInteriorPrompt] = useState<string | null>(null);
   const [elevatorUiState, setElevatorUiState] = useState<{
@@ -682,6 +725,10 @@ export default function App({
     playerLocation: 'street' as 'street' | 'interior',
     isIntercomOpen: false,
     isCityMapOpen: false,
+    isWardrobeOpen: false,
+    isSmartHomeOpen: false,
+    seatedFurnitureId: null as ApartmentSeatId | null,
+    playerAppearance: sanitizePlayerAppearance(initialSave.current.playerAppearance),
     customGpsTarget: null as { worldX: number; worldZ: number; label: string } | null,
     rideMode: 1 as RideSpeedMode,
     zenMode: false,
@@ -701,6 +748,12 @@ export default function App({
   const lastNearHomeKeyRef = useRef<boolean>(false);
   const lastInteriorPromptKeyRef = useRef<string>('');
   const lastElevatorKeyRef = useRef<string>('');
+  const lastDroppedBagKeyRef = useRef<string>('');
+  const lastWornHeadwearRef = useRef<Exclude<PlayerHatId, 'none'>>(
+    stateRefs.current.playerAppearance.hatId !== 'none'
+      ? stateRefs.current.playerAppearance.hatId
+      : 'moto_helmet'
+  );
 
   const gpsLiveRef = useRef<GpsLiveState>({
     playerWorldX: 5.5,
@@ -721,6 +774,8 @@ export default function App({
     playerMarshrutkaRig: PlayerMarshrutkaRig | null;
     playerCharacterRig: PlayerCharacterRig | null;
     ensurePlayerCharacterRig: (() => PlayerCharacterRig) | null;
+    droppedBagRig: WearableBagRig | null;
+    ensureDroppedBagRig: (() => WearableBagRig) | null;
     playerApartmentRig: PlayerApartmentRig | null;
     ensurePlayerApartmentRig: (() => PlayerApartmentRig) | null;
     transitBeaconRig: TransitStopBeaconRig | null;
@@ -854,6 +909,16 @@ export default function App({
     onFootCrouch01: number;
     onFootLandingImpact: number;
     streetReturnPose: { worldX: number; worldZ: number; headingYaw: number; groundY: number } | null;
+    interiorCamPos: { x: number; y: number; z: number } | null;
+    droppedBag: {
+      active: boolean;
+      bagId: Exclude<PlayerBagId, 'none'>;
+      location: 'street' | 'interior';
+      worldX: number;
+      groundY: number;
+      worldZ: number;
+      yaw: number;
+    } | null;
 
     keys: Record<string, boolean>;
     touchSteerActive: boolean;
@@ -871,8 +936,11 @@ export default function App({
     playerMarshrutkaRig: null,
     playerCharacterRig: null,
     ensurePlayerCharacterRig: null,
+    droppedBagRig: null,
+    ensureDroppedBagRig: null,
     playerApartmentRig: null,
     ensurePlayerApartmentRig: null,
+    droppedBag: null,
     transitBeaconRig: null,
     routeObstacleRig: null,
     towTruckRig: null,
@@ -995,6 +1063,7 @@ export default function App({
     onFootCrouch01: 0,
     onFootLandingImpact: 0,
     streetReturnPose: null,
+    interiorCamPos: null,
 
     keys: {},
     touchSteerActive: false,
@@ -2483,6 +2552,16 @@ export default function App({
       if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = cam === CameraMode.Cockpit;
     }
 
+    if (!isBus) {
+      const curApp = stateRefs.current.playerAppearance;
+      if (curApp.hatId !== 'moto_helmet') {
+        if (curApp.hatId !== 'none') {
+          lastWornHeadwearRef.current = curApp.hatId;
+        }
+        applyPlayerAppearance({ ...curApp, hatId: 'moto_helmet' }, 'bike_mount_helmet');
+      }
+    }
+
     stateRefs.current.playerVehicleMode = target.kind;
     stateRefs.current.lastDrivenVehicleMode = target.kind;
     setPlayerVehicleMode(target.kind);
@@ -2494,9 +2573,347 @@ export default function App({
     showPopup(
       isBus ? 'ВЫ ВЕРНУЛИСЬ В МАРШРУТКУ' : 'ВЫ СЕЛИ НА МОТОЦИКЛ',
       'cyan',
-      '[W] — движение · [E] — выйти'
+      isBus ? '[W] — движение · [E] — выйти' : '[W] — движение · [E] — выйти (шлем останется, [Y] снять)'
     );
     return true;
+  };
+
+  const openWardrobeModal = () => {
+    const sim = simRef.current;
+    sim.keys = {};
+    sim.touchGas = false;
+    sim.touchBrake = false;
+    sim.touchBoost = false;
+    stateRefs.current.seatedFurnitureId = null;
+    if (stateRefs.current.playerLocation === 'interior') {
+      sim.worldX = -4.72;
+      sim.worldZ = -1.1;
+      sim.groundY = 9.6;
+      sim.headingYaw = Math.PI / 2;
+      sim.onFootSpeedMps = 0;
+      sim.onFootTurnRateRad = 0;
+      sim.interiorCamPos = null;
+    }
+    stateRefs.current.isWardrobeOpen = true;
+    setIsWardrobeOpen(true);
+  };
+
+  const closeWardrobeModal = () => {
+    simRef.current.interiorCamPos = null;
+    stateRefs.current.isWardrobeOpen = false;
+    setIsWardrobeOpen(false);
+  };
+
+  const openSmartHomeModal = () => {
+    simRef.current.keys = {};
+    simRef.current.touchGas = false;
+    simRef.current.touchBrake = false;
+    simRef.current.touchBoost = false;
+    const currentSmart = simRef.current.playerApartmentRig?.getSmartHomeState();
+    if (currentSmart) {
+      setSmartHomeState(currentSmart);
+    }
+    stateRefs.current.isSmartHomeOpen = true;
+    setIsSmartHomeOpen(true);
+  };
+
+  const closeSmartHomeModal = () => {
+    stateRefs.current.isSmartHomeOpen = false;
+    setIsSmartHomeOpen(false);
+  };
+
+  const applyPlayerAppearance = (next: PlayerAppearanceConfig, reason: string) => {
+    stateRefs.current.playerAppearance = next;
+    setPlayerAppearance(next);
+    simRef.current.playerCharacterRig?.setAppearance(next);
+    simRef.current.playerApartmentRig?.setShowcaseAppearance(next);
+    saveManager.update(
+      (d) => {
+        d.playerAppearance = next;
+      },
+      true,
+      reason
+    );
+  };
+
+  const handleSelectHat = (hatId: PlayerHatId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    if (hatId !== 'none') {
+      lastWornHeadwearRef.current = hatId;
+    }
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      hatId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_hat_changed');
+  };
+
+  const handleSelectGlasses = (glassesId: PlayerGlassesId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      glassesId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_glasses_changed');
+  };
+
+  const handleSelectShirt = (shirtId: PlayerShirtId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      shirtId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_shirt_changed');
+  };
+
+  const handleSelectPants = (pantsId: PlayerPantsId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      pantsId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_pants_changed');
+  };
+
+  const handleSelectBelt = (beltId: PlayerBeltId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      beltId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_belt_changed');
+  };
+
+  const handleSelectBag = (bagId: PlayerBagId) => {
+    const sim = simRef.current;
+    sim.audio?.playSmartHomeClick();
+    if (sim.droppedBag?.active) {
+      sim.droppedBag = null;
+      if (sim.droppedBagRig) {
+        sim.droppedBagRig.rootGroup.visible = false;
+      }
+      lastDroppedBagKeyRef.current = '';
+      setDroppedBagUi(null);
+    }
+    sim.playerCharacterRig?.setBagCarried(true);
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      bagId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_bag_changed');
+  };
+
+  const handleSelectShoes = (shoesId: PlayerShoesId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      shoesId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_shoes_changed');
+  };
+
+  const handleSelectWatch = (watchId: PlayerWatchId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      watchId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_watch_changed');
+  };
+
+  const handleSelectChain = (chainId: PlayerChainId) => {
+    simRef.current.audio?.playSmartHomeClick();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      chainId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_chain_changed');
+  };
+
+  const handleApplyPerfume = (perfumeId: Exclude<PlayerPerfumeId, 'none'>) => {
+    simRef.current.audio?.playPerfumeSpray();
+    const next: PlayerAppearanceConfig = {
+      ...stateRefs.current.playerAppearance,
+      perfumeId,
+    };
+    applyPlayerAppearance(next, 'wardrobe_perfume_applied');
+    simRef.current.hp = Math.min(100, simRef.current.hp + 10);
+    setHp(Math.round(simRef.current.hp));
+    const perfumeSpec = PLAYER_PERFUMES.find((p) => p.id === perfumeId);
+    showPopupRef.current(
+      `АРОМАТ: ${(perfumeSpec?.name || 'ПАРФЮМ').toUpperCase()}`,
+      'magenta',
+      '+10% СВЕЖЕСТИ И ЗДОРОВЬЯ'
+    );
+  };
+
+  const toggleHeadwearHotkey = () => {
+    const st = stateRefs.current;
+    if (
+      st.screenMode !== 'highway' ||
+      st.isGameOver ||
+      st.isPaused ||
+      st.isIntercomOpen ||
+      st.isCityMapOpen ||
+      st.isWardrobeOpen ||
+      st.isSmartHomeOpen ||
+      st.isStoOpen ||
+      st.isDealershipOpen ||
+      st.isPizzaDispatchOpen ||
+      st.isPizzaResultOpen ||
+      st.isProfessionsHubOpen ||
+      st.isTransitModalOpen ||
+      st.isTransitResultOpen
+    ) {
+      return;
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (st.playerVehicleMode === 'bike') {
+      showPopupRef.current(
+        'ШЛЕМ ЗАСТЁГНУТ В ПОЕЗДКЕ',
+        'cyan',
+        'Остановитесь и сойдите с мотоцикла [E], затем нажмите [Y]'
+      );
+      return;
+    }
+    const cur = st.playerAppearance;
+    sim.audio?.playSmartHomeClick();
+    if (cur.hatId !== 'none') {
+      lastWornHeadwearRef.current = cur.hatId;
+      const wasHelmet = cur.hatId === 'moto_helmet';
+      applyPlayerAppearance({ ...cur, hatId: 'none' }, 'hotkey_headwear_removed');
+      showPopupRef.current(
+        wasHelmet ? 'МОТОШЛЕМ СНЯТ' : 'КЕПКА СНЯТА',
+        'cyan',
+        'Нажмите [Y], чтобы надеть обратно'
+      );
+    } else {
+      const restoreHat = lastWornHeadwearRef.current || 'moto_helmet';
+      const hatSpec = PLAYER_HATS.find((h) => h.id === restoreHat);
+      const isHelmet = restoreHat === 'moto_helmet';
+      applyPlayerAppearance({ ...cur, hatId: restoreHat }, 'hotkey_headwear_worn');
+      showPopupRef.current(
+        isHelmet ? 'МОТОШЛЕМ НАДЕТ' : `НАДЕТА: ${(hatSpec?.name || 'КЕПКА').toUpperCase()}`,
+        'cyan',
+        '[Y] — снять головной убор'
+      );
+    }
+  };
+
+  const toggleDropOrPickupBagHotkey = () => {
+    const st = stateRefs.current;
+    if (
+      st.screenMode !== 'highway' ||
+      st.isGameOver ||
+      st.isPaused ||
+      st.isIntercomOpen ||
+      st.isCityMapOpen ||
+      st.isWardrobeOpen ||
+      st.isSmartHomeOpen ||
+      st.isStoOpen ||
+      st.isDealershipOpen ||
+      st.isPizzaDispatchOpen ||
+      st.isPizzaResultOpen ||
+      st.isProfessionsHubOpen ||
+      st.isTransitModalOpen ||
+      st.isTransitResultOpen
+    ) {
+      return;
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (st.playerVehicleMode !== 'on_foot') {
+      showPopupRef.current(
+        'СУМОЧКА ТОЛЬКО ПЕШКОМ',
+        'amber',
+        'Сойдите с транспорта [E], чтобы поставить или взять сумку [Z]'
+      );
+      return;
+    }
+
+    const curLoc = st.playerLocation;
+    const dropped = sim.droppedBag;
+    if (dropped && dropped.active) {
+      const sameLocation = dropped.location === curLoc;
+      const dist = Math.hypot(dropped.worldX - sim.worldX, dropped.worldZ - sim.worldZ);
+      if (sameLocation && dist <= 2.85) {
+        const pickedBagId = dropped.bagId;
+        sim.droppedBag = null;
+        if (sim.droppedBagRig) {
+          sim.droppedBagRig.rootGroup.visible = false;
+        }
+        sim.playerCharacterRig?.setBagCarried(true);
+        if (st.playerAppearance.bagId !== pickedBagId) {
+          applyPlayerAppearance({ ...st.playerAppearance, bagId: pickedBagId }, 'bag_picked_up');
+        }
+        lastDroppedBagKeyRef.current = '';
+        setDroppedBagUi(null);
+        sim.audio?.playSmartHomeClick();
+        const bagSpec = PLAYER_BAGS.find((b) => b.id === pickedBagId);
+        showPopupRef.current(
+          `СУМОЧКА ВЗЯТА: ${(bagSpec?.name || 'СУМКА').toUpperCase()}`,
+          'cyan',
+          '[Z] — поставить рядом'
+        );
+      } else {
+        showPopupRef.current(
+          'СУМОЧКА ОСТАВЛЕНА',
+          'amber',
+          sameLocation
+            ? `Подойдите ближе к сумочке (~${dist.toFixed(1)} м) и нажмите [Z]`
+            : dropped.location === 'interior'
+              ? 'Сумочка оставлена дома в квартире №42'
+              : 'Сумочка оставлена на улице в городе'
+        );
+      }
+      return;
+    }
+
+    const curBagId = st.playerAppearance.bagId;
+    if (curBagId === 'none') {
+      showPopupRef.current(
+        'СУМОЧКА НЕ ВЫБРАНА',
+        'amber',
+        'Выберите слинг, барсетку, мессенджер или мини-рюкзак в гардеробе дома'
+      );
+      return;
+    }
+
+    const rightX = Math.cos(sim.headingYaw);
+    const rightZ = -Math.sin(sim.headingYaw);
+    const fwdX = -Math.sin(sim.headingYaw);
+    const fwdZ = -Math.cos(sim.headingYaw);
+    const dropX = sim.worldX + rightX * 0.42 + fwdX * 0.24;
+    const dropZ = sim.worldZ + rightZ * 0.42 + fwdZ * 0.24;
+    const dropY = sim.groundY;
+    const dropYaw = sim.headingYaw + 0.28;
+
+    const dbRig = sim.ensureDroppedBagRig?.();
+    if (dbRig) {
+      dbRig.setBagId(curBagId);
+      dbRig.setMode('dropped');
+      dbRig.rootGroup.position.set(dropX, dropY, dropZ);
+      dbRig.rootGroup.rotation.set(0, dropYaw, 0);
+      dbRig.rootGroup.visible = true;
+    }
+    sim.droppedBag = {
+      active: true,
+      bagId: curBagId,
+      location: curLoc,
+      worldX: dropX,
+      groundY: dropY,
+      worldZ: dropZ,
+      yaw: dropYaw,
+    };
+    sim.playerCharacterRig?.setBagCarried(false);
+    sim.audio?.playSmartHomeClick();
+    const bagSpec = PLAYER_BAGS.find((b) => b.id === curBagId);
+    showPopupRef.current(
+      `СУМОЧКА ПОСТАВЛЕНА: ${(bagSpec?.name || 'СУМКА').toUpperCase()}`,
+      'cyan',
+      'Подойдите и нажмите [Z], чтобы забрать с собой'
+    );
   };
 
   const getInteriorAudioCallbacks = (): InteriorAudioCallbacks => ({
@@ -2506,13 +2923,49 @@ export default function App({
     onFridgeDoor: (isOpen) => simRef.current.audio?.playFridgeDoor(isOpen),
     onWaterTap: (active) => simRef.current.audio?.playWaterTap(active),
     onAlarmRing: () => simRef.current.audio?.playAlarmRing(),
+    onMicrowaveBeep: () => simRef.current.audio?.playMicrowaveBeep(),
+    onSmartHomeClick: () => simRef.current.audio?.playSmartHomeClick(),
+    onOpenWardrobe: () => openWardrobeModal(),
+    onOpenSmartHome: () => openSmartHomeModal(),
     onToast: (msg) => showPopupRef.current(msg, 'cyan'),
     onHeal: (amount, msg) => {
       simRef.current.hp = Math.min(100, simRef.current.hp + amount);
       setHp(Math.round(simRef.current.hp));
       showPopupRef.current(msg, 'amber', `+${amount}% ЗДОРОВЬЯ`);
     },
+    onSaveHomeProgress: () => {
+      const saved = saveManager.update(
+        (d) => {
+          d.selectedBike = stateRefs.current.bikeId;
+          d.missionState = stateRefs.current.missionState;
+          d.pizzaState = stateRefs.current.pizzaState;
+          d.careerState = stateRefs.current.careerState;
+          d.playerAppearance = stateRefs.current.playerAppearance;
+          d.bikeFuelLiters = Number(simRef.current.bikeFuelLiters.toFixed(2));
+          d.marshrutkaFuelLiters = Number(simRef.current.marshrutkaFuelLiters.toFixed(2));
+          if (stateRefs.current.screenMode === 'highway') {
+            d.bestDistance = Math.max(d.bestDistance, Math.floor(simRef.current.distance));
+          }
+        },
+        true,
+        'apartment_sleep'
+      );
+      saveManager.upsertMissionAutosaveSlot('Дом №12 · Кв. 42', saved);
+      setHasSavedProgress(true);
+      simRef.current.audio?.playUnlockFanfare();
+      showPopupRef.current('ИГРА СОХРАНЕНА ДОМА', 'amber', PLAYER_HOME_ANCHOR.addressLabel);
+    },
   });
+
+  const handleSmartHomeToggle = (key: SmartHomeToggleKey) => {
+    const nextState = simRef.current.playerApartmentRig?.setSmartHomeSetting(
+      key,
+      getInteriorAudioCallbacks()
+    );
+    if (nextState) {
+      setSmartHomeState(nextState);
+    }
+  };
 
   const openIntercomModal = (): boolean => {
     if (
@@ -2586,6 +3039,8 @@ export default function App({
     sim.touchGas = false;
     sim.touchBrake = false;
     sim.touchBoost = false;
+    sim.interiorCamPos = null;
+    stateRefs.current.seatedFurnitureId = null;
 
     stateRefs.current.playerLocation = 'interior';
     setPlayerLocation('interior');
@@ -2637,6 +3092,8 @@ export default function App({
     sim.touchJumpPending = false;
     sim.touchCrouch = false;
     sim.keys = {};
+    sim.interiorCamPos = null;
+    stateRefs.current.seatedFurnitureId = null;
 
     stateRefs.current.playerLocation = 'street';
     setPlayerLocation('street');
@@ -2664,6 +3121,18 @@ export default function App({
 
   const selectElevatorFloor = (floor: 1 | 2 | 3 | 4) => {
     simRef.current.playerApartmentRig?.selectElevatorFloor(floor, getInteriorAudioCallbacks());
+  };
+
+  const routeGpsToHome = () => {
+    const nextWp = {
+      worldX: PLAYER_HOME_ANCHOR.approachWorldX,
+      worldZ: PLAYER_HOME_ANCHOR.approachWorldZ,
+      label: `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`,
+    };
+    stateRefs.current.customGpsTarget = nextWp;
+    setCustomGpsTarget(nextWp);
+    simRef.current.audio?.playUiClick();
+    showPopup('МАРШРУТ ДОМОЙ ПОСТРОЕН', 'cyan', PLAYER_HOME_ANCHOR.addressLabel);
   };
 
   const startMarshrutkaShift = (routeId: string) => {
@@ -2948,6 +3417,8 @@ export default function App({
     tryGasStationRefuel: () => false as boolean,
     dismountCurrentVehicle: () => false as boolean,
     mountParkedVehicle: () => false as boolean,
+    toggleHeadwearHotkey: () => {},
+    toggleDropOrPickupBagHotkey: () => {},
     openIntercomModal: () => false as boolean,
     closeIntercomModal: () => {},
     enterPlayerHomeBuilding: () => {},
@@ -3007,6 +3478,22 @@ export default function App({
     stateRefs.current.dashboardStyle = profile.settings.dashboardStyle;
     stateRefs.current.weatherPreset = profile.settings.weatherPreset;
     stateRefs.current.transmissionMode = profile.settings.transmissionMode;
+
+    const restoredAppearance = sanitizePlayerAppearance(profile.playerAppearance);
+    stateRefs.current.playerAppearance = restoredAppearance;
+    setPlayerAppearance(restoredAppearance);
+    if (restoredAppearance.hatId !== 'none') {
+      lastWornHeadwearRef.current = restoredAppearance.hatId;
+    }
+    sim.droppedBag = null;
+    if (sim.droppedBagRig) {
+      sim.droppedBagRig.rootGroup.visible = false;
+    }
+    lastDroppedBagKeyRef.current = '';
+    setDroppedBagUi(null);
+    sim.playerCharacterRig?.setBagCarried(true);
+    sim.playerCharacterRig?.setAppearance(restoredAppearance);
+    sim.playerApartmentRig?.setShowcaseAppearance(restoredAppearance);
 
     const restoredMissionState = sanitizeMissionState(profile.missionState);
     stateRefs.current.missionState = restoredMissionState;
@@ -3199,9 +3686,14 @@ export default function App({
     stateRefs.current.playerLocation = 'street';
     stateRefs.current.isIntercomOpen = false;
     stateRefs.current.isCityMapOpen = false;
+    stateRefs.current.isWardrobeOpen = false;
+    stateRefs.current.isSmartHomeOpen = false;
+    stateRefs.current.seatedFurnitureId = null;
     setPlayerLocation('street');
     setIsIntercomOpen(false);
     setIsCityMapOpen(false);
+    setIsWardrobeOpen(false);
+    setIsSmartHomeOpen(false);
     setNearHomePorchPrompt(false);
     setInteriorPrompt(null);
     setElevatorUiState(null);
@@ -3322,6 +3814,13 @@ export default function App({
       sim.parkedVehicle = null;
       if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
       sim.superbikeRig?.setRiderMounted?.(true);
+      const curApp = stateRefs.current.playerAppearance;
+      if (curApp.hatId !== 'moto_helmet') {
+        if (curApp.hatId !== 'none') {
+          lastWornHeadwearRef.current = curApp.hatId;
+        }
+        applyPlayerAppearance({ ...curApp, hatId: 'moto_helmet' }, 'bike_mount_helmet');
+      }
       stateRefs.current.playerVehicleMode = 'bike';
       stateRefs.current.lastDrivenVehicleMode = 'bike';
       setPlayerVehicleMode('bike');
@@ -3441,6 +3940,9 @@ export default function App({
     stateRefs.current.isTransitResultOpen = false;
     stateRefs.current.isIntercomOpen = false;
     stateRefs.current.isCityMapOpen = false;
+    stateRefs.current.isWardrobeOpen = false;
+    stateRefs.current.isSmartHomeOpen = false;
+    stateRefs.current.seatedFurnitureId = null;
     stateRefs.current.playerLocation = 'street';
     stateRefs.current.isGameOver = false;
     if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
@@ -3448,6 +3950,8 @@ export default function App({
     setPlayerLocation('street');
     setIsIntercomOpen(false);
     setIsCityMapOpen(false);
+    setIsWardrobeOpen(false);
+    setIsSmartHomeOpen(false);
     setNearHomePorchPrompt(false);
     setInteriorPrompt(null);
     setElevatorUiState(null);
@@ -3500,6 +4004,7 @@ export default function App({
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
     if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+    if (sim.droppedBagRig) sim.droppedBagRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
     if (sim.towTruckRig) sim.towTruckRig.rootGroup.visible = false;
 
@@ -4172,6 +4677,8 @@ export default function App({
     tryGasStationRefuel: () => refuelAtGasStation('full'),
     dismountCurrentVehicle,
     mountParkedVehicle,
+    toggleHeadwearHotkey,
+    toggleDropOrPickupBagHotkey,
     openIntercomModal,
     closeIntercomModal,
     enterPlayerHomeBuilding,
@@ -4366,6 +4873,8 @@ export default function App({
     const ensurePlayerCharacterRig = (): PlayerCharacterRig => {
       if (!playerCharacterRig) {
         playerCharacterRig = buildPlayerCharacter3D();
+        playerCharacterRig.setAppearance(stateRefs.current.playerAppearance);
+        playerCharacterRig.setBagCarried(!(simRef.current.droppedBag?.active));
         playerCharacterRig.rootGroup.visible = false;
         scene.add(playerCharacterRig.rootGroup);
         simRef.current.playerCharacterRig = playerCharacterRig;
@@ -4373,10 +4882,31 @@ export default function App({
       return playerCharacterRig;
     };
     simRef.current.ensurePlayerCharacterRig = ensurePlayerCharacterRig;
+    let droppedBagRig: WearableBagRig | null = null;
+    const ensureDroppedBagRig = (): WearableBagRig => {
+      if (!droppedBagRig) {
+        droppedBagRig = buildWearableBagRig();
+        droppedBagRig.setMode('dropped');
+        droppedBagRig.rootGroup.visible = false;
+        scene.add(droppedBagRig.rootGroup);
+        simRef.current.droppedBagRig = droppedBagRig;
+      }
+      return droppedBagRig;
+    };
+    simRef.current.ensureDroppedBagRig = ensureDroppedBagRig;
     let playerApartmentRig: PlayerApartmentRig | null = null;
     const ensurePlayerApartmentRig = (): PlayerApartmentRig => {
       if (!playerApartmentRig) {
         playerApartmentRig = buildPlayerResidentialInteriorRig(scene, maxAnisotropy);
+        playerApartmentRig.setMirrorCallbacks({
+          onBeforeMirrorRender: () => {
+            simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
+          },
+          onAfterMirrorRender: () => {
+            simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
+          },
+        });
+        playerApartmentRig.setShowcaseAppearance(stateRefs.current.playerAppearance);
         simRef.current.playerApartmentRig = playerApartmentRig;
       }
       return playerApartmentRig;
@@ -4535,7 +5065,11 @@ export default function App({
         e.preventDefault();
       }
 
-      if (stateRefs.current.isIntercomOpen) {
+      if (
+        stateRefs.current.isIntercomOpen ||
+        stateRefs.current.isWardrobeOpen ||
+        stateRefs.current.isSmartHomeOpen
+      ) {
         return;
       }
 
@@ -4684,11 +5218,13 @@ export default function App({
           if (stateRefs.current.playerLocation === 'interior') {
             const apt = simRef.current.playerApartmentRig;
             if (apt) {
+              const curSeat = stateRefs.current.seatedFurnitureId;
               const res = apt.interact(
                 simRef.current.worldX,
                 simRef.current.worldZ,
                 simRef.current.groundY,
-                getInteriorAudioCallbacks()
+                getInteriorAudioCallbacks(),
+                curSeat
               );
               if (res.action === 'exit_street') {
                 actionsRef.current.exitPlayerHomeBuilding();
@@ -4700,6 +5236,38 @@ export default function App({
                   | 3
                   | 4;
                 actionsRef.current.selectElevatorFloor(nextFloor);
+              } else if (res.action === 'toggle_sit' && res.seatId) {
+                const sim = simRef.current;
+                if (curSeat) {
+                  const pose = apt.getSeatPose(curSeat);
+                  stateRefs.current.seatedFurnitureId = null;
+                  if (pose) {
+                    sim.worldX = pose.standX;
+                    sim.worldZ = pose.standZ;
+                    sim.groundY = 9.6;
+                  }
+                  sim.onFootSpeedMps = 0;
+                  sim.speed = 0;
+                  sim.interiorCamPos = null;
+                } else {
+                  const pose = apt.getSeatPose(res.seatId);
+                  if (pose) {
+                    stateRefs.current.seatedFurnitureId = res.seatId;
+                    sim.worldX = pose.seatX;
+                    sim.worldZ = pose.seatZ;
+                    sim.headingYaw = pose.seatYaw;
+                    sim.groundY = 9.6;
+                    sim.onFootSpeedMps = 0;
+                    sim.onFootTurnRateRad = 0;
+                    sim.onFootSprinting = false;
+                    sim.onFootJumpY = 0;
+                    sim.onFootJumpVelY = 0;
+                    sim.onFootGrounded = true;
+                    sim.onFootCrouch01 = 0;
+                    sim.speed = 0;
+                    sim.interiorCamPos = null;
+                  }
+                }
               }
             }
           } else {
@@ -4717,7 +5285,7 @@ export default function App({
                 PLAYER_HOME_ANCHOR.doorWorldZ - simRef.current.worldZ
               )
             );
-            if (distHome <= 3.45 && distPv > 2.15) {
+            if (distHome <= 4.0 && distPv > 2.15) {
               actionsRef.current.openIntercomModal();
             } else if (
               !(
@@ -4730,7 +5298,7 @@ export default function App({
                 !actionsRef.current.tryGasStationRefuel() &&
                 !actionsRef.current.mountParkedVehicle() &&
                 !actionsRef.current.tryPizzaInteract() &&
-                distHome <= 3.45
+                distHome <= 4.0
               ) {
                 actionsRef.current.openIntercomModal();
               }
@@ -4784,7 +5352,22 @@ export default function App({
           actionsRef.current.selectRideMode(4);
         }
       }
-      if (code === 'KeyF' && !e.repeat) actionsRef.current.toggleHighBeam();
+      if (code === 'KeyF' && !e.repeat) {
+        if (
+          stateRefs.current.playerLocation === 'interior' &&
+          stateRefs.current.playerVehicleMode === 'on_foot'
+        ) {
+          simRef.current.playerApartmentRig?.toggleNearestRecliner(
+            simRef.current.worldX,
+            simRef.current.worldZ,
+            simRef.current.groundY,
+            stateRefs.current.seatedFurnitureId,
+            getInteriorAudioCallbacks()
+          );
+        } else {
+          actionsRef.current.toggleHighBeam();
+        }
+      }
       if (code === 'KeyT' && !e.repeat) actionsRef.current.cycleWeather();
       if (code === 'KeyK' && !e.repeat) actionsRef.current.toggleTransmission();
       if (code === 'KeyB' && !e.repeat) actionsRef.current.honkHorn();
@@ -4807,6 +5390,8 @@ export default function App({
           actionsRef.current.toggleMusic();
         }
       }
+      if (code === 'KeyY' && !e.repeat) actionsRef.current.toggleHeadwearHotkey();
+      if (code === 'KeyZ' && !e.repeat) actionsRef.current.toggleDropOrPickupBagHotkey();
       if (code === 'KeyH' && !e.repeat) actionsRef.current.toggleZen();
       if (code === 'KeyJ' && !e.repeat) {
         if (stateRefs.current.isPizzaDispatchOpen) actionsRef.current.closePizzaDispatch();
@@ -5084,7 +5669,9 @@ export default function App({
         !stateRefs.current.isTransitModalOpen &&
         !stateRefs.current.isTransitResultOpen &&
         !stateRefs.current.isIntercomOpen &&
-        !stateRefs.current.isCityMapOpen
+        !stateRefs.current.isCityMapOpen &&
+        !stateRefs.current.isWardrobeOpen &&
+        !stateRefs.current.isSmartHomeOpen
       ) {
         sim.hadCrashThisFrame = false;
         sim.curbSoundCooldown = Math.max(0, sim.curbSoundCooldown - dt);
@@ -5388,6 +5975,26 @@ export default function App({
           sim.leanVel = 0;
           sim.lateralVel = 0;
         } else if (isOnFootMode) {
+          if (inInterior && stateRefs.current.seatedFurnitureId && sim.playerApartmentRig) {
+            const pose = sim.playerApartmentRig.getSeatPose(stateRefs.current.seatedFurnitureId);
+            if (pose) {
+              sim.worldX = pose.seatX;
+              sim.worldZ = pose.seatZ;
+              sim.headingYaw = pose.seatYaw;
+              sim.groundY = 9.6;
+            }
+            sim.onFootSpeedMps = 0;
+            sim.onFootTurnRateRad = 0;
+            sim.onFootSprinting = false;
+            sim.onFootJumpY = 0;
+            sim.onFootJumpVelY = 0;
+            sim.onFootGrounded = true;
+            sim.onFootCrouch01 = 0;
+            sim.onFootLandingImpact = 0;
+            sim.touchJumpPending = false;
+            sim.speed = 0;
+            sim.nitro = Math.min(100, sim.nitro + eff.nitroRegenRate * 0.6 * dt);
+          } else {
           // ====================================================================
           // ON-FOOT WALK, SPRINT, JUMP & CROUCH KINEMATICS
           // ====================================================================
@@ -5466,6 +6073,7 @@ export default function App({
           sim.onFootTurnRateRad = footYawRate;
           sim.headingYaw += footYawRate * dt;
           sim.speed = sim.onFootSpeedMps * 3.6;
+          }
         } else {
           // 1. REAL FUEL CONSUMPTION, EMPTY-TANK ENGINE STALL + 4 CRUISE MODES + MANUAL GEARBOX
           const activeVehicleMode: 'bike' | 'marshrutka' =
@@ -5820,19 +6428,29 @@ export default function App({
         if (inInterior && isOnFootMode) {
           const aptRig = ensurePlayerApartmentRig();
           aptRig.rootGroup.visible = true;
-          aptRig.update(dt, elapsed, sim.groundY);
-          const floorY = aptRig.getFloorY(sim.worldX, sim.worldZ, sim.groundY);
-          if (floorY > sim.groundY) {
-            sim.groundY = Math.max(
-              THREE.MathUtils.damp(sim.groundY, floorY, 48, dt),
-              floorY - 0.004
-            );
+          aptRig.update(dt, elapsed, sim.groundY, sim.worldZ);
+          if (stateRefs.current.seatedFurnitureId) {
+            const pose = aptRig.getSeatPose(stateRefs.current.seatedFurnitureId);
+            if (pose) {
+              sim.worldX = pose.seatX;
+              sim.worldZ = pose.seatZ;
+              sim.headingYaw = pose.seatYaw;
+              sim.groundY = 9.6;
+            }
           } else {
-            sim.groundY = THREE.MathUtils.damp(sim.groundY, floorY, 38, dt);
+            const floorY = aptRig.getFloorY(sim.worldX, sim.worldZ, sim.groundY);
+            if (floorY > sim.groundY) {
+              sim.groundY = Math.max(
+                THREE.MathUtils.damp(sim.groundY, floorY, 48, dt),
+                floorY - 0.004
+              );
+            } else {
+              sim.groundY = THREE.MathUtils.damp(sim.groundY, floorY, 38, dt);
+            }
+            const colApt = aptRig.resolveCollision(sim.worldX, sim.worldZ, sim.groundY, 0.3);
+            sim.worldX = colApt.x;
+            sim.worldZ = colApt.z;
           }
-          const colApt = aptRig.resolveCollision(sim.worldX, sim.worldZ, sim.groundY, 0.3);
-          sim.worldX = colApt.x;
-          sim.worldZ = colApt.z;
           sim.hopY = 0;
           sim.hopVelY = 0;
         } else {
@@ -8766,7 +9384,30 @@ export default function App({
         }
 
         const charRig = ensurePlayerCharacterRig();
-        const is1stPersonFoot = camMode !== CameraMode.Chase;
+        charRig.setBagCarried(!(sim.droppedBag?.active));
+        if (sim.droppedBag?.active) {
+          const dbRig = ensureDroppedBagRig();
+          dbRig.setBagId(sim.droppedBag.bagId);
+          dbRig.setMode('dropped');
+          dbRig.rootGroup.position.set(sim.droppedBag.worldX, sim.droppedBag.groundY, sim.droppedBag.worldZ);
+          dbRig.rootGroup.rotation.set(0, sim.droppedBag.yaw, 0);
+          dbRig.rootGroup.visible = sim.droppedBag.location === (inInterior ? 'interior' : 'street');
+        } else if (droppedBagRig) {
+          droppedBagRig.rootGroup.visible = false;
+        }
+        const isWardrobeCam = inInterior && stateRefs.current.isWardrobeOpen;
+        const activeSeatId =
+          inInterior && !isWardrobeCam ? stateRefs.current.seatedFurnitureId : null;
+        const activeSeatPose =
+          activeSeatId && sim.playerApartmentRig
+            ? sim.playerApartmentRig.getSeatPose(activeSeatId)
+            : null;
+        if (isWardrobeCam && sim.playerApartmentRig) {
+          sim.playerApartmentRig.rootGroup.visible = true;
+          sim.playerApartmentRig.update(dt, elapsed, sim.groundY, sim.worldZ);
+        }
+
+        const is1stPersonFoot = !isWardrobeCam && camMode !== CameraMode.Chase;
         charRig.setFirstPersonMode(is1stPersonFoot);
         charRig.rootGroup.visible = true;
         const stepRes = charRig.updateLocomotion({
@@ -8774,50 +9415,120 @@ export default function App({
           groundY: sim.groundY,
           worldZ: sim.worldZ,
           headingYaw: sim.headingYaw,
-          signedSpeedMps: sim.pizzaParkLock ? 0 : sim.onFootSpeedMps,
-          isRunning: sim.onFootSprinting,
-          turnRateRad: sim.onFootTurnRateRad,
+          signedSpeedMps:
+            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootSpeedMps,
+          isRunning: !activeSeatPose && sim.onFootSprinting,
+          turnRateRad: activeSeatPose ? 0 : sim.onFootTurnRateRad,
           timeSec: elapsed,
           dt,
-          jumpOffsetY: sim.onFootJumpY,
-          verticalVelY: sim.onFootJumpVelY,
-          isGrounded: sim.onFootGrounded,
-          crouch01: sim.onFootCrouch01,
-          landingImpact01: sim.onFootLandingImpact,
+          jumpOffsetY: activeSeatPose ? 0 : sim.onFootJumpY,
+          verticalVelY: activeSeatPose ? 0 : sim.onFootJumpVelY,
+          isGrounded: activeSeatPose ? true : sim.onFootGrounded,
+          crouch01: activeSeatPose ? 0 : sim.onFootCrouch01,
+          landingImpact01: activeSeatPose ? 0 : sim.onFootLandingImpact,
+          sitState: activeSeatPose,
         });
-        if (stepRes.footstepEvent && !sim.pizzaParkLock && sim.onFootGrounded) {
+        if (
+          stepRes.footstepEvent &&
+          !sim.pizzaParkLock &&
+          !activeSeatPose &&
+          !isWardrobeCam &&
+          sim.onFootGrounded
+        ) {
           audio.playFootstep(stepRes.isSprintStep);
         }
 
         const crouchEyeDrop = sim.onFootCrouch01 * 0.52;
         const jumpEyeY = sim.onFootJumpY;
 
-        if (is1stPersonFoot) {
-          const walkAbs = Math.abs(sim.onFootSpeedMps);
-          const bobAmp =
-            sim.onFootGrounded && walkAbs > 0.2
-              ? (sim.onFootSprinting ? 0.036 : 0.018) * Math.min(1, walkAbs / 1.8)
-              : 0;
-          const bobFreq = sim.onFootSprinting ? 14.2 : 9.4;
-          const bobY = Math.sin(elapsed * bobFreq) * bobAmp;
-          const bobX = Math.cos(elapsed * bobFreq * 0.5) * bobAmp * 0.45;
-          camera.position.set(
-            sim.worldX + fwdX * 0.14 + rightX * (sx + bobX),
-            sim.groundY + jumpEyeY + 1.64 - crouchEyeDrop + bobY + sy,
-            sim.worldZ + fwdZ * 0.14 + rightZ * (sx + bobX)
-          );
-          camera.rotation.set(-0.02 + bobY * 0.32, sim.headingYaw, 0);
+        if (isWardrobeCam) {
+          camera.position.set(-5.95, sim.groundY + 1.28, -0.58);
+          camera.lookAt(-4.65, sim.groundY + 1.0, -1.28);
+        } else if (is1stPersonFoot) {
+          if (activeSeatPose) {
+            const sFwdX = -Math.sin(activeSeatPose.seatYaw);
+            const sFwdZ = -Math.cos(activeSeatPose.seatYaw);
+            const eyeH = activeSeatPose.onDesk
+              ? 1.18
+              : THREE.MathUtils.lerp(1.16, 0.94, activeSeatPose.recline01);
+            const fwdShift = activeSeatPose.onDesk
+              ? 0.14
+              : THREE.MathUtils.lerp(0.1, -0.06, activeSeatPose.recline01);
+            const eyePitch = activeSeatPose.onDesk
+              ? -0.1
+              : THREE.MathUtils.lerp(-0.04, 0.18, activeSeatPose.recline01);
+            camera.position.set(
+              activeSeatPose.seatX + sFwdX * fwdShift,
+              activeSeatPose.seatY + eyeH,
+              activeSeatPose.seatZ + sFwdZ * fwdShift
+            );
+            camera.rotation.set(eyePitch, activeSeatPose.seatYaw, 0);
+          } else {
+            const walkAbs = Math.abs(sim.onFootSpeedMps);
+            const bobAmp =
+              sim.onFootGrounded && walkAbs > 0.2
+                ? (sim.onFootSprinting ? 0.036 : 0.018) * Math.min(1, walkAbs / 1.8)
+                : 0;
+            const bobFreq = sim.onFootSprinting ? 14.2 : 9.4;
+            const bobY = Math.sin(elapsed * bobFreq) * bobAmp;
+            const bobX = Math.cos(elapsed * bobFreq * 0.5) * bobAmp * 0.45;
+            camera.position.set(
+              sim.worldX + fwdX * 0.14 + rightX * (sx + bobX),
+              sim.groundY + jumpEyeY + 1.64 - crouchEyeDrop + bobY + sy,
+              sim.worldZ + fwdZ * 0.14 + rightZ * (sx + bobX)
+            );
+            camera.rotation.set(-0.02 + bobY * 0.32, sim.headingYaw, 0);
+          }
         } else {
-          const followDist = sim.onFootSprinting ? 3.25 : 2.95;
-          camera.position.set(
-            sim.worldX - fwdX * followDist + rightX * sx,
-            sim.groundY + jumpEyeY + 1.72 - crouchEyeDrop * 0.65 + sy,
-            sim.worldZ - fwdZ * followDist + rightZ * sx
-          );
-          camera.rotation.set(-0.175, sim.headingYaw, 0);
+          const followDist = activeSeatPose ? 2.55 : sim.onFootSprinting ? 3.25 : 2.95;
+          const desX = sim.worldX - fwdX * followDist + rightX * sx;
+          const desY =
+            sim.groundY +
+            (activeSeatPose ? 1.48 : jumpEyeY + 1.72 - crouchEyeDrop * 0.65) +
+            sy;
+          const desZ = sim.worldZ - fwdZ * followDist + rightZ * sx;
+          if (inInterior && sim.playerApartmentRig) {
+            const clamped = sim.playerApartmentRig.clampCameraPosition(
+              sim.worldX,
+              sim.groundY + jumpEyeY,
+              sim.worldZ,
+              desX,
+              desY,
+              desZ
+            );
+            if (!sim.interiorCamPos) {
+              sim.interiorCamPos = { x: clamped.x, y: clamped.y, z: clamped.z };
+            } else {
+              const rawX = THREE.MathUtils.damp(sim.interiorCamPos.x, clamped.x, 15, dt);
+              const rawY = THREE.MathUtils.damp(sim.interiorCamPos.y, clamped.y, 15, dt);
+              const rawZ = THREE.MathUtils.damp(sim.interiorCamPos.z, clamped.z, 15, dt);
+              sim.interiorCamPos = sim.playerApartmentRig.clampCameraPosition(
+                sim.worldX,
+                sim.groundY + jumpEyeY,
+                sim.worldZ,
+                rawX,
+                rawY,
+                rawZ
+              );
+            }
+            camera.position.set(sim.interiorCamPos.x, sim.interiorCamPos.y, sim.interiorCamPos.z);
+            camera.lookAt(
+              sim.worldX,
+              sim.groundY +
+                (activeSeatPose ? 1.05 : jumpEyeY + 1.38 - crouchEyeDrop * 0.5),
+              sim.worldZ
+            );
+          } else {
+            sim.interiorCamPos = null;
+            camera.position.set(desX, desY, desZ);
+            camera.rotation.set(-0.175, sim.headingYaw, 0);
+          }
         }
       } else if (stateRefs.current.playerVehicleMode === 'marshrutka') {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         if (superbikeRig) superbikeRig.rootGroup.visible = false;
         const activeShift = stateRefs.current.careerState.activeTransitShift;
@@ -8843,6 +9554,9 @@ export default function App({
         camera.rotation.set(-0.145 + sim.pitchAngle * 0.25, sim.headingYaw, 0);
       } else if (camMode === CameraMode.Chase) {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         const bike = ensureSuperbikeRig();
@@ -8879,6 +9593,9 @@ export default function App({
         );
       } else {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
         if (camMode === CameraMode.Cockpit) {
           ensureCockpitRig().cockpitGroup.visible = true;
@@ -9078,6 +9795,19 @@ export default function App({
       }
       gpsLiveRef.current.pois = radarPois;
       gpsLiveRef.current.pizzaTargetActive = Boolean(activePizzaTarget);
+      gpsLiveRef.current.homeTargetActive = Boolean(
+        !activeTransitStop &&
+          !activePizzaTarget &&
+          customTargetNow &&
+          (Math.hypot(
+            customTargetNow.worldX - PLAYER_HOME_ANCHOR.approachWorldX,
+            customTargetNow.worldZ - PLAYER_HOME_ANCHOR.approachWorldZ
+          ) < 12 ||
+            Math.hypot(
+              customTargetNow.worldX - PLAYER_HOME_ANCHOR.porchWorldX,
+              customTargetNow.worldZ - PLAYER_HOME_ANCHOR.porchWorldZ
+            ) < 12)
+      );
       gpsLiveRef.current.missionTargetActive = Boolean(
         !activeTransitStop &&
           !activePizzaTarget &&
@@ -9294,7 +10024,7 @@ export default function App({
             Math.hypot(PLAYER_HOME_ANCHOR.porchWorldX - sim.worldX, PLAYER_HOME_ANCHOR.porchWorldZ - sim.worldZ),
             Math.hypot(PLAYER_HOME_ANCHOR.doorWorldX - sim.worldX, PLAYER_HOME_ANCHOR.doorWorldZ - sim.worldZ)
           );
-          nextNearHome = dHome <= 3.45;
+          nextNearHome = dHome <= 4.0;
         }
         if (nextNearHome !== lastNearHomeKeyRef.current) {
           lastNearHomeKeyRef.current = nextNearHome;
@@ -9309,7 +10039,12 @@ export default function App({
           playerInsideCab: boolean;
         } | null = null;
         if (inInterior && sim.playerApartmentRig) {
-          nextIntPrompt = sim.playerApartmentRig.getInteractPrompt(sim.worldX, sim.worldZ, sim.groundY);
+          nextIntPrompt = sim.playerApartmentRig.getInteractPrompt(
+            sim.worldX,
+            sim.worldZ,
+            sim.groundY,
+            stateRefs.current.seatedFurnitureId
+          );
           const elState = sim.playerApartmentRig.getElevatorState(sim.worldX, sim.worldZ);
           if (elState.playerInsideCab) {
             nextElevUi = elState;
@@ -9347,6 +10082,33 @@ export default function App({
         if (parkedKey !== lastParkedPromptKeyRef.current) {
           lastParkedPromptKeyRef.current = parkedKey;
           setNearParkedVehiclePrompt(nextParkedPrompt);
+        }
+
+        let nextBagUi: {
+          active: boolean;
+          bagName: string;
+          nearby: boolean;
+          distanceM: number;
+          sameLocation: boolean;
+        } | null = null;
+        if (sim.droppedBag?.active && vModeHud === 'on_foot') {
+          const sameLoc = sim.droppedBag.location === (inInterior ? 'interior' : 'street');
+          const dBag = Math.hypot(sim.droppedBag.worldX - sim.worldX, sim.droppedBag.worldZ - sim.worldZ);
+          const bagSpec = PLAYER_BAGS.find((b) => b.id === sim.droppedBag?.bagId);
+          nextBagUi = {
+            active: true,
+            bagName: bagSpec?.name || 'Сумочка',
+            nearby: sameLoc && dBag <= 2.85,
+            distanceM: Math.round(dBag * 10) / 10,
+            sameLocation: sameLoc,
+          };
+        }
+        const bagUiKey = nextBagUi
+          ? `${nextBagUi.bagName}|${nextBagUi.nearby ? 1 : 0}|${nextBagUi.sameLocation ? 1 : 0}|${Math.round(nextBagUi.distanceM)}`
+          : '';
+        if (bagUiKey !== lastDroppedBagKeyRef.current) {
+          lastDroppedBagKeyRef.current = bagUiKey;
+          setDroppedBagUi(nextBagUi);
         }
 
         const hudVenue = inInterior
@@ -9609,6 +10371,7 @@ export default function App({
       superbikeRig?.dispose();
       playerMarshrutkaRig?.dispose();
       playerCharacterRig?.dispose();
+      droppedBagRig?.dispose();
       playerApartmentRig?.dispose();
       transitBeaconRig?.dispose();
       towTruckRig?.dispose();
@@ -10271,11 +11034,37 @@ export default function App({
             </div>
 
             {playerVehicleMode === 'on_foot' && playerLocation === 'interior' && (
-              <div className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md bg-[#080a16]/88 backdrop-blur-sm border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
-                <Home className="w-3 h-3 text-emerald-300" />
+              <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
+                <Home className="w-3 h-3 text-emerald-300 shrink-0" />
                 <span>
                   ДОМ №12 · Подъезд {PLAYER_HOME_ANCHOR.porchNumber} · Кв.{' '}
                   {PLAYER_HOME_ANCHOR.apartmentNumber}
+                </span>
+                <span className="text-slate-500">|</span>
+                <span className="text-cyan-200">
+                  [C] Камера: {cameraMode === CameraMode.Chase ? '3-е лицо' : '1-е лицо'}
+                </span>
+                <span className="text-slate-500">·</span>
+                <span className="text-slate-200">[E] Действие · [1–4] Лифт</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-sky-200">[Y] Головной убор</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-violet-200">[Z] Сумочка</span>
+              </div>
+            )}
+
+            {playerVehicleMode === 'on_foot' && playerLocation === 'street' && (
+              <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-cyan-400/35 text-[10px] font-semibold text-slate-200">
+                <span className="text-sky-300">[Y] Шлем / кепка</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-violet-300">
+                  {droppedBagUi?.active
+                    ? droppedBagUi.sameLocation
+                      ? `[Z] Сумка оставлена (${droppedBagUi.distanceM.toFixed(1)} м)`
+                      : '[Z] Сумка оставлена дома'
+                    : playerAppearance.bagId !== 'none'
+                      ? '[Z] Поставить сумку'
+                      : 'Сумка: в гардеробе'}
                 </span>
               </div>
             )}
@@ -10734,6 +11523,17 @@ export default function App({
                     onClick={() => {
                       setIsHudMenuOpen(false);
                       stateRefs.current.isHudMenuOpen = false;
+                      routeGpsToHome();
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d1124] hover:bg-[#151b38] border border-emerald-400/40 text-emerald-200 cursor-pointer"
+                  >
+                    <Home className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <span>Маршрут домой</span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsHudMenuOpen(false);
+                      stateRefs.current.isHudMenuOpen = false;
                       openProfessionsHub();
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d1124] hover:bg-[#151b38] border border-white/12 text-slate-200 cursor-pointer"
@@ -11089,6 +11889,32 @@ export default function App({
               </div>
             )}
 
+          {/* Interactive [Z] Dropped Bag Pickup Prompt */}
+          {!gasStationPumpInfo &&
+            !isFuelEmptyUi &&
+            playerVehicleMode === 'on_foot' &&
+            droppedBagUi?.active &&
+            droppedBagUi.nearby && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute bottom-40 left-1/2 -translate-x-1/2 z-30"
+              >
+                <button
+                  onClick={() => actionsRef.current.toggleDropOrPickupBagHotkey()}
+                  className="flex items-center gap-3 px-4 py-2 rounded-xl border border-violet-400/80 bg-[#0b071c]/95 hover:bg-[#140e30] text-white text-left transition-all cursor-pointer shadow-xl"
+                >
+                  <div className="w-7 h-7 rounded-lg bg-violet-400 flex items-center justify-center font-display font-black text-xs text-slate-950 shrink-0">
+                    Z
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs font-bold tracking-wide">
+                      [Z] Забрать сумочку · {droppedBagUi.bagName}
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
           {/* Interactive [E] Mount Parked Vehicle Prompt (Bike / Marshrutka) */}
           {!gasStationPumpInfo &&
             !isFuelEmptyUi &&
@@ -11182,11 +12008,13 @@ export default function App({
                   onClick={() => {
                     const apt = simRef.current.playerApartmentRig;
                     if (!apt) return;
+                    const curSeat = stateRefs.current.seatedFurnitureId;
                     const res = apt.interact(
                       simRef.current.worldX,
                       simRef.current.worldZ,
                       simRef.current.groundY,
-                      getInteriorAudioCallbacks()
+                      getInteriorAudioCallbacks(),
+                      curSeat
                     );
                     if (res.action === 'exit_street') {
                       actionsRef.current.exitPlayerHomeBuilding();
@@ -11198,6 +12026,38 @@ export default function App({
                         | 3
                         | 4;
                       actionsRef.current.selectElevatorFloor(nextFloor);
+                    } else if (res.action === 'toggle_sit' && res.seatId) {
+                      const sim = simRef.current;
+                      if (curSeat) {
+                        const pose = apt.getSeatPose(curSeat);
+                        stateRefs.current.seatedFurnitureId = null;
+                        if (pose) {
+                          sim.worldX = pose.standX;
+                          sim.worldZ = pose.standZ;
+                          sim.groundY = 9.6;
+                        }
+                        sim.onFootSpeedMps = 0;
+                        sim.speed = 0;
+                        sim.interiorCamPos = null;
+                      } else {
+                        const pose = apt.getSeatPose(res.seatId);
+                        if (pose) {
+                          stateRefs.current.seatedFurnitureId = res.seatId;
+                          sim.worldX = pose.seatX;
+                          sim.worldZ = pose.seatZ;
+                          sim.headingYaw = pose.seatYaw;
+                          sim.groundY = 9.6;
+                          sim.onFootSpeedMps = 0;
+                          sim.onFootTurnRateRad = 0;
+                          sim.onFootSprinting = false;
+                          sim.onFootJumpY = 0;
+                          sim.onFootJumpVelY = 0;
+                          sim.onFootGrounded = true;
+                          sim.onFootCrouch01 = 0;
+                          sim.speed = 0;
+                          sim.interiorCamPos = null;
+                        }
+                      }
                     }
                   }}
                   className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-cyan-400/80 bg-[#0b071c]/95 hover:bg-[#140e30] text-white text-left transition-all cursor-pointer shadow-xl"
@@ -12303,6 +13163,7 @@ export default function App({
           worldX: PLAYER_HOME_ANCHOR.porchWorldX,
           worldZ: PLAYER_HOME_ANCHOR.porchWorldZ,
           addressLabel: PLAYER_HOME_ANCHOR.addressLabel,
+          porchNumber: PLAYER_HOME_ANCHOR.porchNumber,
         }}
         parkedVehicle={
           simRef.current.parkedVehicle
@@ -12314,11 +13175,26 @@ export default function App({
             : null
         }
         onSetWaypoint={(wx, wz) => {
-          const district = getDistrictName(wx, wz);
-          const nextWp = { worldX: wx, worldZ: wz, label: `Метка: ${district}` };
+          const isHomeWp =
+            Math.hypot(
+              wx - PLAYER_HOME_ANCHOR.approachWorldX,
+              wz - PLAYER_HOME_ANCHOR.approachWorldZ
+            ) < 12 ||
+            Math.hypot(
+              wx - PLAYER_HOME_ANCHOR.porchWorldX,
+              wz - PLAYER_HOME_ANCHOR.porchWorldZ
+            ) < 12;
+          const district = isHomeWp ? PLAYER_HOME_ANCHOR.addressLabel : getDistrictName(wx, wz);
+          const nextWp = {
+            worldX: wx,
+            worldZ: wz,
+            label: isHomeWp
+              ? `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`
+              : `Метка: ${district}`,
+          };
           stateRefs.current.customGpsTarget = nextWp;
           setCustomGpsTarget(nextWp);
-          showPopup('МАРШРУТ GPS ПОСТРОЕН', 'cyan', district);
+          showPopup(isHomeWp ? 'МАРШРУТ ДОМОЙ ПОСТРОЕН' : 'МАРШРУТ GPS ПОСТРОЕН', 'cyan', district);
         }}
       />
 
@@ -12331,6 +13207,33 @@ export default function App({
           onPlayRfidTone={(success) => simRef.current.audio?.playIntercomRfidBeep(success)}
           onUnlocked={enterPlayerHomeBuilding}
           onClose={closeIntercomModal}
+        />
+      )}
+
+      {/* Penthouse №42 Dressing Room Wardrobe Modal (GTA SA Style) */}
+      {isWardrobeOpen && (
+        <WardrobeModal
+          appearance={playerAppearance}
+          onChangeHat={handleSelectHat}
+          onChangeGlasses={handleSelectGlasses}
+          onChangeShirt={handleSelectShirt}
+          onChangePants={handleSelectPants}
+          onChangeBelt={handleSelectBelt}
+          onChangeBag={handleSelectBag}
+          onChangeShoes={handleSelectShoes}
+          onChangeWatch={handleSelectWatch}
+          onChangeChain={handleSelectChain}
+          onApplyPerfume={handleApplyPerfume}
+          onClose={closeWardrobeModal}
+        />
+      )}
+
+      {/* Penthouse №42 Entrance Smart Home Touch Panel Modal */}
+      {isSmartHomeOpen && (
+        <SmartHomeModal
+          state={smartHomeState}
+          onToggle={handleSmartHomeToggle}
+          onClose={closeSmartHomeModal}
         />
       )}
     </div>

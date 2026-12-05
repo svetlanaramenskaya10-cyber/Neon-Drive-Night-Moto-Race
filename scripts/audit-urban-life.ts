@@ -19,6 +19,7 @@ import {
 } from '../src/midnightRider/game/streetProps';
 import {
   ACTIVITY_BUILD_QUEUE,
+  AQUAPARK_GUESTS_PER_BLOCK,
   AQUAPARK_QUAY_X_OFFSET,
   AQUAPARK_QUAY_X_THICKNESS,
   AQUAPARK_QUAY_Z_OFFSET,
@@ -28,20 +29,30 @@ import {
   AQUAPARK_WATER_WIDTH,
   AQUAPARK_WAVE_MAX_AMPLITUDE,
   BLOCK_ACTIVITY_VISIBILITY_DIST,
+  BURGER_CUSTOMERS_PER_VENUE,
   HOTDOG_CUSTOMERS_PER_KIOSK,
   HOTDOG_FRONT_APRON_Z,
+  MIN_WALK_ACTUAL_SPEED_MPS,
   MOBILE_TERMINAL_OUTCOME_CYCLE,
+  PORCH_CHORE_ROLES,
+  POSTMAN_ROUTE_COUNT,
   SCOOTER_RIDERS_PER_STATION,
+  SUPERMARKET_SHOPPERS_PER_STORE,
   computeDynamicSeatedLocalY,
   computeGroundSquatLocalY,
   computePreSeatedLocalY,
   getCharacterAppearanceKey,
 } from '../src/midnightRider/game/urbanLifeInvariants';
 import {
+  AQUAPARK_AND_LUNAPARK_NAMED_GUESTS,
+  COURTYARD_NAMED_CREW,
   HOTDOG_NAMED_CUSTOMERS,
   MOBILE_TERMINAL_NAMED_CUSTOMERS,
   NAMED_CITIZENS_REGISTRY,
+  PATROL_AND_POSTMAN_NAMED,
+  PORCH_CHORE_NAMED_RESIDENTS,
   SCOOTER_NAMED_RIDERS,
+  SUPERMARKET_AND_CAFE_NAMED_GUESTS,
   type CitizenRegistryCategory,
 } from '../src/midnightRider/game/namedCitizensRegistry';
 
@@ -339,6 +350,12 @@ function runAudit(): void {
     'traffic_driver',
     'hotdog_buyer',
     'scooter_renter',
+    'porch_resident',
+    'supermarket_shopper',
+    'burger_cafe_guest',
+    'courtyard_worker',
+    'aquapark_lunapark',
+    'patrol_postman',
   ];
   assert(
     requiredCategories.every((cat) => seenCats.has(cat)),
@@ -403,10 +420,56 @@ function runAudit(): void {
   );
 
   const namedDocsPath = path.join(rootDir, 'docs/project_registry/NAMED_NPCS_AND_ROUTES.md');
+  const namedDocsSrc = fs.readFileSync(namedDocsPath, 'utf8');
   const canonReadmeSrc = fs.readFileSync(path.join(rootDir, 'franchise_canon_megacity/README.md'), 'utf8');
   assert(
     fs.existsSync(namedDocsPath) && canonReadmeSrc.includes('NAMED_NPCS_AND_ROUTES.md'),
     'docs/project_registry/NAMED_NPCS_AND_ROUTES.md exists and is linked from franchise_canon_megacity/README.md'
+  );
+
+  // ---------------------------------------------------------------------------
+  // 8. ANTI-MOONWALK VELOCITY GATE, PORCH CHORES, SHOPS, AQUAPARK & POSTMEN
+  // ---------------------------------------------------------------------------
+  assert(
+    MIN_WALK_ACTUAL_SPEED_MPS >= 0.1 && MIN_WALK_ACTUAL_SPEED_MPS <= 0.3 &&
+      urbanLifeSrc.includes('MIN_WALK_ACTUAL_SPEED_MPS'),
+    `Global anti-moonwalk gate MIN_WALK_ACTUAL_SPEED_MPS (${MIN_WALK_ACTUAL_SPEED_MPS} m/s) is wired in urbanLife.ts`
+  );
+  assert(
+    PORCH_CHORE_ROLES.length === 4 &&
+      PORCH_CHORE_NAMED_RESIDENTS.length === PORCH_CHORE_ROLES.length &&
+      urbanLifeSrc.includes('porchChoreAgents') &&
+      urbanLifeSrc.includes('isPorchChoreDoor'),
+    `Porch chores define ${PORCH_CHORE_ROLES.length} named residents wired to porchChoreAgents & hinged residential doors`
+  );
+  assert(
+    SUPERMARKET_SHOPPERS_PER_STORE === 3 &&
+      BURGER_CUSTOMERS_PER_VENUE === 6 &&
+      SUPERMARKET_AND_CAFE_NAMED_GUESTS.filter((c) => c.category === 'supermarket_shopper').length === SUPERMARKET_SHOPPERS_PER_STORE &&
+      SUPERMARKET_AND_CAFE_NAMED_GUESTS.filter((c) => c.category === 'burger_cafe_guest').length >= BURGER_CUSTOMERS_PER_VENUE + 1,
+    'Supermarket (3 named shoppers/store) + Star Burger (6 named guests) + outdoor cafe patron match invariants'
+  );
+  assert(
+    COURTYARD_NAMED_CREW.length === 4 &&
+      AQUAPARK_GUESTS_PER_BLOCK === 3 &&
+      AQUAPARK_AND_LUNAPARK_NAMED_GUESTS.length >= AQUAPARK_GUESTS_PER_BLOCK + 1 &&
+      POSTMAN_ROUTE_COUNT === 2 &&
+      PATROL_AND_POSTMAN_NAMED.length >= 3,
+    'Courtyard crew (4), aquapark+lunapark guests (4), and foot patrol + postmen (3) are registered'
+  );
+  assert(
+    urbanLifeSrc.includes('aquaparkPromenadeSlots') &&
+      urbanLifeSrc.includes('postmanAgents') &&
+      urbanLifeSrc.includes('patrolPauseTimer') &&
+      urbanLifeSrc.includes('bgOutcome'),
+    'urbanLife.ts wires aquaparkPromenadeSlots, postmanAgents, foot-patrol corner pauses, and Star Burger preferredOutcome'
+  );
+  assert(
+    namedDocsSrc.includes('porch_01_yuri') &&
+      namedDocsSrc.includes('aqua_01_ilya_lifeguard') &&
+      namedDocsSrc.includes('post_01_ludmila') &&
+      namedDocsSrc.includes('yard_w01_kuzmich'),
+    'NAMED_NPCS_AND_ROUTES.md documents all Section 9 named casts'
   );
 
   console.log('\n🎉 ALL URBAN LIFE INVARIANT AUDITS PASSED!');

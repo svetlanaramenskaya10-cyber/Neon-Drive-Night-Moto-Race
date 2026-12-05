@@ -195,7 +195,8 @@ export function solveTwoBoneIK(
 
 /**
  * Computes asymmetric walk/run stride foot target & heel-to-toe rocker pitch.
- * Stance occupies 58% of cycle (flat planted push-off), swing 42% (fast arc lift).
+ * Walk keeps relaxed longer stance (~62%) with natural terminal heel-rise push-off
+ * and low ankle skim; run shifts toward brisk recovery & rearward heel fold.
  */
 export function computeStrideFootTarget(
   phase01: number,
@@ -205,32 +206,46 @@ export function computeStrideFootTarget(
   outPos: THREE.Vector3
 ): number {
   const p = ((phase01 % 1) + 1) % 1;
-  const swingFrac = 0.42;
+  const swingFrac = THREE.MathUtils.lerp(0.38, 0.48, gaitBlend01);
 
   if (p < swingFrac) {
     const u = p / swingFrac;
-    const smoothU = u * u * (3 - 2 * u);
-    const z = THREE.MathUtils.lerp(-strideLen * 0.5, strideLen * 0.5, smoothU);
-    const liftArc = Math.sin(u * Math.PI);
-    const y = liftHeight * Math.pow(liftArc, 0.85);
+    // Quintic minimum-jerk interpolation eliminates robotic starts/stops
+    const jerkU = u * u * u * (10 + u * (-15 + 6 * u));
+    // During running, rear leg folds back slightly before whipping forward
+    const rearFoldBias = -Math.sin(u * Math.PI) * (0.04 * strideLen) * (0.25 + gaitBlend01 * 0.85);
+    const z = THREE.MathUtils.lerp(-strideLen * 0.5, strideLen * 0.5, jerkU) + rearFoldBias;
+
+    // Skew vertical swing peak slightly earlier in walk (~43%) for natural ground clearance
+    const shapedU = THREE.MathUtils.lerp(Math.pow(u, 0.86), Math.pow(u, 0.94), gaitBlend01);
+    const liftArc = Math.sin(shapedU * Math.PI);
+    const y = liftHeight * Math.pow(liftArc, 0.92);
     outPos.set(0, y, z);
 
-    const toeOff = Math.sin(Math.min(1, u * 2.1) * Math.PI) * (0.36 + gaitBlend01 * 0.24);
-    const heelStrike = u > 0.68 ? -((u - 0.68) / 0.32) * (0.24 + gaitBlend01 * 0.14) : 0;
-    return toeOff + heelStrike;
+    // Smooth transition from push-off plantarflexion (+pitch) -> clearance -> heel-first strike (-pitch)
+    const pushRelease = Math.max(0, 1 - u / 0.34) * (0.24 + gaitBlend01 * 0.32);
+    const midClearance = -Math.sin(Math.min(1, Math.max(0, (u - 0.2) / 0.6)) * Math.PI) * 0.08;
+    const heelReach = u > 0.68 ? -((u - 0.68) / 0.32) * (0.15 + gaitBlend01 * 0.16) : 0;
+    return pushRelease + midClearance + heelReach;
   }
 
   const s = (p - swingFrac) / (1 - swingFrac);
-  const z = THREE.MathUtils.lerp(strideLen * 0.5, -strideLen * 0.5, s);
-  // Keep stance foot flush at ground level (0) instead of dipping negatively into asphalt;
-  // impact absorption is handled by pelvis/knee suspension above the ankle.
-  outPos.set(0, 0, z);
+  // Subtle deceleration into mid-stance then crisp terminal push-off
+  const zProgress = THREE.MathUtils.lerp(s, s + Math.sin(s * Math.PI) * 0.035, 1 - gaitBlend01 * 0.5);
+  const z = THREE.MathUtils.lerp(strideLen * 0.5, -strideLen * 0.5, zProgress);
 
-  if (s < 0.2) {
-    return THREE.MathUtils.lerp(-0.24 - gaitBlend01 * 0.12, 0.0, s / 0.2);
+  // Natural terminal stance heel-rise: back ankle gently peels upward off the ground before swing!
+  const heelRiseFrac = s > 0.7 ? (s - 0.7) / 0.3 : 0;
+  const heelRiseY = heelRiseFrac * heelRiseFrac * (0.019 + gaitBlend01 * 0.026);
+  outPos.set(0, heelRiseY, z);
+
+  // Heel strike rolls flat smoothly (0 .. 0.22), mid-stance flat, toe push-off peels (0.7 .. 1.0)
+  if (s < 0.22) {
+    const t = s / 0.22;
+    return THREE.MathUtils.lerp(-0.15 - gaitBlend01 * 0.16, 0.0, t * (2 - t));
   }
-  if (s > 0.75) {
-    return THREE.MathUtils.lerp(0.0, 0.36 + gaitBlend01 * 0.22, (s - 0.75) / 0.25);
+  if (s > 0.7) {
+    return THREE.MathUtils.lerp(0.0, 0.24 + gaitBlend01 * 0.32, heelRiseFrac);
   }
   return 0;
 }
@@ -244,9 +259,9 @@ export function computeHeadLookAngles(
   timeSec: number,
   outAngles: { yaw: number; pitch: number }
 ): void {
-  const turnYaw = clamp(turnRateRad * 0.14, -0.34, 0.34);
-  const idleScan = speedMps < 0.25 ? Math.sin(timeSec * 0.9) * 0.08 : 0;
-  const runPitch = clamp(speedMps / 5.2, 0, 1) * 0.06;
+  const turnYaw = clamp(turnRateRad * 0.12, -0.32, 0.32);
+  const idleScan = speedMps < 0.25 ? Math.sin(timeSec * 0.75) * 0.055 : 0;
+  const runPitch = clamp(speedMps / 5.4, 0, 1) * 0.05;
   outAngles.yaw = turnYaw + idleScan;
   outAngles.pitch = runPitch;
 }

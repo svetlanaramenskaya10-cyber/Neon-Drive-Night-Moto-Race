@@ -38,6 +38,7 @@ export interface CityMapModalProps {
     worldX: number;
     worldZ: number;
     addressLabel: string;
+    porchNumber?: number;
   };
   parkedVehicle: {
     kind: 'bike' | 'marshrutka';
@@ -157,8 +158,8 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
 
     items.push({
       key: 'home_anchor',
-      title: 'Мой дом · Кв. 42',
-      kindLabel: 'Подъезд 1',
+      title: '🏠 Мой дом · Кв. 42',
+      kindLabel: `Подъезд ${homeAnchor.porchNumber ?? 2}`,
       district: homeAnchor.addressLabel,
       category: 'home_vehicle',
       worldX: homeAnchor.worldX,
@@ -757,53 +758,75 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
       }
 
       // 7. Active GPS Waypoint Target & Line from Player
+      const isHomeWaypoint =
+        Math.hypot(st.waypointWorldX - homeAnchor.worldX, st.waypointWorldZ - homeAnchor.worldZ) <
+        16;
       {
         const [px, py] = toScreen(st.playerWorldX, st.playerWorldZ);
         const [wx, wy] = toScreen(st.waypointWorldX, st.waypointWorldZ);
-        ctx.strokeStyle = 'rgba(0, 242, 255, 0.45)';
-        ctx.lineWidth = 1.8;
-        ctx.setLineDash([5, 5]);
+        ctx.strokeStyle = isHomeWaypoint ? 'rgba(16, 185, 129, 0.85)' : 'rgba(0, 242, 255, 0.45)';
+        ctx.lineWidth = isHomeWaypoint ? 2.4 : 1.8;
+        ctx.setLineDash([6, 4]);
         ctx.beginPath();
         ctx.moveTo(px, py);
         ctx.lineTo(wx, wy);
         ctx.stroke();
         ctx.setLineDash([]);
 
-        ctx.strokeStyle = '#00f2ff';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.arc(wx, wy, 8, 0, Math.PI * 2);
-        ctx.stroke();
-        ctx.fillStyle = '#00f2ff';
-        ctx.beginPath();
-        ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        if (!isHomeWaypoint) {
+          ctx.strokeStyle = '#00f2ff';
+          ctx.lineWidth = 2.2;
+          ctx.beginPath();
+          ctx.arc(wx, wy, 8, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = '#00f2ff';
+          ctx.beginPath();
+          ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
-      // 8. Player Home Pin (always visible if category is all or home_vehicle)
+      // 8. Player Home Badge (🏠 on bright green badge + distance label)
       if (activeCat === 'all' || activeCat === 'home_vehicle') {
         const [hx, hy] = toScreen(homeAnchor.worldX, homeAnchor.worldZ);
+        const homeDistM = Math.round(
+          Math.hypot(homeAnchor.worldX - st.playerWorldX, homeAnchor.worldZ - st.playerWorldZ)
+        );
+        const distText =
+          homeDistM >= 1000 ? `${(homeDistM / 1000).toFixed(1)} км` : `${homeDistM} м`;
+        const homeLabel = `Мой дом · Кв. 42 · ${distText}`;
+
         ctx.save();
         ctx.translate(hx, hy);
-        ctx.fillStyle = '#22c55e';
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.8;
+
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
         ctx.beginPath();
-        ctx.moveTo(0, -9);
-        ctx.lineTo(8.5, -1);
-        ctx.lineTo(5.5, -1);
-        ctx.lineTo(5.5, 7.5);
-        ctx.lineTo(-5.5, 7.5);
-        ctx.lineTo(-5.5, -1);
-        ctx.lineTo(-8.5, -1);
-        ctx.closePath();
+        ctx.arc(0, 0, 19, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.fillStyle = '#10b981';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 14, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        ctx.font = '16px "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif';
         ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('🏠', 0, 1);
+
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        const labelW = ctx.measureText(homeLabel).width + 12;
+        ctx.fillStyle = 'rgba(5, 46, 22, 0.92)';
+        ctx.strokeStyle = 'rgba(52, 211, 153, 0.85)';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(-labelW * 0.5, 18, labelW, 18);
+        ctx.strokeRect(-labelW * 0.5, 18, labelW, 18);
+
         ctx.fillStyle = '#dcfce7';
-        ctx.fillText('Мой дом · Кв. 42', 0, 21);
+        ctx.fillText(homeLabel, 0, 27);
         ctx.restore();
       }
 
@@ -912,10 +935,13 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
           </button>
           <button
             type="button"
-            onClick={() => focusLocation(homeAnchor.worldX, homeAnchor.worldZ, 'home_anchor', 0.68)}
+            onClick={() => {
+              focusLocation(homeAnchor.worldX, homeAnchor.worldZ, 'home_anchor', 0.68);
+              onSetWaypoint(homeAnchor.worldX, homeAnchor.worldZ);
+            }}
             className="px-3 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-xs font-semibold text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
-            Мой дом
+            🏠 Мой дом · Маршрут
           </button>
           {parkedVehicle && (
             <button
@@ -1130,7 +1156,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
           <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-3 px-4 py-2 rounded-lg bg-[#070c18]/92 border border-white/10 text-[11px] text-slate-300">
             <span>Клик по карте задаёт GPS</span>
             <span aria-hidden="true">·</span>
-            <span className="text-emerald-300">Мой дом</span>
+            <span className="text-emerald-300 font-semibold">🏠 Мой дом</span>
             <span aria-hidden="true">·</span>
             <span className="text-pink-300">Транспорт</span>
             <span aria-hidden="true">·</span>

@@ -7370,33 +7370,33 @@ export interface PlayerHomeAnchor {
 }
 
 const PLAYER_HOME_FALLBACK: PlayerHomeAnchor = {
-  key: '0,-2,0,0',
-  addressLabel: 'ул. Северный Бульвар, д. 12 · Подъезд 1 · Кв. 42',
+  key: '0,-2,0,1',
+  addressLabel: 'ул. Северный Бульвар, д. 12 · Подъезд 2 · Кв. 42',
   streetName: 'ул. Северный Бульвар',
   buildingNumber: 'д. 12',
-  porchNumber: 1,
+  porchNumber: 2,
   floorNumber: 4,
   apartmentNumber: 42,
-  approachWorldX: 76,
+  approachWorldX: 85.6,
   approachWorldZ: -459.97,
-  porchWorldX: 76,
+  porchWorldX: 85.6,
   porchWorldZ: -455.07,
-  doorWorldX: 76.15,
+  doorWorldX: 85.75,
   doorWorldZ: -454.07,
   facingYaw: 0,
-  hasElevatedStairs: true,
+  hasElevatedStairs: false,
 };
 
 /**
  * Exact world-space entrance of the player's own multi-story apartment building
- * (block 0,-2, quadrant 0, porch 1 — hardcoded ЖИЛОЙ ДОМ archIdx=14 right near Central Avenue).
+ * (block 0,-2, quadrant 0, clean porch 2 — ЖИЛОЙ ДОМ archIdx=14 right near Central Avenue).
  */
 export function getPlayerHomeAnchor(): PlayerHomeAnchor {
-  const ent = getResidentialEntranceForPlot(0, -2, 0, 0);
+  const ent = getResidentialEntranceForPlot(0, -2, 0, 1);
   if (!ent) return PLAYER_HOME_FALLBACK;
   return {
     key: ent.key,
-    addressLabel: 'ул. Северный Бульвар, д. 12 · Подъезд 1 · Кв. 42',
+    addressLabel: `ул. Северный Бульвар, д. 12 · Подъезд ${ent.porchNum} · Кв. 42`,
     streetName: 'ул. Северный Бульвар',
     buildingNumber: 'д. 12',
     porchNumber: ent.porchNum,

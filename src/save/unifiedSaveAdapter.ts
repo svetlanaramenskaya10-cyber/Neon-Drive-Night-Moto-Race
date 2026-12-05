@@ -26,6 +26,7 @@ import {
   CameraMode as MotoCameraMode,
   DashboardStyle,
   LeaderboardEntry,
+  PlayerAppearanceConfig,
   TIRE_COMPOUNDS,
   TireCompoundId,
   TransmissionMode,
@@ -139,6 +140,7 @@ export interface NightMotoSaveState {
   cameraMode: MotoCameraMode;
   dashboardStyle: DashboardStyle;
   gearboxMode: TransmissionMode;
+  playerAppearance?: PlayerAppearanceConfig;
   openCityState?: OpenCityRiderState | null;
   stats: {
     bestDistance: number;

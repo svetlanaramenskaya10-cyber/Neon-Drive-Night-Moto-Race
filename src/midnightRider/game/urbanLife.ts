@@ -19,6 +19,7 @@ import {
   SupermarketPedestrianAnchor,
 } from './cityBuildings';
 import { solveTwoBoneIK } from './biomechanicsIK';
+import { createSculptedHeadGeometry } from './sculptedHeadGeometry';
 import { createCar3D, Car3DInstance } from './neonDrift/car3d';
 import {
   CarVisualTuning,
@@ -967,6 +968,8 @@ export function buildUrbanLifeRig(
   const waistTorus = track(new THREE.TorusGeometry(1, 0.13, 6, 16));
   const handleArchTorus = track(new THREE.TorusGeometry(1, 0.16, 6, 12, Math.PI));
   const curlyDodeca = track(new THREE.DodecahedronGeometry(1, 1));
+  const sculptedMaleHead = track(createSculptedHeadGeometry('npc_male'));
+  const sculptedFemaleHead = track(createSculptedHeadGeometry('npc_female'));
 
   // Appends hand props in forearm-local coordinates (origin = elbow pivot at y = -0.21 below shoulder)
   const appendForearmPropParts = (
@@ -2088,117 +2091,112 @@ export function buildUrbanLifeRig(
     const headStyleIdx = forceBlackDress ? 1 : seed % 4;
     const headKey = `head:${kind}:${skinHex}:${hairHex}:${irisHex}:${headStyleIdx}:${rightProp === 'boombox' ? 1 : 0}`;
     const headMergedGeo = getOrBakeParts(headKey, () => {
+      const eyeX = isFemale ? 0.0335 : 0.034;
+      const eyeZ = isFemale ? 0.0825 : 0.0835;
+      const earX = isFemale ? 0.085 : 0.089;
       const headParts: ColoredPartSpec[] = [
-        // Oval cranium
+        // Continuous sculpted anatomical head (cheekbones, brow ridge, orbital sockets, nose, philtrum, jawline & chin)
         {
-          geo: unitSphere,
+          geo: isFemale ? sculptedFemaleHead : sculptedMaleHead,
           hex: skinHex,
-          pos: [0, 0.008, 0],
-          scale: [0.098, 0.116, 0.104],
+          pos: [0, 0, 0],
         },
-        // Sculpted soft chin/jawline
+        // Snug ears tucked cleanly behind temples
         {
           geo: softSphere,
           hex: skinHex,
-          pos: [0, -0.056, 0.036],
-          scale: [0.056, 0.048, 0.054],
-        },
-        // Delicate conical nose
-        {
-          geo: softCone,
-          hex: skinHex,
-          pos: [0, -0.004, 0.106],
-          rot: [Math.PI * 0.44, 0, 0],
-          scale: [0.014, 0.034, 0.014],
-        },
-        // Rounded ears
-        {
-          geo: softSphere,
-          hex: skinHex,
-          pos: [-0.096, -0.004, -0.006],
-          scale: [0.014, 0.026, 0.02],
-        },
-        {
-          geo: softSphere,
-          hex: skinHex,
-          pos: [0.096, -0.004, -0.006],
-          scale: [0.014, 0.026, 0.02],
-        },
-        // 3-Layer Anatomical Eyes: Crisp White Sclera + Colored Iris + Dark Pupil + Eyelids + Eyebrows!
-        {
-          geo: softSphere,
-          hex: 0xf8fafc,
-          pos: [-0.034, 0.018, 0.095],
+          pos: [-earX, -0.002, -0.008],
           rot: [0, -0.2, 0],
-          scale: [0.0155, 0.0105, 0.0088],
+          scale: [0.012, 0.025, 0.018],
         },
         {
           geo: softSphere,
-          hex: 0xf8fafc,
-          pos: [0.034, 0.018, 0.095],
+          hex: skinHex,
+          pos: [earX, -0.002, -0.008],
           rot: [0, 0.2, 0],
-          scale: [0.0155, 0.0105, 0.0088],
+          scale: [0.012, 0.025, 0.018],
+        },
+        // 3-Layer Anatomical Eyes tucked cleanly inside sculpted orbital hollows
+        {
+          geo: softSphere,
+          hex: 0xf4f6f9,
+          pos: [-eyeX, 0.018, eyeZ],
+          rot: [0, -0.18, 0],
+          scale: [0.0145, 0.0098, 0.0085],
+        },
+        {
+          geo: softSphere,
+          hex: 0xf4f6f9,
+          pos: [eyeX, 0.018, eyeZ],
+          rot: [0, 0.18, 0],
+          scale: [0.0145, 0.0098, 0.0085],
         },
         {
           geo: softSphere,
           hex: irisHex,
-          pos: [-0.034, 0.018, 0.0995],
-          scale: [0.0092, 0.0095, 0.0062],
+          pos: [-eyeX, 0.018, eyeZ + 0.0046],
+          scale: [0.0082, 0.0085, 0.0056],
         },
         {
           geo: softSphere,
           hex: irisHex,
-          pos: [0.034, 0.018, 0.0995],
-          scale: [0.0092, 0.0095, 0.0062],
+          pos: [eyeX, 0.018, eyeZ + 0.0046],
+          scale: [0.0082, 0.0085, 0.0056],
         },
         {
           geo: softSphere,
           hex: 0x090d16,
-          pos: [-0.034, 0.018, 0.1025],
-          scale: [0.005, 0.0054, 0.0048],
+          pos: [-eyeX, 0.018, eyeZ + 0.0074],
+          scale: [0.0045, 0.0048, 0.0044],
         },
         {
           geo: softSphere,
           hex: 0x090d16,
-          pos: [0.034, 0.018, 0.1025],
-          scale: [0.005, 0.0054, 0.0048],
+          pos: [eyeX, 0.018, eyeZ + 0.0074],
+          scale: [0.0045, 0.0048, 0.0044],
         },
-        // Upper lash line
+        // Upper lash line framing eye cleanly
         {
           geo: softSphere,
           hex: isFemale ? 0x11131a : browHex,
-          pos: [-0.034, 0.026, 0.0975],
-          rot: [0, -0.2, 0],
-          scale: [0.016, 0.0032, 0.007],
+          pos: [-eyeX, 0.0245, eyeZ + 0.0038],
+          rot: [0, -0.18, -0.05],
+          scale: [0.0148, 0.0026, 0.0062],
         },
         {
           geo: softSphere,
           hex: isFemale ? 0x11131a : browHex,
-          pos: [0.034, 0.026, 0.0975],
-          rot: [0, 0.2, 0],
-          scale: [0.016, 0.0032, 0.007],
+          pos: [eyeX, 0.0245, eyeZ + 0.0038],
+          rot: [0, 0.18, 0.05],
+          scale: [0.0148, 0.0026, 0.0062],
         },
-        // Sculpted arched eyebrows well above eyes (y = 0.041)
+        // Sculpted eyebrows along supraorbital ridge
         {
           geo: softSphere,
           hex: browHex,
-          pos: [-0.035, 0.041, 0.094],
-          rot: [0, -0.18, 0.08],
-          scale: [0.018, 0.0042, 0.007],
+          pos: [-0.0345, 0.0365, 0.0925],
+          rot: [0, -0.18, 0.06],
+          scale: [0.0175, 0.0035, 0.0058],
         },
         {
           geo: softSphere,
           hex: browHex,
-          pos: [0.035, 0.041, 0.094],
-          rot: [0, 0.18, -0.08],
-          scale: [0.018, 0.0042, 0.007],
+          pos: [0.0345, 0.0365, 0.0925],
+          rot: [0, 0.18, -0.06],
+          scale: [0.0175, 0.0035, 0.0058],
         },
-        // Warm natural lips
+        // Refined upper & lower lip color accents aligned to sculpted mouth
         {
           geo: softSphere,
-          hex: isFemale ? lipHex : 0xc98878,
-          pos: [0, -0.044, 0.094],
-          scale: [0.022, 0.008, 0.01],
+          hex: isFemale ? lipHex : 0xc07e70,
+          pos: [0, -0.0365, 0.0875],
+          scale: [0.0175, 0.0038, 0.009],
+        },
+        {
+          geo: softSphere,
+          hex: isFemale ? lipHex : 0xc98a7c,
+          pos: [0, -0.0468, 0.087],
+          scale: [0.0145, 0.0042, 0.009],
         },
       ];
 
@@ -2691,8 +2689,14 @@ export function buildUrbanLifeRig(
         lg.position.set(lx, 0.5, 0.04);
         sg.position.set(0, 0, 0.33);
 
-        const thighKey = `sthigh:${legSkinOrTightsHex}:${thighR.toFixed(3)}`;
+        const thighKey = `sthigh2:${legSkinOrTightsHex}:${thighR.toFixed(3)}:${kneeR.toFixed(3)}`;
         const thighGeo = getOrBakeParts(thighKey, () => [
+          {
+            geo: softSphere,
+            hex: legSkinOrTightsHex,
+            pos: [0, 0, 0],
+            scale: [thighR * 0.96, thighR * 0.96, thighR * 0.96],
+          },
           {
             geo: taperCyl82,
             hex: legSkinOrTightsHex,
@@ -2700,22 +2704,34 @@ export function buildUrbanLifeRig(
             rot: [Math.PI / 2, 0, 0],
             scale: [thighR, 0.33, thighR],
           },
+          {
+            geo: softSphere,
+            hex: legSkinOrTightsHex,
+            pos: [0, 0, 0.33],
+            scale: [kneeR * 1.05, kneeR * 1.05, kneeR * 1.06],
+          },
         ]);
         lg.add(new THREE.Mesh(thighGeo, humanVertexMat));
 
-        const shinKey = `sshin:${legSkinOrTightsHex}:${shoeHex}:${kneeR.toFixed(3)}`;
+        const shinKey = `sshin2:${legSkinOrTightsHex}:${shoeHex}:${kneeR.toFixed(3)}`;
         const shinGeo = getOrBakeParts(shinKey, () => [
           {
             geo: softSphere,
             hex: legSkinOrTightsHex,
-            pos: [0, 0, 0],
-            scale: [kneeR * 1.08, kneeR * 1.08, kneeR * 1.08],
+            pos: [0, 0, 0.005],
+            scale: [kneeR * 1.08, kneeR * 1.10, kneeR * 1.12],
           },
           {
             geo: taperCyl72,
             hex: legSkinOrTightsHex,
-            pos: [0, -0.2, 0],
-            scale: [kneeR, 0.38, kneeR],
+            pos: [0, -0.2, -0.005],
+            scale: [kneeR * 1.02, 0.38, kneeR * 1.02],
+          },
+          {
+            geo: softSphere,
+            hex: legSkinOrTightsHex,
+            pos: [0, -0.115, -0.02],
+            scale: [kneeR * 0.92, 0.088, kneeR * 0.88],
           },
           {
             geo: unitCapsule,
@@ -2728,11 +2744,11 @@ export function buildUrbanLifeRig(
         sg.add(new THREE.Mesh(shinGeo, humanVertexMat));
       } else {
         lg.position.set(lx, 0.86, 0);
-        // True Patella / Knee Joint Pivot at y = -0.385m below hip!
-        sg.position.set(0, -0.385, 0.004);
+        // True Patella / Knee Joint Pivot centered at y = -0.385m below hip on sagittal axis
+        sg.position.set(0, -0.385, 0);
 
         const hipTopHex = wearsDress ? dressSkirtHex : botHex;
-        const thighKey = `thigh:${hipTopHex}:${legSkinOrTightsHex}:${thighR.toFixed(3)}`;
+        const thighKey = `thigh2:${hipTopHex}:${legSkinOrTightsHex}:${thighR.toFixed(3)}:${kneeR.toFixed(3)}`;
         const thighGeo = getOrBakeParts(thighKey, () => [
           {
             geo: softSphere,
@@ -2746,32 +2762,39 @@ export function buildUrbanLifeRig(
             pos: [0, -0.195, 0],
             scale: [thighR, 0.37, thighR],
           },
+          // Distal femoral knee condyle cap eliminates joint seam across 0..90deg sagittal flexion
+          {
+            geo: softSphere,
+            hex: legSkinOrTightsHex,
+            pos: [0, -0.382, 0],
+            scale: [kneeR * 1.04, kneeR * 1.08, kneeR * 1.05],
+          },
         ]);
         lg.add(new THREE.Mesh(thighGeo, humanVertexMat));
 
         const hasHeel = isFemale && wearsDress && !isChild;
-        const shinKey = `shin:${legSkinOrTightsHex}:${shoeHex}:${kneeR.toFixed(3)}:${isFemale ? 1 : 0}:${isRapper ? 1 : 0}:${hasHeel ? 1 : 0}`;
+        const shinKey = `shin2:${legSkinOrTightsHex}:${shoeHex}:${kneeR.toFixed(3)}:${isFemale ? 1 : 0}:${isRapper ? 1 : 0}:${hasHeel ? 1 : 0}`;
         const shinGeo = getOrBakeParts(shinKey, () => {
           const sParts: ColoredPartSpec[] = [
             // Sculpted anatomical kneecap / patella joint sphere centered on knee pivot!
             {
               geo: softSphere,
               hex: legSkinOrTightsHex,
-              pos: [0, 0, 0.005],
-              scale: [kneeR * 1.08, kneeR * 1.06, kneeR * 1.12],
+              pos: [0, 0, 0.006],
+              scale: [kneeR * 1.08, kneeR * 1.12, kneeR * 1.14],
             },
             // Tapered shin & sculpted gastrocnemius calf contour
             {
               geo: taperCyl72,
               hex: legSkinOrTightsHex,
-              pos: [0, -0.2, -0.008],
+              pos: [0, -0.2, -0.006],
               scale: [kneeR * 1.04, 0.39, kneeR * 1.04],
             },
             {
               geo: softSphere,
               hex: legSkinOrTightsHex,
-              pos: [0, -0.11, -0.02],
-              scale: [kneeR * 0.92, 0.085, kneeR * 0.88],
+              pos: [0, -0.115, -0.022],
+              scale: [kneeR * 0.94, 0.092, kneeR * 0.9],
             },
             {
               geo: softSphere,
@@ -4107,6 +4130,51 @@ export function buildUrbanLifeRig(
   };
 
   /**
+   * Unified anatomical human knee flexion during walking/jogging:
+   * - Thighs swing strictly in the sagittal plane (negative X = forward +Z, positive X = trailing push-off)
+   * - Knees flex strictly backward (+X on shin, >= 0.04 rad) peaking at mid-swing clearance while extending near heel strike & stance.
+   * - Lateral Z/Y rotation is explicitly zeroed so knees never bow sideways.
+   */
+  const applyAnatomicalWalkLegs = (
+    fig: ArticulatedHuman,
+    stridePhase: number,
+    thighAmp = 0.4,
+    kneeFlexAmp = 0.68
+  ) => {
+    const s = Math.sin(stridePhase);
+    const legMult = fig.baseScale < 0.72 ? 1.18 : 1.0;
+    const shinMult = fig.baseScale < 0.72 ? 1.08 : 1.0;
+    fig.leftLeg.rotation.set(-s * thighAmp * legMult, 0, 0);
+    fig.rightLeg.rotation.set(s * thighAmp * legMult, 0, 0);
+    const leftSwingFlex = Math.max(0, Math.cos(stridePhase - 0.16));
+    const rightSwingFlex = Math.max(0, -Math.cos(stridePhase - 0.16));
+    fig.leftShin.rotation.set((0.05 + leftSwingFlex * kneeFlexAmp) * shinMult, 0, 0);
+    fig.rightShin.rotation.set((0.05 + rightSwingFlex * kneeFlexAmp) * shinMult, 0, 0);
+  };
+
+  const applyAnatomicalStandLegs = (fig: ArticulatedHuman, dt = 0) => {
+    if (dt > 0) {
+      fig.leftLeg.rotation.x = THREE.MathUtils.damp(fig.leftLeg.rotation.x, 0, 10, dt);
+      fig.rightLeg.rotation.x = THREE.MathUtils.damp(fig.rightLeg.rotation.x, 0, 10, dt);
+      fig.leftShin.rotation.x = THREE.MathUtils.damp(fig.leftShin.rotation.x, 0.04, 10, dt);
+      fig.rightShin.rotation.x = THREE.MathUtils.damp(fig.rightShin.rotation.x, 0.04, 10, dt);
+      fig.leftLeg.rotation.y = 0;
+      fig.leftLeg.rotation.z = 0;
+      fig.rightLeg.rotation.y = 0;
+      fig.rightLeg.rotation.z = 0;
+      fig.leftShin.rotation.y = 0;
+      fig.leftShin.rotation.z = 0;
+      fig.rightShin.rotation.y = 0;
+      fig.rightShin.rotation.z = 0;
+    } else {
+      fig.leftLeg.rotation.set(0, 0, 0);
+      fig.rightLeg.rotation.set(0, 0, 0);
+      fig.leftShin.rotation.set(0.04, 0, 0);
+      fig.rightShin.rotation.set(0.04, 0, 0);
+    }
+  };
+
+  /**
    * Biomechanical two-bone human, dog & sidewalk micro-mobility kinematics:
    * - True knee flexion & elbow flexion for walkers
    * - Circular crank pedaling, BMX manual wheelies, skateboard street push-strokes,
@@ -4140,10 +4208,10 @@ export function buildUrbanLifeRig(
         const sR = Math.sin(pAngle + Math.PI);
         const cR = Math.cos(pAngle + Math.PI);
 
-        fig.leftLeg.rotation.x = moving ? -0.68 - sL * 0.36 : -0.5;
-        fig.leftShin.rotation.x = moving ? 0.88 + (sL * 0.5 - cL * 0.25) * 0.48 : 0.72;
-        fig.rightLeg.rotation.x = moving ? -0.68 - sR * 0.36 : -0.5;
-        fig.rightShin.rotation.x = moving ? 0.88 + (sR * 0.5 - cR * 0.25) * 0.48 : 0.72;
+        fig.leftLeg.rotation.set(moving ? -0.68 - sL * 0.36 : -0.5, 0, 0);
+        fig.leftShin.rotation.set(moving ? 0.88 + (sL * 0.5 - cL * 0.25) * 0.48 : 0.72, 0, 0);
+        fig.rightLeg.rotation.set(moving ? -0.68 - sR * 0.36 : -0.5, 0, 0);
+        fig.rightShin.rotation.set(moving ? 0.88 + (sR * 0.5 - cR * 0.25) * 0.48 : 0.72, 0, 0);
 
         fig.headGroup.rotation.y = moving ? Math.sin(stridePhase * 0.25) * 0.08 : 0;
         if (isBmx && moving) {
@@ -4162,10 +4230,10 @@ export function buildUrbanLifeRig(
         const cycle = (stridePhase * 0.16) % (Math.PI * 2);
         const pushing = moving && cycle < 2.2;
         const pushSin = pushing ? Math.sin((cycle / 2.2) * Math.PI * 2) : 0;
-        fig.leftLeg.rotation.x = -0.28 - (pushing ? Math.max(0, pushSin) * 0.14 : 0);
-        fig.leftShin.rotation.x = 0.48 + (pushing ? Math.max(0, pushSin) * 0.18 : 0);
-        fig.rightLeg.rotation.x = pushing ? pushSin * 0.52 : -0.22;
-        fig.rightShin.rotation.x = pushing ? 0.35 + Math.max(0, -pushSin) * 0.55 : 0.42;
+        fig.leftLeg.rotation.set(-0.28 - (pushing ? Math.max(0, pushSin) * 0.14 : 0), 0, 0);
+        fig.leftShin.rotation.set(0.48 + (pushing ? Math.max(0, pushSin) * 0.18 : 0), 0, 0);
+        fig.rightLeg.rotation.set(pushing ? pushSin * 0.52 : -0.22, 0, 0);
+        fig.rightShin.rotation.set(pushing ? 0.35 + Math.max(0, -pushSin) * 0.55 : 0.42, 0, 0);
         fig.leftArm.rotation.x = -0.18 - pushSin * 0.24;
         fig.rightArm.rotation.x = 0.18 + pushSin * 0.24;
         microMobility.tiltGroup.rotation.z = moving ? Math.sin(stridePhase * 0.28) * 0.04 : 0;
@@ -4176,8 +4244,8 @@ export function buildUrbanLifeRig(
         const carve = moving ? Math.sin(stridePhase * 0.26) : 0;
         microMobility.tiltGroup.rotation.z = carve * 0.045;
         fig.headGroup.rotation.y = -carve * 0.08;
-        fig.leftShin.rotation.x = 0.18 + Math.abs(carve) * 0.06;
-        fig.rightShin.rotation.x = 0.14 + Math.abs(carve) * 0.06;
+        fig.leftShin.rotation.set(0.18 + Math.abs(carve) * 0.06, 0, 0);
+        fig.rightShin.rotation.set(0.14 + Math.abs(carve) * 0.06, 0, 0);
         return;
       }
 
@@ -4198,7 +4266,6 @@ export function buildUrbanLifeRig(
     for (let m = 0; m < members.length; m++) {
       const mem = members[m];
       const fig = mem.fig;
-      const legMult = fig.baseScale < 0.72 ? 1.2 : 1.0;
 
       if (unitKind === 'rapper' && moving) {
         fig.headGroup.rotation.x = Math.sin(stridePhase * 1.5) * 0.11;
@@ -4209,15 +4276,7 @@ export function buildUrbanLifeRig(
       }
 
       if (moving) {
-        // Left thigh swings forward (-X) when s > 0; right thigh swings forward (-X) when s < 0
-        fig.leftLeg.rotation.x = -swing * legMult;
-        fig.rightLeg.rotation.x = swing * legMult;
-
-        // Anatomical knee flexion (+X bends shin backward): peaks during toe-off & mid-swing!
-        const leftSwingLift = Math.max(0, Math.cos(stridePhase - 0.24));
-        const rightSwingLift = Math.max(0, -Math.cos(stridePhase - 0.24));
-        fig.leftShin.rotation.x = (0.05 + leftSwingLift * 0.66) * legMult;
-        fig.rightShin.rotation.x = (0.05 + rightSwingLift * 0.66) * legMult;
+        applyAnatomicalWalkLegs(fig, stridePhase, 0.42, 0.68);
 
         // Contralateral shoulder + elbow swing (-X bends forearm forward)
         fig.leftArm.rotation.x = mem.holdLeft
@@ -4246,10 +4305,7 @@ export function buildUrbanLifeRig(
             ? fig.restRightForearmX - Math.sin(stridePhase) * 0.04
             : -(0.14 + Math.max(0, s) * 0.48);
       } else {
-        fig.leftLeg.rotation.x = THREE.MathUtils.damp(fig.leftLeg.rotation.x, 0, 10, dt);
-        fig.rightLeg.rotation.x = THREE.MathUtils.damp(fig.rightLeg.rotation.x, 0, 10, dt);
-        fig.leftShin.rotation.x = THREE.MathUtils.damp(fig.leftShin.rotation.x, 0.03, 10, dt);
-        fig.rightShin.rotation.x = THREE.MathUtils.damp(fig.rightShin.rotation.x, 0.03, 10, dt);
+        applyAnatomicalStandLegs(fig, dt);
         fig.leftArm.rotation.x = THREE.MathUtils.damp(
           fig.leftArm.rotation.x,
           fig.restLeftArmX,
@@ -5233,21 +5289,18 @@ export function buildUrbanLifeRig(
     );
 
     if (sitBend > 0.02) {
-      f.leftLeg.rotation.x = (-Math.PI / 2) * sitBend;
-      f.rightLeg.rotation.x = (-Math.PI / 2) * sitBend;
-      f.leftShin.rotation.x = (Math.PI / 2) * sitBend;
-      f.rightShin.rotation.x = (Math.PI / 2) * sitBend;
+      f.leftLeg.rotation.set((-Math.PI / 2) * sitBend, 0, 0);
+      f.rightLeg.rotation.set((-Math.PI / 2) * sitBend, 0, 0);
+      f.leftShin.rotation.set((Math.PI / 2) * sitBend, 0, 0);
+      f.rightShin.rotation.set((Math.PI / 2) * sitBend, 0, 0);
       f.leftArm.rotation.x = f.restLeftArmX - 0.14 * sitBend;
       f.rightArm.rotation.x = f.restRightArmX - 0.14 * sitBend;
       f.leftForearm.rotation.x = f.restLeftForearmX - 0.2 * sitBend;
       f.rightForearm.rotation.x = f.restRightForearmX - 0.2 * sitBend;
       f.headGroup.rotation.y = Math.sin(elapsedNow * 0.95 + pax.phaseOffset) * 0.22;
     } else if (isWalking) {
-      const sw = Math.sin(stridePhase) * 0.44;
-      f.leftLeg.rotation.x = sw;
-      f.rightLeg.rotation.x = -sw;
-      f.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-      f.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
+      const sw = Math.sin(stridePhase) * 0.42;
+      applyAnatomicalWalkLegs(f, stridePhase, 0.42, 0.68);
       f.leftArm.rotation.x = f.restLeftArmX + sw * 0.34;
       f.rightArm.rotation.x = f.restRightArmX - sw * 0.34;
       f.leftArm.rotation.z = f.restLeftArmZ;
@@ -5256,10 +5309,7 @@ export function buildUrbanLifeRig(
       f.rightForearm.rotation.x = f.restRightForearmX;
       f.headGroup.rotation.y = 0;
     } else {
-      f.leftLeg.rotation.x = 0;
-      f.rightLeg.rotation.x = 0;
-      f.leftShin.rotation.x = 0.03;
-      f.rightShin.rotation.x = 0.03;
+      applyAnatomicalStandLegs(f);
       f.leftArm.rotation.x = f.restLeftArmX;
       f.rightArm.rotation.x = f.restRightArmX;
       f.leftArm.rotation.z = f.restLeftArmZ;
@@ -10786,18 +10836,12 @@ export function buildUrbanLifeRig(
         if (qActualSpd >= MIN_WALK_ACTUAL_SPEED_MPS) {
           c.stride += dt * c.walkSpeed * 5.0;
           const sw = Math.sin(c.stride) * 0.36;
-          qFig.leftLeg.rotation.x = sw;
-          qFig.rightLeg.rotation.x = -sw;
-          qFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-          qFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
+          applyAnatomicalWalkLegs(qFig, c.stride, 0.36, 0.64);
           qFig.rightArm.rotation.x = qFig.restRightArmX - sw * 0.25;
           qFig.rightForearm.rotation.x = qFig.restRightForearmX;
           qFig.headGroup.rotation.x = 0.04;
         } else {
-          qFig.leftLeg.rotation.x = 0;
-          qFig.rightLeg.rotation.x = 0;
-          qFig.leftShin.rotation.x = 0.03;
-          qFig.rightShin.rotation.x = 0.03;
+          applyAnatomicalStandLegs(qFig);
         }
       } else if (followingWorldPath) {
         c.wpIdx++;
@@ -10815,10 +10859,7 @@ export function buildUrbanLifeRig(
           }
         }
         c.yaw = dampAngle(c.yaw, Math.PI, 10.0, dt);
-        qFig.leftLeg.rotation.x = 0;
-        qFig.rightLeg.rotation.x = 0;
-        qFig.leftShin.rotation.x = 0.03;
-        qFig.rightShin.rotation.x = 0.03;
+        applyAnatomicalStandLegs(qFig);
         if (c.mode === 'queued' && rank === 0) {
           const serviceDur = 5.2 + (q % 3) * 0.8;
           c.serviceProgress += dt / serviceDur;
@@ -13330,7 +13371,11 @@ export function buildUrbanLifeRig(
       ctx.fillText('ул. СЕВЕРНЫЙ БУЛЬВАР, д. 12', 256, 54);
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 24px monospace';
-      ctx.fillText('ПОДЪЕЗД 1  ·  МОЯ КВ. 42', 256, 98);
+      ctx.fillText(
+        `ПОДЪЕЗД ${playerHomeInfo.porchNumber}  ·  МОЯ КВ. ${playerHomeInfo.apartmentNumber}`,
+        256,
+        98
+      );
     }
     const tex = track(new THREE.CanvasTexture(cvs));
     tex.colorSpace = THREE.SRGBColorSpace;
@@ -13342,6 +13387,9 @@ export function buildUrbanLifeRig(
     const homeDoorY = playerHomeInfo.hasElevatedStairs
       ? SIDEWALK_ELEVATION + 0.94
       : SIDEWALK_ELEVATION + 0.16;
+    const intercomLocalY = playerHomeInfo.hasElevatedStairs ? 1.24 : 1.16;
+    const plaqueLocalY = playerHomeInfo.hasElevatedStairs ? 2.48 : 2.55;
+    const plaqueHeight = playerHomeInfo.hasElevatedStairs ? 0.34 : 0.28;
     playerHomeFixtureGroup.position.set(
       playerHomeInfo.doorWorldX,
       homeDoorY,
@@ -13365,12 +13413,12 @@ export function buildUrbanLifeRig(
       track(new THREE.BoxGeometry(0.28, 0.44, 0.09)),
       panelBodyMat
     );
-    intercomHousing.position.set(-0.91, 1.24, 0.14);
+    intercomHousing.position.set(-0.91, intercomLocalY, 0.14);
     const intercomFace = new THREE.Mesh(
       track(new THREE.PlaneGeometry(0.24, 0.38)),
       panelFaceMat
     );
-    intercomFace.position.set(-0.91, 1.24, 0.188);
+    intercomFace.position.set(-0.91, intercomLocalY, 0.188);
 
     const rfidLedMat = track(
       new THREE.MeshBasicMaterial({ color: 0x10b981 })
@@ -13379,7 +13427,7 @@ export function buildUrbanLifeRig(
       track(new THREE.TorusGeometry(0.032, 0.006, 8, 20)),
       rfidLedMat
     );
-    rfidLedRing.position.set(-0.91, 1.1, 0.19);
+    rfidLedRing.position.set(-0.91, intercomLocalY - 0.14, 0.19);
 
     const plaqueMat = track(
       new THREE.MeshStandardMaterial({
@@ -13390,10 +13438,10 @@ export function buildUrbanLifeRig(
       })
     );
     const plaqueMesh = new THREE.Mesh(
-      track(new THREE.BoxGeometry(1.26, 0.34, 0.04)),
+      track(new THREE.BoxGeometry(1.26, plaqueHeight, 0.04)),
       plaqueMat
     );
-    plaqueMesh.position.set(0.0, 2.48, 0.12);
+    plaqueMesh.position.set(0.0, plaqueLocalY, 0.12);
 
     playerHomeFixtureGroup.add(intercomHousing, intercomFace, rfidLedRing, plaqueMesh);
     highwayGroup.add(playerHomeFixtureGroup);
@@ -13638,7 +13686,10 @@ export function buildUrbanLifeRig(
       tramVehicles.length < TRAM_COUNT ||
       supermarketAgents.length < SUPERMARKET_AGENT_COUNT ||
       ambulanceScenes.length < MAX_AMBULANCE_SCENES ||
-      blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length
+      blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length ||
+      porchChoreAgents.length < PORCH_CHORE_ROLES.length ||
+      postmanAgents.length < POSTMAN_ROUTE_COUNT ||
+      aquaparkPromenadeSlots.length < MAX_AQUAPARK_SLOTS
     ) {
       warmUpStep(999);
     }
@@ -13887,8 +13938,7 @@ export function buildUrbanLifeRig(
               ro.rightForearm.rotation.x = -0.45;
               ro.leftArm.rotation.x = ro.restLeftArmX;
               ro.leftForearm.rotation.x = ro.restLeftForearmX;
-              ro.leftLeg.rotation.x = 0;
-              ro.rightLeg.rotation.x = 0;
+              applyAnatomicalStandLegs(ro);
             } else if (prog < 0.25) {
               // Pulling over NPC car: raise & wave glowing red-white ГАИ baton toward pocket!
               ro.group.position.set(-0.92, 0.02, 1.85);
@@ -13896,6 +13946,7 @@ export function buildUrbanLifeRig(
               ro.rightArm.rotation.set(-1.95 + Math.sin(elapsedSec * 7.5) * 0.36, 0, -0.25);
               ro.rightForearm.rotation.x = -0.35 + Math.cos(elapsedSec * 7.5) * 0.32;
               ro.leftArm.rotation.x = -0.25;
+              applyAnatomicalStandLegs(ro);
             } else if (prog < 0.88) {
               // Walk to stopped NPC car window, inspect driver documents, and gesture fine warning!
               const sub = (prog - 0.25) / 0.63;
@@ -13905,12 +13956,9 @@ export function buildUrbanLifeRig(
               ro.group.position.set(ox, oy, 1.55);
               ro.group.rotation.y = -Math.PI / 2;
               if (walkT < 0.98) {
-                const sw = Math.sin(elapsedSec * 7.5) * 0.38;
-                ro.leftLeg.rotation.x = sw;
-                ro.rightLeg.rotation.x = -sw;
+                applyAnatomicalWalkLegs(ro, elapsedSec * 7.5, 0.38, 0.64);
               } else {
-                ro.leftLeg.rotation.x = 0;
-                ro.rightLeg.rotation.x = 0;
+                applyAnatomicalStandLegs(ro);
                 // First half: reading driver's documents; second half: warning gesture about fine!
                 if (sub < 0.58) {
                   ro.leftArm.rotation.x = -0.95;
@@ -13929,8 +13977,7 @@ export function buildUrbanLifeRig(
               ro.group.position.set(-0.9, 0.02, 1.85);
               ro.group.rotation.y = -Math.PI / 2 - 0.25;
               ro.rightArm.rotation.set(-1.55, 0, -0.35 + Math.sin(elapsedSec * 6.0) * 0.35);
-              ro.leftLeg.rotation.x = 0;
-              ro.rightLeg.rotation.x = 0;
+              applyAnatomicalStandLegs(ro);
             }
           }
         }
@@ -14267,6 +14314,8 @@ export function buildUrbanLifeRig(
     for (let i = 0; i < pedestrians.length; i++) {
       const p = pedestrians[i];
       p.cornerCooldown = Math.max(0, p.cornerCooldown - dt);
+      const prevPedX = p.worldX;
+      const prevPedZ = p.worldZ;
 
       const distToBike = Math.hypot(p.worldX - playerX, p.worldZ - playerZ);
       if (distToBike > PED_RECYCLE_DIST) {
@@ -14277,6 +14326,10 @@ export function buildUrbanLifeRig(
 
       if (p.role === 'sidewalk') {
         const isMicro = isMicroMobilityUnit(p.unitKind);
+        if (p.unitKind === 'police' && p.patrolPauseTimer && p.patrolPauseTimer > 0) {
+          p.patrolPauseTimer = Math.max(0, p.patrolPauseTimer - dt);
+          moving = false;
+        } else {
         let paceFactor = 1.0;
         for (let j = 0; j < pedestrians.length; j++) {
           if (i === j) continue;
@@ -14407,6 +14460,9 @@ export function buildUrbanLifeRig(
           distFromInter * p.dirSign < 0
         ) {
           p.cornerCooldown = isMicro ? 2.6 : 4.5;
+          if (p.unitKind === 'police') {
+            p.patrolPauseTimer = 2.2;
+          }
           if ((i + Math.abs(nearestGrid)) % 7 === 0) {
             p.dirSign = (p.dirSign * -1) as -1 | 1;
           } else {
@@ -14447,6 +14503,7 @@ export function buildUrbanLifeRig(
           p.worldZ = ev.centerZ + p.sideSign * activeLane;
           const desiredYaw = (p.dirSign > 0 ? Math.PI / 2 : -Math.PI / 2) - Math.atan(ev.dzdx);
           p.group.rotation.y = dampAngle(p.group.rotation.y, desiredYaw, 10.5, dt);
+        }
         }
       } else {
         const cwIdx = i - SIDEWALK_COUNT;
@@ -14538,6 +14595,13 @@ export function buildUrbanLifeRig(
         if (Math.abs(p.group.scale.x - fadeScale) > 0.015) {
           p.group.scale.setScalar(fadeScale);
         }
+        if (!isMicroMobilityUnit(p.unitKind)) {
+          const pedActualSpeed =
+            dt > 1e-4 ? Math.hypot(p.worldX - prevPedX, p.worldZ - prevPedZ) / dt : 0;
+          if (pedActualSpeed < MIN_WALK_ACTUAL_SPEED_MPS) {
+            moving = false;
+          }
+        }
         if (moving) {
           p.stridePhase += dt * p.walkSpeed * 4.9;
         }
@@ -14552,7 +14616,10 @@ export function buildUrbanLifeRig(
             p.microMobility,
             p.walkSpeed
           );
-          if (newDist < 6.5 && p.members[0]) {
+          if (p.unitKind === 'police' && !moving && p.members[0]) {
+            p.members[0].fig.headGroup.rotation.y = Math.sin(elapsedSec * 1.45 + i) * 0.42;
+            p.members[0].fig.rightArm.rotation.x = -0.38;
+          } else if (newDist < 6.5 && p.members[0]) {
             p.members[0].fig.headGroup.rotation.y = THREE.MathUtils.clamp(
               Math.sin(elapsedSec * 2 + i) * 0.28,
               -0.45,
@@ -14579,10 +14646,13 @@ export function buildUrbanLifeRig(
       const anchorIdx = Math.floor(i / AGENTS_PER_SUPERMARKET);
       if (anchorIdx >= activeAnchorCount) {
         sa.group.visible = false;
+        sa.hasSampledPos = false;
         continue;
       }
 
       const anchor = cachedMarketAnchors[anchorIdx];
+      const prevSaX = sa.worldX;
+      const prevSaZ = sa.worldZ;
       sa.progress = (sa.progress + dt * 0.034 * sa.speed) % 1.0;
       const sample = sampleSupermarketWalkPath(sa.routeVariant, sa.progress);
 
@@ -14593,6 +14663,7 @@ export function buildUrbanLifeRig(
       const distFade = smoothWindowFade(distNow, PED_FULL_DIST, PED_VISIBLE_DIST);
       if (distFade <= 0.03) {
         sa.group.visible = false;
+        sa.hasSampledPos = true;
         continue;
       }
 
@@ -14620,7 +14691,12 @@ export function buildUrbanLifeRig(
         sa.group.rotation.y = Math.atan2(worldDirX, worldDirZ);
         sa.group.scale.setScalar(visScale);
 
-        const isMoving = !sample.paused;
+        const saActualSpeed =
+          sa.hasSampledPos && dt > 1e-4
+            ? Math.hypot(sa.worldX - prevSaX, sa.worldZ - prevSaZ) / dt
+            : 0;
+        sa.hasSampledPos = true;
+        const isMoving = !sample.paused && saActualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS;
         if (isMoving) {
           sa.stridePhase += dt * sa.speed * 4.6;
         }
@@ -14634,6 +14710,8 @@ export function buildUrbanLifeRig(
             dt
           );
         }
+      } else {
+        sa.hasSampledPos = true;
       }
     }
 
@@ -14908,12 +14986,9 @@ export function buildUrbanLifeRig(
             fig.group.rotation.y = Math.atan2(bx - px, bz - pz);
             const runPh = t * 8.4 + p * 1.6;
             const sw = Math.sin(runPh);
-            fig.leftLeg.rotation.x = sw * 0.62;
-            fig.leftShin.rotation.x = Math.max(0.08, -sw * 0.72);
-            fig.rightLeg.rotation.x = -sw * 0.62;
-            fig.rightShin.rotation.x = Math.max(0.08, sw * 0.72);
-            fig.leftArm.rotation.x = -sw * 0.46;
-            fig.rightArm.rotation.x = sw * 0.46;
+            applyAnatomicalWalkLegs(fig, runPh, 0.56, 0.78);
+            fig.leftArm.rotation.x = sw * 0.46;
+            fig.rightArm.rotation.x = -sw * 0.46;
           }
         } else if (chosen.kind === 'basketball_court') {
           // 3-on-hoop streetball: realistic hand-synced dribble -> parabolic jump-shot -> rim/net SFX!
@@ -14955,6 +15030,10 @@ export function buildUrbanLifeRig(
             solveTwoBoneIK(sFig.rightArm, sFig.rightForearm, _ikTargetR, _ikPoleR, -1, 0.21, 0.205, 0.08, 2.62);
             sFig.leftArm.rotation.set(-0.52, 0, -0.18);
             sFig.leftForearm.rotation.set(-0.62, 0, 0);
+            sFig.leftLeg.rotation.set(-0.18, 0, 0);
+            sFig.rightLeg.rotation.set(-0.14, 0, 0);
+            sFig.leftShin.rotation.set(0.28, 0, 0);
+            sFig.rightShin.rotation.set(0.24, 0, 0);
           } else {
             const bx = shooterX + (8.22 - shooterX) * u;
             const bz = shooterZ * (1 - u);
@@ -14977,6 +15056,11 @@ export function buildUrbanLifeRig(
             sFig.rightArm.rotation.set(u < 0.55 ? -2.45 : -0.65, 0, 0);
             sFig.rightForearm.rotation.set(u < 0.55 ? -0.35 : -0.45, 0, 0);
             sFig.leftArm.rotation.set(-0.55, 0, 0);
+            const jumpFlex = jumpY > 0.05 ? 0.42 : 0.14;
+            sFig.leftLeg.rotation.set(-jumpFlex * 0.5, 0, 0);
+            sFig.rightLeg.rotation.set(-jumpFlex * 0.5, 0, 0);
+            sFig.leftShin.rotation.set(jumpFlex, 0, 0);
+            sFig.rightShin.rotation.set(jumpFlex, 0, 0);
           }
           ball.rotation.x += dt * 6.0;
 
@@ -14986,11 +15070,9 @@ export function buildUrbanLifeRig(
             const dz = (d === 1 ? -1.7 : 1.9) + Math.cos(t * 1.4 + d * 1.9) * 1.05;
             df.group.position.set(dx, 0.08, dz);
             df.group.rotation.y = Math.atan2(ball.position.x - dx, ball.position.z - dz);
-            const sw = Math.sin(t * 7.2 + d * 2.1);
-            df.leftLeg.rotation.x = sw * 0.45;
-            df.leftShin.rotation.x = Math.max(0.12, -sw * 0.55);
-            df.rightLeg.rotation.x = -sw * 0.45;
-            df.rightShin.rotation.x = Math.max(0.12, sw * 0.55);
+            const dPh = t * 7.2 + d * 2.1;
+            const sw = Math.sin(dPh);
+            applyAnatomicalWalkLegs(df, dPh, 0.44, 0.7);
             df.leftArm.rotation.x = -0.65 + sw * 0.25;
             df.rightArm.rotation.x = -0.65 - sw * 0.25;
           }
@@ -15010,10 +15092,10 @@ export function buildUrbanLifeRig(
           _ikPoleR.set(0.22, 0.28, 0.85);
           solveTwoBoneIK(pullFig.leftArm, pullFig.leftForearm, _ikTargetL, _ikPoleL, -1, 0.21, 0.205, 0.06, 2.62);
           solveTwoBoneIK(pullFig.rightArm, pullFig.rightForearm, _ikTargetR, _ikPoleR, -1, 0.21, 0.205, 0.06, 2.62);
-          pullFig.leftLeg.rotation.x = -0.22;
-          pullFig.rightLeg.rotation.x = -0.22;
-          pullFig.leftShin.rotation.x = 0.68;
-          pullFig.rightShin.rotation.x = 0.68;
+          pullFig.leftLeg.rotation.set(-0.22, 0, 0);
+          pullFig.rightLeg.rotation.set(-0.22, 0, 0);
+          pullFig.leftShin.rotation.set(0.68, 0, 0);
+          pullFig.rightShin.rotation.set(0.68, 0, 0);
 
           // 2) Parallel-bars athlete doing triceps dips with Two-Bone IK locking hands flush onto bars at (3.4, y=1.34, -1.6 ± 0.32)!
           const dipFig = chosen.figs[1];
@@ -15030,20 +15112,20 @@ export function buildUrbanLifeRig(
           _ikPoleR.set(0.24, 0.18, -0.95);
           solveTwoBoneIK(dipFig.leftArm, dipFig.leftForearm, _ikTargetL, _ikPoleL, -1, 0.21, 0.205, 0.06, 2.62);
           solveTwoBoneIK(dipFig.rightArm, dipFig.rightForearm, _ikTargetR, _ikPoleR, -1, 0.21, 0.205, 0.06, 2.62);
-          dipFig.leftLeg.rotation.x = -0.18;
-          dipFig.rightLeg.rotation.x = -0.18;
-          dipFig.leftShin.rotation.x = 1.15;
-          dipFig.rightShin.rotation.x = 1.15;
+          dipFig.leftLeg.rotation.set(-0.18, 0, 0);
+          dipFig.rightLeg.rotation.set(-0.18, 0, 0);
+          dipFig.leftShin.rotation.set(1.15, 0, 0);
+          dipFig.rightShin.rotation.set(1.15, 0, 0);
 
           // 3) Athlete doing deep athletic squats on workout mat (0.4, 2.5)
           const sqFig = chosen.figs[2];
           const sqWave = 0.5 + 0.5 * Math.sin(t * 2.6 + 2.4);
           sqFig.group.position.set(0.4, 0.08 - sqWave * 0.28, 2.5);
           sqFig.group.rotation.y = Math.PI;
-          sqFig.leftLeg.rotation.x = -sqWave * 0.95;
-          sqFig.rightLeg.rotation.x = -sqWave * 0.95;
-          sqFig.leftShin.rotation.x = sqWave * 1.45;
-          sqFig.rightShin.rotation.x = sqWave * 1.45;
+          sqFig.leftLeg.rotation.set(-sqWave * 0.95, 0, 0);
+          sqFig.rightLeg.rotation.set(-sqWave * 0.95, 0, 0);
+          sqFig.leftShin.rotation.set(sqWave * 1.45, 0, 0);
+          sqFig.rightShin.rotation.set(sqWave * 1.45, 0, 0);
           sqFig.leftArm.rotation.x = -0.35 - sqWave * 1.05;
           sqFig.rightArm.rotation.x = -0.35 - sqWave * 1.05;
         } else if (chosen.kind === 'tennis_court') {
@@ -15071,11 +15153,8 @@ export function buildUrbanLifeRig(
           const rightSwing = !toRight && u < 0.28 ? Math.sin((u / 0.28) * Math.PI) : 0;
           pLeft.rightArm.rotation.set(-0.45 - leftSwing * 0.95, 0, -0.35 + leftSwing * 0.55);
           pRight.rightArm.rotation.set(-0.45 - rightSwing * 0.95, 0, -0.35 + rightSwing * 0.55);
-          const shuf = Math.sin(t * 6.5) * 0.22;
-          pLeft.leftLeg.rotation.x = shuf;
-          pLeft.rightLeg.rotation.x = -shuf;
-          pRight.leftLeg.rotation.x = -shuf;
-          pRight.rightLeg.rotation.x = shuf;
+          applyAnatomicalWalkLegs(pLeft, t * 6.5, 0.22, 0.36);
+          applyAnatomicalWalkLegs(pRight, t * 6.5 + Math.PI, 0.22, 0.36);
         } else if (chosen.kind === 'ping_pong_zone') {
           // Fast table-tennis rallies on BOTH outdoor tables (-3.3 and +3.3)!
           for (let tb = 0; tb < 2; tb++) {
@@ -15469,13 +15548,14 @@ export function buildUrbanLifeRig(
                   );
                   [c.lx, c.lz] = worldToAnchorLocal(c.worldX, c.worldZ, anc);
                   c.yaw = c.headingYaw - anc.rotY;
-                  c.stride += dt * c.walkSpeed * 5.0;
-                  const sw = Math.sin(c.stride) * 0.36;
-                  qFig.leftLeg.rotation.x = sw;
-                  qFig.rightLeg.rotation.x = -sw;
-                  qFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                  qFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
-                  qFig.rightArm.rotation.x = -sw * 0.25;
+                  if (moveRes.actualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                    c.stride += dt * c.walkSpeed * 5.0;
+                    const sw = Math.sin(c.stride) * 0.36;
+                    applyAnatomicalWalkLegs(qFig, c.stride, 0.36, 0.64);
+                    qFig.rightArm.rotation.x = -sw * 0.25;
+                  } else {
+                    applyAnatomicalStandLegs(qFig);
+                  }
                   if (followingWorldPath && moveRes.advancedWp) {
                     c.wpIdx++;
                     if (c.wpIdx >= 2 && c.originPorchKey) {
@@ -15511,23 +15591,24 @@ export function buildUrbanLifeRig(
                 const dz = goalZ - c.lz;
                 const d = Math.hypot(dx, dz);
                 if (d > 0.09) {
+                  const prevLx = c.lx;
+                  const prevLz = c.lz;
                   const step = Math.min(d, c.walkSpeed * dt);
                   c.lx += (dx / d) * step;
                   c.lz += (dz / d) * step;
                   c.yaw = dampAngle(c.yaw, Math.atan2(dx, dz), 12.0, dt);
-                  c.stride += dt * c.walkSpeed * 5.0;
-                  const sw = Math.sin(c.stride) * 0.36;
-                  qFig.leftLeg.rotation.x = sw;
-                  qFig.rightLeg.rotation.x = -sw;
-                  qFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                  qFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
-                  qFig.rightArm.rotation.x = -sw * 0.25;
+                  const hdQSpeed = dt > 1e-4 ? Math.hypot(c.lx - prevLx, c.lz - prevLz) / dt : 0;
+                  if (hdQSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                    c.stride += dt * c.walkSpeed * 5.0;
+                    const sw = Math.sin(c.stride) * 0.36;
+                    applyAnatomicalWalkLegs(qFig, c.stride, 0.36, 0.64);
+                    qFig.rightArm.rotation.x = -sw * 0.25;
+                  } else {
+                    applyAnatomicalStandLegs(qFig);
+                  }
                 } else {
                   c.yaw = Math.PI + Math.sin(t * 0.8 + q * 1.1) * 0.1;
-                  qFig.leftLeg.rotation.x = 0;
-                  qFig.rightLeg.rotation.x = 0;
-                  qFig.leftShin.rotation.x = 0.03;
-                  qFig.rightShin.rotation.x = 0.03;
+                  applyAnatomicalStandLegs(qFig);
                   qFig.rightArm.rotation.x = c.lz < 1.85 ? -0.78 + Math.sin(t * 2.2) * 0.12 : qFig.restRightArmX;
                 }
               }
@@ -15663,23 +15744,50 @@ export function buildUrbanLifeRig(
               for (let lc = 0; lc < chosen.trimLeaves.length; lc++) chosen.trimLeaves[lc].visible = false;
             }
           }
-          const legSw = walking ? Math.sin(t * 5.8) * 0.34 : 0;
-          gardener.leftLeg.rotation.x = legSw;
-          gardener.rightLeg.rotation.x = -legSw;
-          gardener.leftShin.rotation.x = walking ? Math.max(0.04, -legSw * 0.6) : 0.03;
-          gardener.rightShin.rotation.x = walking ? Math.max(0.04, legSw * 0.6) : 0.03;
+          if (walking) {
+            applyAnatomicalWalkLegs(gardener, t * 5.8, 0.34, 0.62);
+          } else {
+            applyAnatomicalStandLegs(gardener);
+          }
         } else if (chosen.kind === 'courtyard_sweeper') {
-          // Courtyard Sweeper (дворник) holding realistic long-handled two-handed broom flush on ground (y ≈ 0.02m)!
+          // Courtyard Sweeper Кузьмич (Николай Тарасов): 4-corner courtyard route with corner bin-sweeping pauses (zero moonwalk during pause!)
           const sweeper = chosen.figs[0];
-          const swProg = (t * 0.16 + chosen.phaseSeed) % 2;
-          const dir = swProg < 1 ? 1 : -1;
-          const u = swProg < 1 ? swProg : 2 - swProg;
-          const sx = -2.1 + u * 4.2;
-          const sz = 0.92 + Math.sin(u * Math.PI * 2) * 0.35;
-          sweeper.group.position.set(sx, 0.02, sz);
-          sweeper.group.rotation.y = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
+          const cyc = ((t * 0.09 + chosen.phaseSeed * 0.37) % 1 + 1) % 1;
+          let sx = -2.1;
+          let sz = 0.92;
+          let yaw = Math.PI * 0.5;
+          let sweepWalking = false;
 
-          const sweep = Math.sin(t * 4.2) * 0.24;
+          if (cyc < 0.18) {
+            sx = -2.1;
+            sz = 0.92;
+            yaw = Math.PI * 0.72;
+          } else if (cyc < 0.46) {
+            const u = (cyc - 0.18) / 0.28;
+            sx = THREE.MathUtils.lerp(-2.1, 2.1, u);
+            sz = 0.92 + Math.sin(u * Math.PI) * 0.35;
+            yaw = Math.PI * 0.5;
+            sweepWalking = true;
+          } else if (cyc < 0.64) {
+            sx = 2.1;
+            sz = 0.92;
+            yaw = -Math.PI * 0.25;
+          } else if (cyc < 0.92) {
+            const u = (cyc - 0.64) / 0.28;
+            sx = THREE.MathUtils.lerp(2.1, -2.1, u);
+            sz = 0.92 - Math.sin(u * Math.PI) * 0.32;
+            yaw = -Math.PI * 0.5;
+            sweepWalking = true;
+          } else {
+            sx = -2.1;
+            sz = 0.92;
+            yaw = 0;
+          }
+
+          sweeper.group.position.set(sx, 0.02, sz);
+          sweeper.group.rotation.y = dampAngle(sweeper.group.rotation.y, yaw, 8.5, dt);
+
+          const sweep = Math.sin(t * 4.2) * 0.26;
           if (chosen.broomPivot) {
             chosen.broomPivot.rotation.set(-0.36, 0, sweep);
           }
@@ -15689,11 +15797,11 @@ export function buildUrbanLifeRig(
           sweeper.leftArm.rotation.set(-0.48, 0, 0.18 + sweep * 0.55);
           sweeper.leftForearm.rotation.x = -0.68;
           sweeper.headGroup.rotation.x = 0.18;
-          const stepSw = Math.sin(t * 4.2) * 0.22;
-          sweeper.leftLeg.rotation.x = stepSw;
-          sweeper.rightLeg.rotation.x = -stepSw;
-          sweeper.leftShin.rotation.x = Math.max(0.03, -stepSw * 0.5);
-          sweeper.rightShin.rotation.x = Math.max(0.03, stepSw * 0.5);
+          if (sweepWalking) {
+            applyAnatomicalWalkLegs(sweeper, t * 4.8, 0.28, 0.56);
+          } else {
+            applyAnatomicalStandLegs(sweeper);
+          }
         } else if (chosen.kind === 'garbage_truck_scene') {
           // Municipal Garbage Truck with flashing amber beacon + 2 Sanitation Workers in separate Zone A / Zone B lanes with rest pauses & disappearing bags!
           if (chosen.beaconMesh) {
@@ -15857,11 +15965,11 @@ export function buildUrbanLifeRig(
 
             worker.group.position.set(wx, 0.02, wz);
             worker.group.rotation.y = dampAngle(worker.group.rotation.y, yaw, 10.0, dt);
-            const sw = walking ? Math.sin(t * 6.2 + w * 2.1) * 0.34 : 0;
-            worker.leftLeg.rotation.x = sw;
-            worker.rightLeg.rotation.x = -sw;
-            worker.leftShin.rotation.x = Math.max(0.04, -sw * 0.6);
-            worker.rightShin.rotation.x = Math.max(0.04, sw * 0.6);
+            if (walking) {
+              applyAnatomicalWalkLegs(worker, t * 6.2 + w * 2.1, 0.34, 0.64);
+            } else {
+              applyAnatomicalStandLegs(worker);
+            }
           }
         } else if (chosen.kind === 'pigeon_feeding') {
           // Calm 3D Pigeons walking & pecking sunflower seeds tossed by girl / mother & daughter!
@@ -15930,13 +16038,40 @@ export function buildUrbanLifeRig(
 
           if (chosen.figs.length > 0) {
             const patron = chosen.figs[chosen.figs.length - 1];
-            patron.group.position.set(3.28, 0.02, 1.56);
-            patron.group.rotation.y = -Math.PI * 0.72 + Math.sin(t * 0.45) * 0.18;
-            const sipW = Math.max(0, Math.sin(t * 1.15) - 0.3) / 0.7;
-            patron.leftLeg.rotation.x = 0;
-            patron.rightLeg.rotation.x = 0;
-            patron.leftShin.rotation.x = 0.03;
-            patron.rightShin.rotation.x = 0.03;
+            const cafeCyc = ((t * 0.075 + chosen.phaseSeed * 0.43) % 1 + 1) % 1;
+            let px = 3.28;
+            let pz = 1.56;
+            let pYaw = -Math.PI * 0.72;
+            let pWalk = false;
+            if (cafeCyc < 0.24) {
+              px = 2.05;
+              pz = 1.56;
+              pYaw = Math.PI;
+            } else if (cafeCyc < 0.46) {
+              const u = (cafeCyc - 0.24) / 0.22;
+              px = THREE.MathUtils.lerp(2.05, 3.65, u);
+              pz = 1.56 + Math.sin(u * Math.PI) * 0.22;
+              pYaw = Math.PI * 0.5;
+              pWalk = true;
+            } else if (cafeCyc < 0.74) {
+              px = 3.65;
+              pz = 1.56;
+              pYaw = -Math.PI * 0.72 + Math.sin(t * 0.45) * 0.18;
+            } else {
+              const u = (cafeCyc - 0.74) / 0.26;
+              px = THREE.MathUtils.lerp(3.65, 2.05, u);
+              pz = 1.56 + Math.sin(u * Math.PI) * 0.22;
+              pYaw = -Math.PI * 0.5;
+              pWalk = true;
+            }
+            patron.group.position.set(px, 0.02, pz);
+            patron.group.rotation.y = dampAngle(patron.group.rotation.y, pYaw, 8.5, dt);
+            const sipW = !pWalk ? Math.max(0, Math.sin(t * 1.15) - 0.3) / 0.7 : 0;
+            if (pWalk) {
+              applyAnatomicalWalkLegs(patron, t * 5.6, 0.32, 0.62);
+            } else {
+              applyAnatomicalStandLegs(patron);
+            }
             patron.rightArm.rotation.x = -0.58 - sipW * 0.72;
             patron.rightForearm.rotation.x = -0.62 - sipW * 0.5;
             patron.headGroup.rotation.x = sipW > 0.4 ? -0.12 : 0.06;
@@ -16038,16 +16173,17 @@ export function buildUrbanLifeRig(
                     0,
                     st.wpIdx >= 1
                   );
-                  st.stride += dt * walkSpeed * 5.0;
-                  const sw = Math.sin(st.stride) * 0.36;
-                  riderFig.leftLeg.rotation.x = sw;
-                  riderFig.rightLeg.rotation.x = -sw;
-                  riderFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                  riderFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
-                  riderFig.leftArm.rotation.x = riderFig.restLeftArmX - sw * 0.2;
-                  riderFig.rightArm.rotation.x = riderFig.restRightArmX + sw * 0.2;
-                  riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
-                  riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                  if (moveRes.actualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                    st.stride += dt * walkSpeed * 5.0;
+                    const sw = Math.sin(st.stride) * 0.36;
+                    applyAnatomicalWalkLegs(riderFig, st.stride, 0.36, 0.64);
+                    riderFig.leftArm.rotation.x = riderFig.restLeftArmX + sw * 0.2;
+                    riderFig.rightArm.rotation.x = riderFig.restRightArmX - sw * 0.2;
+                    riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
+                    riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                  } else {
+                    applyAnatomicalStandLegs(riderFig);
+                  }
                   if (hasWp && moveRes.advancedWp) {
                     st.wpIdx++;
                   }
@@ -16082,10 +16218,7 @@ export function buildUrbanLifeRig(
                 st.worldX = termWx;
                 st.worldZ = termWz;
                 st.headingYaw = dampAngle(st.headingYaw, anc.rotY + Math.PI, 10.0, dt);
-                riderFig.leftLeg.rotation.x = 0;
-                riderFig.rightLeg.rotation.x = 0;
-                riderFig.leftShin.rotation.x = 0.03;
-                riderFig.rightShin.rotation.x = 0.03;
+                applyAnatomicalStandLegs(riderFig);
                 riderFig.leftArm.rotation.x = riderFig.restLeftArmX;
                 riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
                 riderFig.rightArm.rotation.x = -0.96 + Math.sin(t * 4.2) * 0.14;
@@ -16107,20 +16240,19 @@ export function buildUrbanLifeRig(
               } else if (st.phase === 'mounting') {
                 const dDock = Math.hypot(dockFrontWx - st.worldX, dockFrontWz - st.worldZ);
                 if (dDock > 0.34) {
-                  stepNpcWithAvoidance(st, dockFrontWx, dockFrontWz, walkSpeed, dt, 0.32, 0, 0, false);
-                  st.stride += dt * walkSpeed * 5.0;
-                  const sw = Math.sin(st.stride) * 0.34;
-                  riderFig.leftLeg.rotation.x = sw;
-                  riderFig.rightLeg.rotation.x = -sw;
-                  riderFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                  riderFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
+                  const mRes = stepNpcWithAvoidance(st, dockFrontWx, dockFrontWz, walkSpeed, dt, 0.32, 0, 0, false);
+                  if (mRes.actualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                    st.stride += dt * walkSpeed * 5.0;
+                    applyAnatomicalWalkLegs(riderFig, st.stride, 0.34, 0.62);
+                  } else {
+                    applyAnatomicalStandLegs(riderFig);
+                  }
                   riderFig.rightArm.rotation.x = riderFig.restRightArmX;
                   riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
                 } else {
                   st.phaseTimer -= dt;
                   st.headingYaw = dampAngle(st.headingYaw, anc.rotY + Math.PI, 10.0, dt);
-                  riderFig.leftLeg.rotation.x = 0;
-                  riderFig.rightLeg.rotation.x = 0;
+                  applyAnatomicalStandLegs(riderFig);
                   riderFig.rightArm.rotation.x = -0.62;
                   riderFig.rightForearm.rotation.x = -0.58;
                   if (st.phaseTimer <= 0) {
@@ -16238,17 +16370,18 @@ export function buildUrbanLifeRig(
                 st.phaseTimer -= dt;
                 const dApron = Math.hypot(apronWx - st.worldX, apronWz - st.worldZ);
                 if (dApron > 0.45 && st.phaseTimer > 0) {
-                  stepNpcWithAvoidance(st, apronWx, apronWz, walkSpeed, dt, 0.34, 0, 0, false);
-                  st.stride += dt * walkSpeed * 5.0;
-                  const sw = Math.sin(st.stride) * 0.34;
-                  riderFig.leftLeg.rotation.x = sw;
-                  riderFig.rightLeg.rotation.x = -sw;
-                  riderFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                  riderFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
-                  riderFig.leftArm.rotation.x = riderFig.restLeftArmX - sw * 0.2;
-                  riderFig.rightArm.rotation.x = riderFig.restRightArmX + sw * 0.2;
-                  riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
-                  riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                  const retRes = stepNpcWithAvoidance(st, apronWx, apronWz, walkSpeed, dt, 0.34, 0, 0, false);
+                  if (retRes.actualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                    st.stride += dt * walkSpeed * 5.0;
+                    const sw = Math.sin(st.stride) * 0.34;
+                    applyAnatomicalWalkLegs(riderFig, st.stride, 0.34, 0.62);
+                    riderFig.leftArm.rotation.x = riderFig.restLeftArmX + sw * 0.2;
+                    riderFig.rightArm.rotation.x = riderFig.restRightArmX - sw * 0.2;
+                    riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
+                    riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                  } else {
+                    applyAnatomicalStandLegs(riderFig);
+                  }
                 } else {
                   const entrances = getNearbyResidentialEntrances(anc.worldX, anc.worldZ, 165).filter(
                     (p) => p.key !== playerHomeInfo.key
@@ -16300,16 +16433,17 @@ export function buildUrbanLifeRig(
                       0,
                       !onDoorLeg
                     );
-                    st.stride += dt * walkSpeed * 5.0;
-                    const sw = Math.sin(st.stride) * 0.36;
-                    riderFig.leftLeg.rotation.x = sw;
-                    riderFig.rightLeg.rotation.x = -sw;
-                    riderFig.leftShin.rotation.x = Math.max(0.03, -sw * 0.55);
-                    riderFig.rightShin.rotation.x = Math.max(0.03, sw * 0.55);
-                    riderFig.leftArm.rotation.x = riderFig.restLeftArmX - sw * 0.2;
-                    riderFig.rightArm.rotation.x = riderFig.restRightArmX + sw * 0.2;
-                    riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
-                    riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                    if (moveRes.actualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+                      st.stride += dt * walkSpeed * 5.0;
+                      const sw = Math.sin(st.stride) * 0.36;
+                      applyAnatomicalWalkLegs(riderFig, st.stride, 0.36, 0.64);
+                      riderFig.leftArm.rotation.x = riderFig.restLeftArmX + sw * 0.2;
+                      riderFig.rightArm.rotation.x = riderFig.restRightArmX - sw * 0.2;
+                      riderFig.leftForearm.rotation.x = riderFig.restLeftForearmX;
+                      riderFig.rightForearm.rotation.x = riderFig.restRightForearmX;
+                    } else {
+                      applyAnatomicalStandLegs(riderFig);
+                    }
                     if (moveRes.advancedWp) st.wpIdx++;
                   } else {
                     st.wpIdx++;
@@ -16367,9 +16501,7 @@ export function buildUrbanLifeRig(
               wRoller.group.position.set(3.75, 0.02, paceZ);
               wRoller.group.rotation.y = -Math.PI / 2 + Math.sin(t * 0.75) * 0.2;
               wRoller.headGroup.rotation.y = Math.sin(t * 1.4) * 0.32;
-              const rsw = Math.sin(t * 3.6) * 0.25;
-              wRoller.leftLeg.rotation.x = rsw;
-              wRoller.rightLeg.rotation.x = -rsw;
+              applyAnatomicalWalkLegs(wRoller, t * 3.6, 0.25, 0.52);
             }
             if (wFlagger) {
               wFlagger.group.position.set(-3.15, 0.02, -4.65);
@@ -16702,8 +16834,7 @@ export function buildUrbanLifeRig(
               resident.group.visible = true;
               resident.group.position.set(rx, ry, rz);
               const sw = Math.sin(t * 6.5) * 0.36;
-              resident.leftLeg.rotation.x = sw;
-              resident.rightLeg.rotation.x = -sw;
+              applyAnatomicalWalkLegs(resident, t * 6.5, 0.36, 0.64);
               resident.rightArm.rotation.x = -sw * 0.5;
               chosen.chimeTriggered = false;
 
@@ -16724,8 +16855,11 @@ export function buildUrbanLifeRig(
               const rz = uUnlock < 0.3 ? 2.75 : 2.75 - ((uUnlock - 0.3) / 0.7) * 1.5;
               resident.group.position.set(bayX, 0.02, rz);
               resident.group.rotation.y = Math.PI;
-              resident.leftLeg.rotation.x = uUnlock >= 0.3 && uUnlock < 0.75 ? Math.sin(t * 6.5) * 0.28 : 0;
-              resident.rightLeg.rotation.x = -resident.leftLeg.rotation.x;
+              if (uUnlock >= 0.3 && uUnlock < 0.75) {
+                applyAnatomicalWalkLegs(resident, t * 6.5, 0.28, 0.56);
+              } else {
+                applyAnatomicalStandLegs(resident);
+              }
               resident.rightArm.rotation.x = uUnlock < 0.35 ? -1.25 : 0;
               resident.group.visible = gCyc < 0.198;
               carGrp.position.set(bayX, 0.01, 0.65);
@@ -16790,9 +16924,7 @@ export function buildUrbanLifeRig(
                 resident.group.visible = true;
                 resident.group.position.set(17.5, 0.02, 6.8 + subU * 1.7);
                 resident.group.rotation.y = 0;
-                const sw = Math.sin(t * 6.5) * 0.36;
-                resident.leftLeg.rotation.x = sw;
-                resident.rightLeg.rotation.x = -sw;
+                applyAnatomicalWalkLegs(resident, t * 6.5, 0.36, 0.64);
               } else if (uWorkWalk < 0.75) {
                 resident.group.visible = false;
               } else {
@@ -16800,9 +16932,7 @@ export function buildUrbanLifeRig(
                 resident.group.visible = true;
                 resident.group.position.set(17.5, 0.02, 8.5 - subU * 1.7);
                 resident.group.rotation.y = Math.PI;
-                const sw = Math.sin(t * 6.5) * 0.36;
-                resident.leftLeg.rotation.x = sw;
-                resident.rightLeg.rotation.x = -sw;
+                applyAnatomicalWalkLegs(resident, t * 6.5, 0.36, 0.64);
               }
             } else if (gCyc < 0.78) {
               // Phase 6: Driving west along driveway lane (z=6.0) toward Bay #15 turn
@@ -16866,24 +16996,19 @@ export function buildUrbanLifeRig(
                 const rz = 2.75 * (1 - wU) + 4.4 * wU;
                 resident.group.position.set(rx, 0.02, rz);
                 resident.group.rotation.y = Math.atan2(-8.5 - bayX, 4.4 - 2.75);
-                const sw = Math.sin(t * 6.5) * 0.36;
-                resident.leftLeg.rotation.x = sw;
-                resident.rightLeg.rotation.x = -sw;
+                applyAnatomicalWalkLegs(resident, t * 6.5, 0.36, 0.64);
                 resident.rightArm.rotation.x = 0;
               } else if (uHomeWalk < 0.82) {
                 const sU = (uHomeWalk - 0.56) / 0.26;
                 resident.group.position.set(-8.5, 0.02 + sU * 0.92, 4.4 + sU * 3.4);
                 resident.group.rotation.y = 0;
-                const sw = Math.sin(t * 7.2) * 0.34;
-                resident.leftLeg.rotation.x = sw;
-                resident.rightLeg.rotation.x = -sw;
+                applyAnatomicalWalkLegs(resident, t * 7.2, 0.34, 0.72);
                 resident.rightArm.rotation.x = 0;
               } else {
                 const stepU = (uHomeWalk - 0.82) / 0.18;
                 resident.group.position.set(-8.5, 0.94, 7.8);
                 resident.group.rotation.y = 0;
-                resident.leftLeg.rotation.x = 0;
-                resident.rightLeg.rotation.x = 0;
+                applyAnatomicalStandLegs(resident);
                 resident.rightArm.rotation.x = -1.45;
                 resident.rightArm.rotation.z = 0.22;
                 resident.headGroup.rotation.x = -0.15;
@@ -17012,17 +17137,16 @@ export function buildUrbanLifeRig(
             }
           }
 
-          // Animate Delivery Courier with 3D yellow-green thermal backpack checking smartphone order & looking up at entrance
+          // Animate Delivery Courier Самир Рахимов walking between courtyard bike point (-10.4, 5.8) and porch steps (-9.1, 6.8) with zero moonwalk when standing!
           const courier = chosen.figs[4];
           if (courier) {
-            const cCyc = ((t * 0.11 + chosen.phaseSeed * 0.37) % 1 + 1) % 1;
-            const weightShift = Math.sin(t * 1.35 + chosen.phaseSeed);
-            courier.group.position.x = -10.4 + weightShift * 0.03;
-            courier.group.rotation.y = -Math.PI * 0.35 + Math.sin(t * 0.7 + chosen.phaseSeed) * 0.08;
-            courier.leftLeg.rotation.x = weightShift * 0.05;
-            courier.rightLeg.rotation.x = -weightShift * 0.05;
+            const cCyc = ((t * 0.085 + chosen.phaseSeed * 0.37) % 1 + 1) % 1;
+            let cx = -10.4;
+            let cz = 5.8;
+            let cYaw = -Math.PI * 0.35;
+            let cWalking = false;
 
-            if (cCyc < 0.42) {
+            if (cCyc < 0.24) {
               // Checking delivery address / scrolling order on smartphone
               const scrollJitter = Math.sin(t * 6.5) * 0.04;
               courier.headGroup.rotation.x = 0.3 + scrollJitter * 0.5;
@@ -17030,26 +17154,63 @@ export function buildUrbanLifeRig(
               courier.rightArm.rotation.x = -1.42 + scrollJitter;
               courier.leftArm.rotation.x = -0.45 + Math.sin(t * 2.0) * 0.05;
               courier.leftArm.rotation.z = 0;
+            } else if (cCyc < 0.42) {
+              // Walking up to building entrance intercom
+              const u = (cCyc - 0.24) / 0.18;
+              cx = THREE.MathUtils.lerp(-10.4, -9.1, u);
+              cz = THREE.MathUtils.lerp(5.8, 6.8, u);
+              cYaw = Math.atan2(1.3, 1.0);
+              cWalking = true;
+              courier.headGroup.rotation.x = 0.06;
+              courier.headGroup.rotation.y = 0;
+              courier.rightArm.rotation.x = -1.18;
+              courier.leftArm.rotation.x = courier.restLeftArmX;
+              courier.leftArm.rotation.z = 0;
             } else if (cCyc < 0.72) {
-              // Glancing up at intercom / apartment windows waiting for customer
-              const lookSweep = Math.sin(((cCyc - 0.42) / 0.3) * Math.PI);
+              // Ringing intercom / glancing up at apartment windows waiting for customer
+              const u = (cCyc - 0.42) / 0.3;
+              cx = -9.1;
+              cz = 6.8;
+              cYaw = 0.25;
+              const lookSweep = Math.sin(u * Math.PI);
               courier.headGroup.rotation.x = -0.28 * lookSweep;
               courier.headGroup.rotation.y = -0.42 * lookSweep;
-              courier.rightArm.rotation.x = -1.02;
+              courier.rightArm.rotation.x = u < 0.28 ? -1.42 + Math.sin(t * 6.0) * 0.08 : -1.02;
               courier.leftArm.rotation.x = -0.22;
               courier.leftArm.rotation.z = 0;
-            } else {
-              // Adjusting chest/shoulder strap of thermal backpack with left hand
-              const adj = Math.sin(((cCyc - 0.72) / 0.28) * Math.PI);
-              courier.headGroup.rotation.x = 0.14;
-              courier.headGroup.rotation.y = 0.12;
+            } else if (cCyc < 0.88) {
+              // Walking back to bike point while adjusting thermal pack strap
+              const u = (cCyc - 0.72) / 0.16;
+              cx = THREE.MathUtils.lerp(-9.1, -10.4, u);
+              cz = THREE.MathUtils.lerp(6.8, 5.8, u);
+              cYaw = Math.atan2(-1.3, -1.0);
+              cWalking = true;
+              courier.headGroup.rotation.x = 0.12;
+              courier.headGroup.rotation.y = 0.08;
               courier.rightArm.rotation.x = -1.25;
-              courier.leftArm.rotation.x = -1.12 - adj * 0.32;
+              courier.leftArm.rotation.x = -1.02;
+              courier.leftArm.rotation.z = -0.18;
+            } else {
+              // Adjusting strap & checking next delivery
+              const u = (cCyc - 0.88) / 0.12;
+              const adj = Math.sin(u * Math.PI);
+              courier.headGroup.rotation.x = 0.18;
+              courier.headGroup.rotation.y = 0.1;
+              courier.rightArm.rotation.x = -1.32;
+              courier.leftArm.rotation.x = -1.12 - adj * 0.28;
               courier.leftArm.rotation.z = -0.22 * adj;
+            }
+
+            courier.group.position.set(cx, 0.02, cz);
+            courier.group.rotation.y = dampAngle(courier.group.rotation.y, cYaw, 9.0, dt);
+            if (cWalking) {
+              applyAnatomicalWalkLegs(courier, t * 6.4, 0.34, 0.64);
+            } else {
+              applyAnatomicalStandLegs(courier);
             }
           }
 
-          // Animate Dog Walker & Leashed Dog circling courtyard flowerbed
+          // Animate Dog Walker Евгения Новикова & Leashed Corgi circling courtyard flowerbed with genuine sniff pauses
           const dogWalker = chosen.figs[5];
           const dogRig = chosen.dogRig;
           if (dogWalker && dogRig) {
@@ -17064,7 +17225,11 @@ export function buildUrbanLifeRig(
             const legFloat = cTime * numLegs;
             const legIdx = Math.floor(legFloat);
             const nextIdx = (legIdx + 1) % numLegs;
-            const legU = legFloat - legIdx;
+            const legFrac = legFloat - legIdx;
+            const isSniffPause = (legIdx === 0 || legIdx === 2) && legFrac < 0.24;
+            const legU = (legIdx === 0 || legIdx === 2)
+              ? Math.max(0, (legFrac - 0.24) / 0.76)
+              : legFrac;
 
             const [w1x, w1z] = circuitWps[legIdx];
             const [w2x, w2z] = circuitWps[nextIdx];
@@ -17074,24 +17239,30 @@ export function buildUrbanLifeRig(
 
             dogWalker.group.position.set(curX, 0.02, curZ);
             dogWalker.group.rotation.y = heading;
-            const dwSw = Math.sin(t * 6.5) * 0.36;
-            dogWalker.leftLeg.rotation.x = dwSw;
-            dogWalker.rightLeg.rotation.x = -dwSw;
-            dogWalker.leftArm.rotation.x = -dwSw * 0.5;
+            const dwSw = isSniffPause ? 0 : Math.sin(t * 6.5) * 0.36;
+            if (isSniffPause) {
+              applyAnatomicalStandLegs(dogWalker);
+            } else {
+              applyAnatomicalWalkLegs(dogWalker, t * 6.5, 0.36, 0.64);
+            }
+            dogWalker.leftArm.rotation.x = isSniffPause ? dogWalker.restLeftArmX : dwSw * 0.45;
             dogWalker.rightArm.rotation.x = -0.45;
+            dogWalker.headGroup.rotation.x = isSniffPause ? 0.22 : 0.04;
 
             const dogOffX = Math.sin(heading) * 1.15 + Math.cos(heading) * 0.45;
             const dogOffZ = Math.cos(heading) * 1.15 - Math.sin(heading) * 0.45;
             dogRig.root.position.set(curX + dogOffX, 0.02, curZ + dogOffZ);
             dogRig.root.rotation.y = heading;
 
-            const dogSw = Math.sin(t * 9.5) * 0.45;
+            const dogSw = isSniffPause ? 0 : Math.sin(t * 9.5) * 0.45;
             dogRig.flLeg.rotation.x = dogSw;
             dogRig.frLeg.rotation.x = -dogSw;
             dogRig.blLeg.rotation.x = -dogSw;
             dogRig.brLeg.rotation.x = dogSw;
             dogRig.tailPivot.rotation.y = Math.sin(t * 15.0) * 0.55;
-            dogRig.headGroup.rotation.x = Math.sin(t * 4.0) * 0.12;
+            dogRig.headGroup.rotation.x = isSniffPause
+              ? 0.44 + Math.sin(t * 7.5) * 0.14
+              : Math.sin(t * 4.0) * 0.12;
           }
 
           // Animate Courtyard Carousel, Slide Child, Sandbox Toddlers, Bench Parent & 2-Player Garage Streetball (24/7)
@@ -17110,8 +17281,10 @@ export function buildUrbanLifeRig(
               ck.group.rotation.x = 0;
               ck.group.rotation.z = -(0.07 + 0.04 * Math.sin(t * 0.42));
               ck.headGroup.rotation.y = Math.sin(t * 1.45 + k * 2.3) * 0.36;
-              ck.leftLeg.rotation.x = 0.08 * Math.sin(t * 2.2 + k);
-              ck.rightLeg.rotation.x = -0.08 * Math.sin(t * 2.2 + k);
+              ck.leftLeg.rotation.set(0.08 * Math.sin(t * 2.2 + k), 0, 0);
+              ck.rightLeg.rotation.set(-0.08 * Math.sin(t * 2.2 + k), 0, 0);
+              ck.leftShin.rotation.set(0.08, 0, 0);
+              ck.rightShin.rotation.set(0.08, 0, 0);
             }
 
             // B) Child Climbing 4 Ladder Steps & Sliding Down the Red Chute at (6.2, 2.2)
@@ -17123,10 +17296,10 @@ export function buildUrbanLifeRig(
               sc.group.position.set(6.2, 0.02 + u * 1.32, 0.88 + u * 0.56);
               sc.group.rotation.set(0, 0, 0);
               const clSw = Math.sin(u * Math.PI * 8) * 0.52;
-              sc.leftLeg.rotation.x = Math.max(0, -clSw);
-              sc.rightLeg.rotation.x = Math.max(0, clSw);
-              sc.leftShin.rotation.x = Math.abs(clSw) * 0.85;
-              sc.rightShin.rotation.x = Math.abs(-clSw) * 0.85;
+              sc.leftLeg.rotation.set(Math.min(0, -clSw), 0, 0);
+              sc.rightLeg.rotation.set(Math.min(0, clSw), 0, 0);
+              sc.leftShin.rotation.set(Math.max(0.08, clSw * 0.9), 0, 0);
+              sc.rightShin.rotation.set(Math.max(0.08, -clSw * 0.9), 0, 0);
               sc.leftArm.rotation.set(-1.35 + clSw * 0.45, 0, 0);
               sc.rightArm.rotation.set(-1.35 - clSw * 0.45, 0, 0);
               sc.headGroup.rotation.x = -0.22;
@@ -17135,10 +17308,10 @@ export function buildUrbanLifeRig(
               const u = (sCyc - 0.32) / 0.12;
               sc.group.position.set(6.2, 1.34 - u * 0.44, 1.44 + u * 0.48);
               sc.group.rotation.set(-0.18 * u, 0, 0);
-              sc.leftLeg.rotation.x = -1.28 * u;
-              sc.rightLeg.rotation.x = -1.28 * u;
-              sc.leftShin.rotation.x = 0.25;
-              sc.rightShin.rotation.x = 0.25;
+              sc.leftLeg.rotation.set(-1.28 * u, 0, 0);
+              sc.rightLeg.rotation.set(-1.28 * u, 0, 0);
+              sc.leftShin.rotation.set(0.25, 0, 0);
+              sc.rightShin.rotation.set(0.25, 0, 0);
               sc.leftArm.rotation.set(-0.55, 0, 0.25);
               sc.rightArm.rotation.set(-0.55, 0, -0.25);
               sc.headGroup.rotation.x = 0.22;
@@ -17148,10 +17321,10 @@ export function buildUrbanLifeRig(
               const easeU = u * u * (1.35 - 0.35 * u);
               sc.group.position.set(6.2, 0.9 + (0.02 - 0.9) * easeU, 1.92 + (3.62 - 1.92) * easeU);
               sc.group.rotation.set(-0.24, 0, 0);
-              sc.leftLeg.rotation.x = -1.32;
-              sc.rightLeg.rotation.x = -1.32;
-              sc.leftShin.rotation.x = 0.12;
-              sc.rightShin.rotation.x = 0.12;
+              sc.leftLeg.rotation.set(-1.32, 0, 0);
+              sc.rightLeg.rotation.set(-1.32, 0, 0);
+              sc.leftShin.rotation.set(0.12, 0, 0);
+              sc.rightShin.rotation.set(0.12, 0, 0);
               sc.leftArm.rotation.set(-0.85, 0, 0.78);
               sc.rightArm.rotation.set(-0.85, 0, -0.78);
               sc.headGroup.rotation.x = 0.15;
@@ -17159,8 +17332,6 @@ export function buildUrbanLifeRig(
               // Stand up at bottom and jog around the side of slide back to ladder
               const u = (sCyc - 0.64) / 0.36;
               sc.group.rotation.x = 0;
-              sc.leftShin.rotation.x = 0.15;
-              sc.rightShin.rotation.x = 0.15;
               sc.leftArm.rotation.z = 0;
               sc.rightArm.rotation.z = 0;
               sc.headGroup.rotation.x = 0.04;
@@ -17178,10 +17349,9 @@ export function buildUrbanLifeRig(
                 sc.group.rotation.y = Math.atan2(Math.cos((1 - su) * Math.PI) * 0.65, -1.36);
               }
               const jSw = Math.sin(t * 9.5) * 0.48;
-              sc.leftLeg.rotation.x = jSw;
-              sc.rightLeg.rotation.x = -jSw;
-              sc.leftArm.rotation.x = -jSw * 0.65;
-              sc.rightArm.rotation.x = jSw * 0.65;
+              applyAnatomicalWalkLegs(sc, t * 9.5, 0.46, 0.78);
+              sc.leftArm.rotation.x = jSw * 0.65;
+              sc.rightArm.rotation.x = -jSw * 0.65;
             }
 
             // C) Sandbox Toddlers Building Sandcastles + Parent Watching from Bench
@@ -17215,9 +17385,7 @@ export function buildUrbanLifeRig(
               const p1s = p1.baseScale;
               p1.group.position.set(p1x, 0.02, p1z);
               p1.group.rotation.y = Math.atan2(hoopX - p1x, hoopZ - p1z);
-              const drSw = Math.sin(u * Math.PI * 3) * 0.28;
-              p1.leftLeg.rotation.x = drSw;
-              p1.rightLeg.rotation.x = -drSw;
+              applyAnatomicalWalkLegs(p1, u * Math.PI * 3, 0.28, 0.52);
               p1.leftArm.rotation.set(-0.35, 0, -0.14);
 
               const dribblePhase = u * 3.0;
@@ -17246,8 +17414,7 @@ export function buildUrbanLifeRig(
               p2.group.rotation.y = Math.atan2(p1x - p2x, p1z - p2z);
               p2.leftArm.rotation.x = -0.75;
               p2.rightArm.rotation.x = -0.75;
-              p2.leftLeg.rotation.x = -drSw * 0.6;
-              p2.rightLeg.rotation.x = drSw * 0.6;
+              applyAnatomicalWalkLegs(p2, u * Math.PI * 3 + Math.PI, 0.2, 0.44);
             } else if (bCyc < 0.44) {
               // Phase 2: Player 1 sends crisp chest pass to Player 2
               const u = (bCyc - 0.28) / 0.16;
@@ -17260,13 +17427,16 @@ export function buildUrbanLifeRig(
               p1.leftArm.rotation.set(-1.25 + u * 0.4, 0, 0);
               p1.rightArm.rotation.set(-1.25 + u * 0.4, 0, 0);
               p1.rightForearm.rotation.set(-0.35, 0, 0);
-              p1.leftLeg.rotation.x = 0;
-              p1.rightLeg.rotation.x = 0;
+              applyAnatomicalStandLegs(p1);
 
               p2.group.position.set(p2x, 0.02, p2z);
               p2.group.rotation.y = Math.atan2(p1x - p2x, p1z - p2z);
               p2.leftArm.rotation.x = -1.05;
               p2.rightArm.rotation.x = -1.05;
+              p2.leftLeg.rotation.set(-0.12, 0, 0);
+              p2.rightLeg.rotation.set(-0.12, 0, 0);
+              p2.leftShin.rotation.set(0.22, 0, 0);
+              p2.rightShin.rotation.set(0.22, 0, 0);
 
               bball.position.set(
                 p1x + (p2x - p1x) * u,
@@ -17286,8 +17456,12 @@ export function buildUrbanLifeRig(
               p2.group.rotation.y = Math.atan2(hoopX - p2x, hoopZ - p2z);
               p2.rightArm.rotation.set(u < 0.25 ? -0.95 - shotPrep * 1.45 : -2.4 + shotFlyU * 0.9, 0, 0);
               p2.leftArm.rotation.set(-0.85, 0, 0);
-              p2.leftLeg.rotation.x = 0;
-              p2.rightLeg.rotation.x = 0;
+              const jFlex = jumpY > 0.05 ? 0.36 : 0.12;
+              p2.leftLeg.rotation.set(-jFlex * 0.45, 0, 0);
+              p2.rightLeg.rotation.set(-jFlex * 0.45, 0, 0);
+              p2.leftShin.rotation.set(jFlex, 0, 0);
+              p2.rightShin.rotation.set(jFlex, 0, 0);
+              applyAnatomicalStandLegs(p1);
 
               p1.group.position.set(-4.1 + u * 0.35, 0.02, 4.4 - u * 0.3);
               p1.group.rotation.y = Math.atan2(hoopX - (-4.1 + u * 0.35), hoopZ - (4.4 - u * 0.3));
@@ -17336,17 +17510,14 @@ export function buildUrbanLifeRig(
               const retP1Z = 4.1 + (4.95 - 4.1) * u;
               p1.group.position.set(retP1X, 0.02, retP1Z);
               p1.group.rotation.y = Math.atan2(bball.position.x - retP1X, bball.position.z - retP1Z);
-              const walkSw = Math.sin(t * 7.2) * 0.34;
-              p1.leftLeg.rotation.x = walkSw;
-              p1.rightLeg.rotation.x = -walkSw;
+              applyAnatomicalWalkLegs(p1, t * 7.2, 0.34, 0.64);
               p1.rightArm.rotation.set(-0.65, 0, 0);
 
               const retP2X = -2.4 + (-2.15 + 2.4) * u;
               const retP2Z = 4.55 + (5.25 - 4.55) * u;
               p2.group.position.set(retP2X, 0.02, retP2Z);
               p2.group.rotation.y = Math.atan2(hoopX - retP2X, hoopZ - retP2Z);
-              p2.leftLeg.rotation.x = -walkSw * 0.7;
-              p2.rightLeg.rotation.x = walkSw * 0.7;
+              applyAnatomicalWalkLegs(p2, t * 7.2 + Math.PI, 0.24, 0.5);
               p2.rightArm.rotation.set(-0.45, 0, 0);
             }
             bball.rotation.x += dt * 5.8;
@@ -17652,7 +17823,10 @@ export function buildUrbanLifeRig(
 
           const d = Math.hypot(goalX - c.worldX, goalZ - c.worldZ);
           const moving = followingWorldPath ? d > 0.58 : d > 0.14;
+          let bgMovedActualSpeed = 0;
           if (moving) {
+            const prevBgX = c.worldX;
+            const prevBgZ = c.worldZ;
             if (followingWorldPath) {
               const onPorchExit = c.wpIdx < 2;
               const moveRes = stepNpcWithAvoidance(
@@ -17666,6 +17840,7 @@ export function buildUrbanLifeRig(
                 0,
                 !onPorchExit && distVenue < 130
               );
+              bgMovedActualSpeed = moveRes.actualSpeed;
               if (moveRes.advancedWp && !onPorchExit) {
                 c.wpIdx++;
               }
@@ -17674,15 +17849,17 @@ export function buildUrbanLifeRig(
               c.worldX += ((goalX - c.worldX) / d) * step;
               c.worldZ += ((goalZ - c.worldZ) / d) * step;
               c.headingYaw = dampAngle(c.headingYaw, Math.atan2(goalX - c.worldX, goalZ - c.worldZ), 11.0, dt);
+              bgMovedActualSpeed = dt > 1e-4 ? Math.hypot(c.worldX - prevBgX, c.worldZ - prevBgZ) / dt : 0;
             }
-            c.stride += dt * c.walkSpeed * 4.8;
-            const sw = Math.sin(c.stride) * 0.38;
-            fig.leftLeg.rotation.x = sw;
-            fig.rightLeg.rotation.x = -sw;
-            fig.leftShin.rotation.x = Math.max(0.03, -sw * 0.58);
-            fig.rightShin.rotation.x = Math.max(0.03, sw * 0.58);
-            fig.rightArm.rotation.x = fig.restRightArmX - sw * 0.24;
-            fig.rightForearm.rotation.x = fig.restRightForearmX;
+            if (bgMovedActualSpeed >= MIN_WALK_ACTUAL_SPEED_MPS) {
+              c.stride += dt * c.walkSpeed * 4.8;
+              const sw = Math.sin(c.stride) * 0.38;
+              applyAnatomicalWalkLegs(fig, c.stride, 0.38, 0.66);
+              fig.rightArm.rotation.x = fig.restRightArmX - sw * 0.24;
+              fig.rightForearm.rotation.x = fig.restRightForearmX;
+            } else {
+              applyAnatomicalStandLegs(fig);
+            }
           } else if (followingWorldPath) {
             c.wpIdx++;
             if (c.wpIdx >= 2 && c.originPorchKey) {
@@ -17699,10 +17876,7 @@ export function buildUrbanLifeRig(
               }
             }
             c.headingYaw = dampAngle(c.headingYaw, anc.facingYaw, 10.0, dt);
-            fig.leftLeg.rotation.x = 0;
-            fig.rightLeg.rotation.x = 0;
-            fig.leftShin.rotation.x = 0.03;
-            fig.rightShin.rotation.x = 0.03;
+            applyAnatomicalStandLegs(fig);
 
             if (c.mode === 'queued' && rank === 0) {
               const serviceDur = 5.0 + (q % 3) * 0.85;
@@ -17711,7 +17885,8 @@ export function buildUrbanLifeRig(
               fig.rightArm.rotation.x = c.serviceProgress < 0.65 ? -0.95 - tapWave * 0.16 : -0.68;
               fig.rightForearm.rotation.x = c.serviceProgress < 0.65 ? -0.45 + tapWave * 0.12 : -0.82;
               if (c.serviceProgress >= 1.0) {
-                if (dispatchServedBuyer(c.worldX, c.worldZ, slot.serveCount + 1, 'burger', undefined, c.appearance)) {
+                const bgOutcome = c.preferredOutcome;
+                if (dispatchServedBuyer(c.worldX, c.worldZ, slot.serveCount + 1, 'burger', undefined, c.appearance, bgOutcome)) {
                   slot.serveCount++;
                   c.mode = 'absent';
                   fig.group.visible = false;
@@ -18292,10 +18467,7 @@ export function buildUrbanLifeRig(
           if (driverWalking) {
             bay.stridePhase += dt * bay.walkSpeed * 4.8;
             const sw = Math.sin(bay.stridePhase) * 0.4;
-            drvFig.leftLeg.rotation.x = sw;
-            drvFig.rightLeg.rotation.x = -sw;
-            drvFig.leftShin.rotation.x = Math.max(0.04, -sw * 0.62);
-            drvFig.rightShin.rotation.x = Math.max(0.04, sw * 0.62);
+            applyAnatomicalWalkLegs(drvFig, bay.stridePhase, 0.4, 0.68);
             drvFig.leftArm.rotation.x = drvFig.restLeftArmX + sw * 0.16;
             if (bay.phase === 'returning_to_car') {
               const biteWave = Math.max(0, Math.sin(elapsedSec * 1.15 + i * 1.7) - 0.55) / 0.45;
@@ -18306,10 +18478,7 @@ export function buildUrbanLifeRig(
               drvFig.rightForearm.rotation.x = drvFig.restRightForearmX;
             }
           } else {
-            drvFig.leftLeg.rotation.x = 0;
-            drvFig.rightLeg.rotation.x = 0;
-            drvFig.leftShin.rotation.x = 0.03;
-            drvFig.rightShin.rotation.x = 0.03;
+            applyAnatomicalStandLegs(drvFig);
             if (bay.phase === 'buying_at_venue') {
               const wave = Math.sin(elapsedSec * 4.2 + i) * 0.5 + 0.5;
               drvFig.rightArm.rotation.x = bay.phaseTimer > 1.35 ? -0.92 - wave * 0.16 : -0.66;
@@ -18397,6 +18566,8 @@ export function buildUrbanLifeRig(
       let isWalk = false;
       let isSittingPose = false;
       let isRidingPose = false;
+      const prevDepX = dep.worldX;
+      const prevDepZ = dep.worldZ;
 
       if (dep.phase === 'to_bench') {
         const [bx, bz] = dep.waypoints[0];
@@ -18817,30 +18988,33 @@ export function buildUrbanLifeRig(
             dep.fig.headGroup.rotation.x = 0.24;
           }
         } else if (isWalk) {
+          const depActualSpd =
+            dt > 1e-4 ? Math.hypot(dep.worldX - prevDepX, dep.worldZ - prevDepZ) / dt : 0;
           dep.fig.group.position.set(dep.worldX, dep.worldY, dep.worldZ);
           dep.fig.group.rotation.set(0, dep.headingYaw, 0);
-          dep.stridePhase += dt * dep.walkSpeed * 4.8;
-          const sw = Math.sin(dep.stridePhase) * 0.42;
-          dep.fig.leftLeg.rotation.x = sw;
-          dep.fig.rightLeg.rotation.x = -sw;
-          dep.fig.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-          dep.fig.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
-          dep.fig.leftArm.rotation.x = dep.fig.restLeftArmX + sw * 0.16;
-          if (dep.carriedProp !== 'none') {
-            const biteWave = Math.max(0, Math.sin(elapsedSec * 1.1 + dIdx * 2.1) - 0.55) / 0.45;
-            dep.fig.rightArm.rotation.x = dep.fig.restRightArmX - biteWave * 0.58;
-            dep.fig.rightForearm.rotation.x = dep.fig.restRightForearmX - biteWave * 0.45;
+          if (depActualSpd >= MIN_WALK_ACTUAL_SPEED_MPS) {
+            dep.stridePhase += dt * dep.walkSpeed * 4.8;
+            const sw = Math.sin(dep.stridePhase) * 0.42;
+            applyAnatomicalWalkLegs(dep.fig, dep.stridePhase, 0.42, 0.68);
+            dep.fig.leftArm.rotation.x = dep.fig.restLeftArmX + sw * 0.16;
+            if (dep.carriedProp !== 'none') {
+              const biteWave = Math.max(0, Math.sin(elapsedSec * 1.1 + dIdx * 2.1) - 0.55) / 0.45;
+              dep.fig.rightArm.rotation.x = dep.fig.restRightArmX - biteWave * 0.58;
+              dep.fig.rightForearm.rotation.x = dep.fig.restRightForearmX - biteWave * 0.45;
+            } else {
+              dep.fig.rightArm.rotation.x = dep.fig.restRightArmX - sw * 0.24;
+              dep.fig.rightForearm.rotation.x = dep.fig.restRightForearmX;
+            }
           } else {
-            dep.fig.rightArm.rotation.x = dep.fig.restRightArmX - sw * 0.24;
+            applyAnatomicalStandLegs(dep.fig);
+            dep.fig.leftArm.rotation.x = dep.fig.restLeftArmX;
+            dep.fig.rightArm.rotation.x = dep.fig.restRightArmX;
             dep.fig.rightForearm.rotation.x = dep.fig.restRightForearmX;
           }
         } else {
           dep.fig.group.position.set(dep.worldX, dep.worldY, dep.worldZ);
           dep.fig.group.rotation.set(0, dep.headingYaw, 0);
-          dep.fig.leftLeg.rotation.x = 0;
-          dep.fig.rightLeg.rotation.x = 0;
-          dep.fig.leftShin.rotation.x = 0.03;
-          dep.fig.rightShin.rotation.x = 0.03;
+          applyAnatomicalStandLegs(dep.fig);
           if (dep.intercomTimer > 0) {
             dep.fig.rightArm.rotation.x = -1.35 + Math.sin(elapsedSec * 5.0) * 0.1;
           } else {
@@ -18954,6 +19128,8 @@ export function buildUrbanLifeRig(
       // Named hotdog buyers have dedicated full routes; roaming livingCitizens stay on their own shop/park/home routes without crowding kiosks.
 
       let isMovingNow = false;
+      const prevLcX = lc.worldX;
+      const prevLcZ = lc.worldZ;
       if (lc.phase === 'exiting_door') {
         lc.doorProgress += dt * 1.1;
         lc.worldX = THREE.MathUtils.lerp(lc.worldX, lc.home.porchWorldX, Math.min(1, dt * 2.4));
@@ -19199,22 +19375,23 @@ export function buildUrbanLifeRig(
         hostObj.rotation.set(0, lc.headingYaw, 0);
         hostObj.scale.setScalar(lc.vehicleUnit ? 1 : lc.fig.baseScale);
 
+        if (!lc.vehicleUnit) {
+          const lcActualSpd =
+            dt > 1e-4 ? Math.hypot(lc.worldX - prevLcX, lc.worldZ - prevLcZ) / dt : 0;
+          if (lcActualSpd < MIN_WALK_ACTUAL_SPEED_MPS) {
+            isMovingNow = false;
+          }
+        }
         if (isMovingNow) {
           lc.stridePhase += dt * lc.walkSpeed * 4.6;
         }
         if (dToPlayer < PED_ANIM_DIST) {
           if (lc.phase === 'buying_food') {
-            lc.fig.leftLeg.rotation.x = 0;
-            lc.fig.rightLeg.rotation.x = 0;
-            lc.fig.leftShin.rotation.x = 0.03;
-            lc.fig.rightShin.rotation.x = 0.03;
+            applyAnatomicalStandLegs(lc.fig);
             lc.fig.rightArm.rotation.x = -0.82 + Math.sin(elapsedSec * 2.4) * 0.14;
             lc.fig.rightArm.rotation.z = 0;
           } else if (lc.phase === 'dialing_intercom') {
-            lc.fig.leftLeg.rotation.x = 0;
-            lc.fig.rightLeg.rotation.x = 0;
-            lc.fig.leftShin.rotation.x = 0.03;
-            lc.fig.rightShin.rotation.x = 0.03;
+            applyAnatomicalStandLegs(lc.fig);
             lc.fig.rightArm.rotation.x = -1.42 + Math.sin(elapsedSec * 5.2) * 0.08;
             lc.fig.rightArm.rotation.z = 0.18;
           } else {
@@ -19238,6 +19415,626 @@ export function buildUrbanLifeRig(
       }
     }
 
+    // 6B-1C2. Named Porch Chore Residents (Юрий: trash, Ксения: dog_walk, Валентин: mailbox, Вера & Борис: neighbor_visit)
+    for (let chIdx = 0; chIdx < porchChoreAgents.length; chIdx++) {
+      const ch = porchChoreAgents[chIdx];
+      const chOwnerId = `porch_chore_${chIdx}`;
+      if (ch.doorOpenTimer > 0) ch.doorOpenTimer = Math.max(0, ch.doorOpenTimer - dt);
+      if (ch.partnerDoorOpenTimer > 0) ch.partnerDoorOpenTimer = Math.max(0, ch.partnerDoorOpenTimer - dt);
+
+      if (ch.phase === 'idle') {
+        ch.fig.group.visible = false;
+        if (ch.partnerFig) ch.partnerFig.group.visible = false;
+        if (ch.dogRig) ch.dogRig.root.visible = false;
+        ch.phaseTimer -= dt;
+        if (ch.phaseTimer <= 0) {
+          const nearHomes = getNearbyResidentialEntrances(playerX, playerZ, 190).filter(
+            (h) => h.key !== playerHomeInfo.key && isPorchFreeFor(h.key, chOwnerId, elapsedSec)
+          );
+          if (nearHomes.length > 0) {
+            const chosenHome = nearHomes[(chIdx + ch.tripSeed) % nearHomes.length];
+            if (!claimPorch(chosenHome.key, chOwnerId, elapsedSec)) {
+              ch.phaseTimer = 1.6;
+              continue;
+            }
+            ch.home = chosenHome;
+            ch.tripSeed += 3;
+            ch.doorCloserFired = false;
+            ch.avoidSide = 0;
+            ch.avoidTimer = 0;
+            ch.stuckTimer = 0;
+            ch.lastWpDist = 999;
+            ch.detourTimer = 0;
+
+            const inX = Math.sin(chosenHome.facingYaw);
+            const inZ = Math.cos(chosenHome.facingYaw);
+            const tangX = Math.cos(chosenHome.facingYaw);
+            const tangZ = -Math.sin(chosenHome.facingYaw);
+
+            if (ch.chore === 'neighbor_visit') {
+              const otherHomes = nearHomes.filter((h) => h.key !== chosenHome.key);
+              const originHome = otherHomes.length > 0 ? otherHomes[(chIdx + ch.tripSeed) % otherHomes.length] : null;
+              ch.visitorOriginHome = originHome;
+              const startPt: [number, number] = originHome
+                ? [originHome.approachWorldX, originHome.approachWorldZ]
+                : clampWaypointClear(chosenHome.approachWorldX + tangX * 18, chosenHome.approachWorldZ + tangZ * 18);
+              ch.worldX = startPt[0];
+              ch.worldZ = startPt[1];
+              ch.worldY = queryCitySurface(ch.worldX, ch.worldZ, 0).groundY + 0.01;
+              ch.waypoints = [
+                ...buildCitizenSidewalkRoute(startPt[0], startPt[1], chosenHome.approachWorldX, chosenHome.approachWorldZ),
+                [chosenHome.porchWorldX, chosenHome.porchWorldZ],
+              ];
+              ch.wpIndex = 0;
+              ch.phase = 'outbound';
+              ch.partnerVisible = false;
+            } else {
+              ch.visitorOriginHome = null;
+              ch.worldX = chosenHome.doorWorldX + inX * 0.65;
+              ch.worldZ = chosenHome.doorWorldZ + inZ * 0.65;
+              ch.worldY = chosenHome.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+              ch.headingYaw = chosenHome.facingYaw + Math.PI;
+              ch.doorProgress = 0;
+              ch.doorOpenTimer = 2.2;
+              ch.phase = 'exiting_door';
+
+              if (ch.chore === 'trash_drop') {
+                let bestBin: BlockTrashBinAnchor | null = null;
+                let bestBinD = 54;
+                for (let b = 0; b < cachedTrashAnchors.length; b++) {
+                  const bin = cachedTrashAnchors[b];
+                  const db = Math.hypot(bin.worldX - chosenHome.approachWorldX, bin.worldZ - chosenHome.approachWorldZ);
+                  if (db >= 4.0 && db < bestBinD) {
+                    bestBinD = db;
+                    bestBin = bin;
+                  }
+                }
+                const binGoal: [number, number] = bestBin
+                  ? clampWaypointClear(bestBin.worldX, bestBin.worldZ)
+                  : clampWaypointClear(chosenHome.approachWorldX + tangX * 12.5, chosenHome.approachWorldZ + tangZ * 12.5);
+                ch.waypoints = [
+                  [chosenHome.porchWorldX, chosenHome.porchWorldZ],
+                  [chosenHome.approachWorldX, chosenHome.approachWorldZ],
+                  ...buildCitizenSidewalkRoute(chosenHome.approachWorldX, chosenHome.approachWorldZ, binGoal[0], binGoal[1]),
+                ];
+                if (ch.trashBagMesh) ch.trashBagMesh.visible = true;
+              } else if (ch.chore === 'dog_walk') {
+                const walkGoal = clampWaypointClear(chosenHome.approachWorldX + tangX * 14.5, chosenHome.approachWorldZ + tangZ * 14.5);
+                ch.waypoints = [
+                  [chosenHome.porchWorldX, chosenHome.porchWorldZ],
+                  [chosenHome.approachWorldX, chosenHome.approachWorldZ],
+                  ...buildCitizenSidewalkRoute(chosenHome.approachWorldX, chosenHome.approachWorldZ, walkGoal[0], walkGoal[1]),
+                ];
+              } else {
+                // mailbox_check
+                ch.waypoints = [[chosenHome.porchWorldX, chosenHome.porchWorldZ]];
+              }
+              ch.wpIndex = 0;
+            }
+          } else {
+            ch.phaseTimer = 1.8;
+          }
+        }
+        continue;
+      }
+
+      if (!ch.home) {
+        ch.phase = 'idle';
+        ch.phaseTimer = 1.5;
+        continue;
+      }
+
+      const dChPlayer = Math.hypot(ch.worldX - playerX, ch.worldZ - playerZ);
+      if (dChPlayer > 265) {
+        releasePorch(ch.home.key, chOwnerId, elapsedSec);
+        ch.phase = 'idle';
+        ch.phaseTimer = 2.0 + chIdx;
+        ch.fig.group.visible = false;
+        if (ch.partnerFig) ch.partnerFig.group.visible = false;
+        if (ch.dogRig) ch.dogRig.root.visible = false;
+        continue;
+      }
+
+      const prevChX = ch.worldX;
+      const prevChZ = ch.worldZ;
+      const tangX = Math.cos(ch.home.facingYaw);
+      const tangZ = -Math.sin(ch.home.facingYaw);
+
+      if (ch.phase === 'exiting_door') {
+        ch.doorProgress += dt * 1.15;
+        ch.doorOpenTimer = Math.max(ch.doorOpenTimer, 0.35);
+        const dx = ch.home.porchWorldX - ch.worldX;
+        const dz = ch.home.porchWorldZ - ch.worldZ;
+        const distP = Math.hypot(dx, dz);
+        if (distP > 0.08) {
+          const step = Math.min(distP, ch.walkSpeed * 0.88 * dt);
+          ch.worldX += (dx / distP) * step;
+          ch.worldZ += (dz / distP) * step;
+        }
+        ch.worldY = ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+        ch.headingYaw = ch.home.facingYaw + Math.PI;
+        if (ch.doorProgress >= 0.78) {
+          if (!ch.doorCloserFired) {
+            ch.doorCloserFired = true;
+            onDoorCloser?.(ch.worldX, ch.worldZ);
+          }
+          ch.phase = 'outbound';
+          ch.wpIndex = ch.chore === 'mailbox_check' ? 0 : 1;
+        }
+      } else if (ch.phase === 'outbound') {
+        if (ch.wpIndex < ch.waypoints.length) {
+          const [tx, tz] = ch.waypoints[ch.wpIndex];
+          const dWp = Math.hypot(tx - ch.worldX, tz - ch.worldZ);
+          const onPorchLeg = ch.chore === 'neighbor_visit'
+            ? ch.wpIndex >= ch.waypoints.length - 1
+            : ch.wpIndex <= 1;
+          const thresh = onPorchLeg ? 0.42 : 0.62;
+          if (dWp < thresh) {
+            ch.wpIndex++;
+            ch.avoidSide = 0;
+            ch.avoidTimer = 0;
+            ch.stuckTimer = 0;
+            ch.lastWpDist = 999;
+            ch.detourTimer = 0;
+            if (ch.chore !== 'neighbor_visit' && ch.wpIndex >= 2) {
+              releasePorch(ch.home.key, chOwnerId, elapsedSec);
+            }
+          } else {
+            const moveRes = stepNpcWithAvoidance(
+              ch,
+              tx,
+              tz,
+              ch.walkSpeed,
+              dt,
+              0.36,
+              0,
+              0,
+              !onPorchLeg && dChPlayer < 120
+            );
+            if (moveRes.advancedWp && !onPorchLeg) {
+              ch.wpIndex++;
+            }
+          }
+          const porchY = queryResidentialPorchElevation(ch.worldX, ch.worldZ);
+          ch.worldY = porchY ?? (onPorchLeg && ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : queryCitySurface(ch.worldX, ch.worldZ, ch.headingYaw).groundY + 0.01);
+        } else {
+          ch.phase = 'chore_action';
+          if (ch.chore === 'trash_drop') ch.phaseTimer = 2.2;
+          else if (ch.chore === 'dog_walk') ch.phaseTimer = 3.2;
+          else if (ch.chore === 'mailbox_check') ch.phaseTimer = 3.8;
+          else {
+            ch.phaseTimer = 4.6;
+            ch.partnerVisible = true;
+            ch.partnerDoorOpenTimer = 2.2;
+            ch.partnerX = ch.home.doorWorldX;
+            ch.partnerZ = ch.home.doorWorldZ;
+            ch.partnerY = ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+            ch.partnerYaw = ch.home.facingYaw + Math.PI;
+            onDomofonChime?.(ch.worldX, ch.worldZ);
+          }
+        }
+      } else if (ch.phase === 'chore_action') {
+        ch.phaseTimer -= dt;
+        const porchY = queryResidentialPorchElevation(ch.worldX, ch.worldZ);
+        if (ch.chore === 'mailbox_check' || ch.chore === 'neighbor_visit') {
+          ch.worldY = porchY ?? (ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16);
+          ch.headingYaw = dampAngle(ch.headingYaw, ch.home.facingYaw, 9.0, dt);
+        } else {
+          ch.worldY = porchY ?? queryCitySurface(ch.worldX, ch.worldZ, ch.headingYaw).groundY + 0.01;
+        }
+        if (ch.chore === 'trash_drop' && ch.trashBagMesh && ch.phaseTimer < 1.1) {
+          ch.trashBagMesh.visible = false;
+        }
+        if (ch.chore === 'neighbor_visit' && ch.partnerFig) {
+          const tgtPx = ch.home.porchWorldX + tangX * 0.56;
+          const tgtPz = ch.home.porchWorldZ + tangZ * 0.56;
+          const pdx = tgtPx - ch.partnerX;
+          const pdz = tgtPz - ch.partnerZ;
+          const pd = Math.hypot(pdx, pdz);
+          if (pd > 0.08 && ch.phaseTimer > 0.8) {
+            const pStep = Math.min(pd, 1.1 * dt);
+            ch.partnerX += (pdx / pd) * pStep;
+            ch.partnerZ += (pdz / pd) * pStep;
+            ch.partnerYaw = Math.atan2(ch.worldX - ch.partnerX, ch.worldZ - ch.partnerZ);
+          } else {
+            ch.partnerYaw = dampAngle(ch.partnerYaw, Math.atan2(ch.worldX - ch.partnerX, ch.worldZ - ch.partnerZ), 9.0, dt);
+          }
+        }
+
+        if (ch.phaseTimer <= 0) {
+          if (ch.chore === 'mailbox_check') {
+            ch.phase = 'entering_door';
+            ch.doorProgress = 0;
+            ch.doorCloserFired = false;
+            ch.doorOpenTimer = 2.0;
+            ch.waypoints = [[ch.home.doorWorldX, ch.home.doorWorldZ]];
+          } else if (ch.chore === 'neighbor_visit') {
+            ch.partnerVisible = false;
+            ch.partnerDoorOpenTimer = 1.6;
+            onDoorCloser?.(ch.home.doorWorldX, ch.home.doorWorldZ);
+            releasePorch(ch.home.key, chOwnerId, elapsedSec);
+            const retOrigin = ch.visitorOriginHome;
+            const retGoal: [number, number] = retOrigin
+              ? [retOrigin.approachWorldX, retOrigin.approachWorldZ]
+              : clampWaypointClear(ch.home.approachWorldX + tangX * 18, ch.home.approachWorldZ + tangZ * 18);
+            ch.waypoints = [
+              [ch.home.approachWorldX, ch.home.approachWorldZ],
+              ...buildCitizenSidewalkRoute(ch.home.approachWorldX, ch.home.approachWorldZ, retGoal[0], retGoal[1]),
+            ];
+            ch.wpIndex = 0;
+            ch.phase = 'returning';
+          } else {
+            ch.waypoints = [
+              ...buildCitizenSidewalkRoute(ch.worldX, ch.worldZ, ch.home.approachWorldX, ch.home.approachWorldZ),
+              [ch.home.porchWorldX, ch.home.porchWorldZ],
+              [ch.home.doorWorldX, ch.home.doorWorldZ],
+            ];
+            ch.wpIndex = 0;
+            ch.phase = 'returning';
+          }
+        }
+      } else if (ch.phase === 'returning') {
+        if (ch.wpIndex < ch.waypoints.length) {
+          const isWaitPorch =
+            ch.chore !== 'neighbor_visit' && ch.wpIndex === ch.waypoints.length - 3;
+          const [rawTx, rawTz] = ch.waypoints[ch.wpIndex];
+          let tx = rawTx;
+          let tz = rawTz;
+          if (isWaitPorch) {
+            if (Math.hypot(rawTx - ch.worldX, rawTz - ch.worldZ) < 4.5 && !isPorchFreeFor(ch.home.key, chOwnerId, elapsedSec)) {
+              enqueuePorchWait(ch.home.key, chOwnerId);
+            }
+            const waitRank = getPorchWaitRank(ch.home.key, chOwnerId);
+            computePorchWaitPos(ch.home, waitRank, _porchWaitTmp);
+            tx = _porchWaitTmp[0];
+            tz = _porchWaitTmp[1];
+          }
+          const dWp = Math.hypot(tx - ch.worldX, tz - ch.worldZ);
+          const onPorchReturn = ch.chore !== 'neighbor_visit' && ch.wpIndex >= ch.waypoints.length - 2;
+          if (dWp < 0.62) {
+            if (isWaitPorch) {
+              enqueuePorchWait(ch.home.key, chOwnerId);
+              if (claimPorch(ch.home.key, chOwnerId, elapsedSec)) {
+                ch.wpIndex++;
+                ch.stuckTimer = 0;
+                ch.lastWpDist = 999;
+              } else {
+                ch.stuckTimer = 0;
+                ch.headingYaw = ch.home.facingYaw;
+              }
+            } else if (ch.chore !== 'neighbor_visit' && ch.wpIndex === ch.waypoints.length - 2) {
+              ch.phase = 'dialing_intercom';
+              ch.phaseTimer = 1.4;
+              ch.wpIndex++;
+              onDomofonChime?.(ch.worldX, ch.worldZ);
+            } else {
+              ch.wpIndex++;
+              if (ch.chore === 'neighbor_visit' && ch.wpIndex >= ch.waypoints.length) {
+                ch.phase = 'idle';
+                ch.phaseTimer = 5.0 + chIdx * 1.3;
+                ch.fig.group.visible = false;
+                continue;
+              }
+            }
+          } else {
+            const moveRes = stepNpcWithAvoidance(
+              ch,
+              tx,
+              tz,
+              ch.walkSpeed,
+              dt,
+              0.36,
+              0,
+              0,
+              !onPorchReturn && dChPlayer < 120
+            );
+            if (moveRes.advancedWp && !isWaitPorch && !onPorchReturn) {
+              ch.wpIndex++;
+              if (ch.chore === 'neighbor_visit' && ch.wpIndex >= ch.waypoints.length) {
+                ch.phase = 'idle';
+                ch.phaseTimer = 5.0 + chIdx * 1.3;
+                ch.fig.group.visible = false;
+                continue;
+              }
+            }
+          }
+          const porchY = queryResidentialPorchElevation(ch.worldX, ch.worldZ);
+          ch.worldY = porchY ?? (onPorchReturn && ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : queryCitySurface(ch.worldX, ch.worldZ, ch.headingYaw).groundY + 0.01);
+        } else {
+          if (ch.chore === 'neighbor_visit') {
+            ch.phase = 'idle';
+            ch.phaseTimer = 5.0 + chIdx * 1.3;
+            ch.fig.group.visible = false;
+            continue;
+          }
+          ch.phase = 'dialing_intercom';
+          ch.phaseTimer = 1.4;
+        }
+      } else if (ch.phase === 'dialing_intercom') {
+        ch.phaseTimer -= dt;
+        ch.headingYaw = ch.home.facingYaw;
+        ch.worldY = ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+        if (ch.phaseTimer <= 0) {
+          ch.phase = 'entering_door';
+          ch.doorProgress = 0;
+          ch.doorCloserFired = false;
+          ch.doorOpenTimer = 2.0;
+        }
+      } else if (ch.phase === 'entering_door') {
+        ch.doorProgress += dt * 1.15;
+        ch.doorOpenTimer = Math.max(ch.doorOpenTimer, 0.35);
+        const dx = ch.home.doorWorldX - ch.worldX;
+        const dz = ch.home.doorWorldZ - ch.worldZ;
+        const distD = Math.hypot(dx, dz);
+        if (distD > 0.08) {
+          const step = Math.min(distD, ch.walkSpeed * 0.85 * dt);
+          ch.worldX += (dx / distD) * step;
+          ch.worldZ += (dz / distD) * step;
+        }
+        ch.worldY = ch.home.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+        ch.headingYaw = ch.home.facingYaw;
+        if (ch.doorProgress >= 0.72 && !ch.doorCloserFired) {
+          ch.doorCloserFired = true;
+          onDoorCloser?.(ch.worldX, ch.worldZ);
+        }
+        if (ch.doorProgress >= 1.0) {
+          releasePorch(ch.home.key, chOwnerId, elapsedSec);
+          ch.phase = 'idle';
+          ch.phaseTimer = 4.8 + chIdx * 1.4;
+          ch.fig.group.visible = false;
+          if (ch.dogRig) ch.dogRig.root.visible = false;
+          continue;
+        }
+      }
+
+      const hideChDoor =
+        (ch.phase === 'entering_door' && ch.doorProgress > 0.78) ||
+        (ch.phase === 'exiting_door' && ch.doorProgress < 0.16);
+      ch.fig.group.visible = dChPlayer < PED_VISIBLE_DIST && !hideChDoor;
+      if (ch.fig.group.visible) {
+        if (ch.phase !== 'entering_door' && ch.phase !== 'exiting_door') {
+          recordHumanCollider(ch.worldX, ch.worldZ, playerX, playerZ, 0.36);
+        }
+        ch.fig.group.position.set(ch.worldX, ch.worldY, ch.worldZ);
+        ch.fig.group.rotation.set(0, ch.headingYaw, 0);
+        ch.fig.group.scale.setScalar(ch.fig.baseScale);
+
+        const chActualSpd = dt > 1e-4 ? Math.hypot(ch.worldX - prevChX, ch.worldZ - prevChZ) / dt : 0;
+        const chWalking = chActualSpd >= MIN_WALK_ACTUAL_SPEED_MPS;
+        if (chWalking) {
+          ch.stridePhase += dt * ch.walkSpeed * 4.8;
+          const sw = Math.sin(ch.stridePhase) * 0.38;
+          applyAnatomicalWalkLegs(ch.fig, ch.stridePhase, 0.38, 0.66);
+          ch.fig.leftArm.rotation.x = ch.fig.restLeftArmX + sw * 0.18;
+          ch.fig.rightArm.rotation.x = ch.fig.restRightArmX - sw * 0.18;
+        } else {
+          applyAnatomicalStandLegs(ch.fig);
+          if (ch.phase === 'dialing_intercom') {
+            ch.fig.rightArm.rotation.x = -1.42 + Math.sin(elapsedSec * 5.2) * 0.08;
+          } else if (ch.phase === 'chore_action') {
+            if (ch.chore === 'trash_drop') {
+              ch.fig.rightArm.rotation.x = -0.78 - Math.sin(elapsedSec * 4.0) * 0.22;
+            } else if (ch.chore === 'mailbox_check') {
+              ch.fig.rightArm.rotation.x = -0.96 + Math.sin(elapsedSec * 3.6) * 0.14;
+              ch.fig.headGroup.rotation.x = 0.16;
+            } else if (ch.chore === 'neighbor_visit') {
+              ch.fig.rightArm.rotation.x = -0.68 + Math.sin(elapsedSec * 2.2) * 0.14;
+              ch.fig.headGroup.rotation.y = Math.sin(elapsedSec * 1.4) * 0.18;
+            } else {
+              ch.fig.rightArm.rotation.x = -0.45;
+            }
+          } else {
+            ch.fig.leftArm.rotation.x = ch.fig.restLeftArmX;
+            ch.fig.rightArm.rotation.x = ch.fig.restRightArmX;
+          }
+        }
+
+        if (ch.dogRig) {
+          ch.dogRig.root.visible = true;
+          const dOffX = Math.sin(ch.headingYaw) * 0.95 + Math.cos(ch.headingYaw) * 0.42;
+          const dOffZ = Math.cos(ch.headingYaw) * 0.95 - Math.sin(ch.headingYaw) * 0.42;
+          const dogX = ch.worldX + dOffX;
+          const dogZ = ch.worldZ + dOffZ;
+          const dogY = queryResidentialPorchElevation(dogX, dogZ) ?? queryCitySurface(dogX, dogZ, ch.headingYaw).groundY + 0.01;
+          ch.dogRig.root.position.set(dogX, dogY, dogZ);
+          ch.dogRig.root.rotation.y = ch.headingYaw;
+          const dSw = chWalking ? Math.sin(ch.stridePhase * 1.35) * 0.42 : 0;
+          ch.dogRig.flLeg.rotation.x = dSw;
+          ch.dogRig.frLeg.rotation.x = -dSw;
+          ch.dogRig.blLeg.rotation.x = -dSw;
+          ch.dogRig.brLeg.rotation.x = dSw;
+          ch.dogRig.tailPivot.rotation.y = Math.sin(elapsedSec * 14.0) * 0.52;
+          ch.dogRig.headGroup.rotation.x = ch.phase === 'chore_action' ? 0.45 + Math.sin(elapsedSec * 7.2) * 0.14 : Math.sin(elapsedSec * 3.5) * 0.1;
+        }
+      } else if (ch.dogRig) {
+        ch.dogRig.root.visible = false;
+      }
+
+      if (ch.partnerFig) {
+        ch.partnerFig.group.visible = ch.partnerVisible && dChPlayer < PED_VISIBLE_DIST;
+        if (ch.partnerFig.group.visible) {
+          ch.partnerFig.group.position.set(ch.partnerX, ch.partnerY, ch.partnerZ);
+          ch.partnerFig.group.rotation.set(0, ch.partnerYaw, 0);
+          ch.partnerFig.group.scale.setScalar(ch.partnerFig.baseScale);
+          applyAnatomicalStandLegs(ch.partnerFig);
+          ch.partnerFig.leftArm.rotation.x = ch.partnerFig.restLeftArmX;
+          ch.partnerFig.rightArm.rotation.x = -0.62 + Math.sin(elapsedSec * 2.6 + 1.1) * 0.18;
+          ch.partnerFig.headGroup.rotation.y = Math.sin(elapsedSec * 1.5 + 0.8) * 0.2;
+        }
+      }
+    }
+
+    // 6B-1C3. Named Door-to-Door City Postmen (Людмила Галкина — sequential residential porch mail route)
+    for (let pIdx = 0; pIdx < postmanAgents.length; pIdx++) {
+      const pm = postmanAgents[pIdx];
+      if (!pm.active) {
+        pm.fig.group.visible = false;
+        pm.pauseTimer -= dt;
+        if (pm.pauseTimer <= 0) {
+          const allHomes = getNearbyResidentialEntrances(playerX, playerZ, 195).filter(
+            (h) => h.key !== playerHomeInfo.key
+          );
+          if (allHomes.length >= 2) {
+            const startIdx = (pIdx * 5 + pm.routeSeed) % allHomes.length;
+            const picked: ResidentialEntranceAnchor[] = [];
+            const used = new Set<number>();
+            let cur = startIdx;
+            for (let k = 0; k < Math.min(4, allHomes.length); k++) {
+              used.add(cur);
+              picked.push(allHomes[cur]);
+              let bestNext = -1;
+              let bestDist = Infinity;
+              for (let j = 0; j < allHomes.length; j++) {
+                if (used.has(j)) continue;
+                const d = Math.hypot(
+                  allHomes[j].approachWorldX - allHomes[cur].approachWorldX,
+                  allHomes[j].approachWorldZ - allHomes[cur].approachWorldZ
+                );
+                if (d < bestDist) {
+                  bestDist = d;
+                  bestNext = j;
+                }
+              }
+              if (bestNext < 0) break;
+              cur = bestNext;
+            }
+            if (picked.length >= 2) {
+              pm.routeAnchors = picked;
+              pm.anchorIdx = 1;
+              const startHome = picked[0];
+              const nextHome = picked[1];
+              pm.worldX = startHome.approachWorldX;
+              pm.worldZ = startHome.approachWorldZ;
+              pm.worldY = queryCitySurface(pm.worldX, pm.worldZ, 0).groundY + 0.01;
+              pm.waypoints = [
+                ...buildCitizenSidewalkRoute(startHome.approachWorldX, startHome.approachWorldZ, nextHome.approachWorldX, nextHome.approachWorldZ),
+                [nextHome.porchWorldX, nextHome.porchWorldZ],
+              ];
+              pm.wpIndex = 0;
+              pm.phase = 'walking_to_porch';
+              pm.active = true;
+              pm.avoidSide = 0;
+              pm.avoidTimer = 0;
+              pm.stuckTimer = 0;
+              pm.lastWpDist = 999;
+              pm.detourTimer = 0;
+            }
+          } else {
+            pm.pauseTimer = 2.0;
+          }
+        }
+        continue;
+      }
+
+      const dPmPlayer = Math.hypot(pm.worldX - playerX, pm.worldZ - playerZ);
+      if (dPmPlayer > 265) {
+        pm.active = false;
+        pm.pauseTimer = 1.5;
+        pm.fig.group.visible = false;
+        continue;
+      }
+
+      const prevPmX = pm.worldX;
+      const prevPmZ = pm.worldZ;
+      const curHome = pm.routeAnchors[pm.anchorIdx];
+
+      if (pm.phase === 'delivering_mail') {
+        pm.pauseTimer -= dt;
+        if (curHome) {
+          pm.headingYaw = dampAngle(pm.headingYaw, curHome.facingYaw, 9.0, dt);
+          pm.worldY =
+            queryResidentialPorchElevation(pm.worldX, pm.worldZ) ??
+            (curHome.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16);
+        }
+        if (pm.pauseTimer <= 0) {
+          const prevHome = curHome;
+          pm.anchorIdx = (pm.anchorIdx + 1) % pm.routeAnchors.length;
+          const nextHome = pm.routeAnchors[pm.anchorIdx];
+          if (prevHome && nextHome) {
+            pm.waypoints = [
+              [prevHome.approachWorldX, prevHome.approachWorldZ],
+              ...buildCitizenSidewalkRoute(prevHome.approachWorldX, prevHome.approachWorldZ, nextHome.approachWorldX, nextHome.approachWorldZ),
+              [nextHome.porchWorldX, nextHome.porchWorldZ],
+            ];
+            pm.wpIndex = 0;
+            pm.phase = 'walking_to_porch';
+            pm.avoidSide = 0;
+            pm.avoidTimer = 0;
+            pm.stuckTimer = 0;
+            pm.lastWpDist = 999;
+            pm.detourTimer = 0;
+          } else {
+            pm.active = false;
+            pm.pauseTimer = 2.0;
+          }
+        }
+      } else if (pm.wpIndex < pm.waypoints.length) {
+        const [tx, tz] = pm.waypoints[pm.wpIndex];
+        const onPorchLeg = pm.wpIndex >= pm.waypoints.length - 1;
+        const dWp = Math.hypot(tx - pm.worldX, tz - pm.worldZ);
+        if (dWp < (onPorchLeg ? 0.45 : 0.65)) {
+          pm.wpIndex++;
+          pm.avoidSide = 0;
+          pm.avoidTimer = 0;
+          pm.stuckTimer = 0;
+          pm.lastWpDist = 999;
+          pm.detourTimer = 0;
+          if (pm.wpIndex >= pm.waypoints.length) {
+            pm.phase = 'delivering_mail';
+            pm.pauseTimer = 2.2;
+          }
+        } else {
+          const moveRes = stepNpcWithAvoidance(
+            pm,
+            tx,
+            tz,
+            pm.walkSpeed,
+            dt,
+            0.36,
+            0,
+            0,
+            !onPorchLeg && dPmPlayer < 120
+          );
+          if (moveRes.advancedWp && !onPorchLeg) {
+            pm.wpIndex++;
+          }
+        }
+        const porchY = queryResidentialPorchElevation(pm.worldX, pm.worldZ);
+        pm.worldY =
+          porchY ??
+          (onPorchLeg && curHome?.hasElevatedStairs
+            ? SIDEWALK_ELEVATION + 0.94
+            : queryCitySurface(pm.worldX, pm.worldZ, pm.headingYaw).groundY + 0.01);
+      } else {
+        pm.phase = 'delivering_mail';
+        pm.pauseTimer = 2.2;
+      }
+
+      pm.fig.group.visible = dPmPlayer < PED_VISIBLE_DIST;
+      if (pm.fig.group.visible) {
+        recordHumanCollider(pm.worldX, pm.worldZ, playerX, playerZ, 0.36);
+        pm.fig.group.position.set(pm.worldX, pm.worldY, pm.worldZ);
+        pm.fig.group.rotation.set(0, pm.headingYaw, 0);
+        pm.fig.group.scale.setScalar(pm.fig.baseScale);
+
+        const pmActualSpd = dt > 1e-4 ? Math.hypot(pm.worldX - prevPmX, pm.worldZ - prevPmZ) / dt : 0;
+        if (pmActualSpd >= MIN_WALK_ACTUAL_SPEED_MPS) {
+          pm.stridePhase += dt * pm.walkSpeed * 4.8;
+          const sw = Math.sin(pm.stridePhase) * 0.38;
+          applyAnatomicalWalkLegs(pm.fig, pm.stridePhase, 0.38, 0.66);
+          pm.fig.leftArm.rotation.x = pm.fig.restLeftArmX + sw * 0.16;
+          pm.fig.rightArm.rotation.x = pm.fig.restRightArmX - sw * 0.16;
+        } else {
+          applyAnatomicalStandLegs(pm.fig);
+          pm.fig.leftArm.rotation.x = pm.fig.restLeftArmX;
+          pm.fig.rightArm.rotation.x =
+            pm.phase === 'delivering_mail'
+              ? -1.04 + Math.sin(elapsedSec * 4.2) * 0.18
+              : pm.fig.restRightArmX;
+        }
+      }
+    }
+
     // 6B-1D. Personal-Space Separation Pass across ALL sidewalk walkers so nobody ever overlaps or clips into stairs/walls!
     {
       const minSep = 1.28;
@@ -19255,7 +20052,7 @@ export function buildUrbanLifeRig(
           lc.phase === 'dialing_intercom' ||
           lc.phase === 'entering_door' ||
           (lc.phase === 'walking_to_dest' && lc.wpIndex <= 1) ||
-          (lc.phase === 'returning_home' && lc.wpIndex >= lc.waypoints.length - 2);
+          (lc.phase === 'returning_home' && lc.wpIndex >= lc.waypoints.length - 3);
         if (onDoorOrStairs) continue;
         const hostObj = lc.vehicleUnit ? lc.vehicleUnit.group : lc.fig.group;
         if (!hostObj.visible) continue;
@@ -19282,7 +20079,7 @@ export function buildUrbanLifeRig(
         const onDoorOrStairs =
           dep.enteringDoor ||
           dep.intercomTimer > 0 ||
-          (dep.destType === 'porch' && dep.wpIndex >= dep.waypoints.length - 2);
+          (dep.destType === 'porch' && dep.wpIndex >= dep.waypoints.length - 3);
         if (onDoorOrStairs) continue;
         walkers.push({
           getX: () => dep.worldX,
@@ -19513,6 +20310,8 @@ export function buildUrbanLifeRig(
       }
 
       let isWalkingNow = false;
+      const prevHbX = hb.worldX;
+      const prevHbZ = hb.worldZ;
       if (hb.enteringDoor) {
         hb.doorEnterProgress += dt * 1.15;
         const doorWp = hb.waypoints[hb.waypoints.length - 1];
@@ -19641,13 +20440,15 @@ export function buildUrbanLifeRig(
           hb.companionFig.group.scale.setScalar(finalHbScale);
         }
 
+        const hbActualSpd =
+          dt > 1e-4 ? Math.hypot(hb.worldX - prevHbX, hb.worldZ - prevHbZ) / dt : 0;
+        if (hbActualSpd < MIN_WALK_ACTUAL_SPEED_MPS) {
+          isWalkingNow = false;
+        }
         if (isWalkingNow) {
           hb.stridePhase += dt * hb.walkSpeed * 4.8;
           const sw = Math.sin(hb.stridePhase) * 0.42;
-          hb.fig.leftLeg.rotation.x = sw;
-          hb.fig.rightLeg.rotation.x = -sw;
-          hb.fig.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-          hb.fig.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
+          applyAnatomicalWalkLegs(hb.fig, hb.stridePhase, 0.42, 0.68);
           hb.fig.leftArm.rotation.x = hb.fig.restLeftArmX + sw * 0.16;
 
           // Natural gesture while strolling
@@ -19656,27 +20457,21 @@ export function buildUrbanLifeRig(
           hb.fig.rightForearm.rotation.x = hb.fig.restRightForearmX - biteWave * 0.38;
 
           if (hb.companionFig && hb.isPair) {
-            const swComp = Math.sin(hb.stridePhase + 0.35) * 0.42;
-            hb.companionFig.leftLeg.rotation.x = swComp;
-            hb.companionFig.rightLeg.rotation.x = -swComp;
-            hb.companionFig.leftShin.rotation.x = Math.max(0.05, -swComp * 0.65);
-            hb.companionFig.rightShin.rotation.x = Math.max(0.05, swComp * 0.65);
+            const compPhase = hb.stridePhase + 0.35;
+            const swComp = Math.sin(compPhase) * 0.42;
+            applyAnatomicalWalkLegs(hb.companionFig, compPhase, 0.42, 0.68);
             hb.companionFig.leftArm.rotation.x = hb.companionFig.restLeftArmX + swComp * 0.16;
             hb.companionFig.rightArm.rotation.x = hb.companionFig.restRightArmX - swComp * 0.16;
           }
         } else {
           // Pressing ДОМОФОН intercom keypad on the подъезд doorframe!
-          hb.fig.leftLeg.rotation.x = 0;
-          hb.fig.rightLeg.rotation.x = 0;
-          hb.fig.leftShin.rotation.x = 0.03;
-          hb.fig.rightShin.rotation.x = 0.03;
+          applyAnatomicalStandLegs(hb.fig);
           hb.fig.rightArm.rotation.x = -1.45 + Math.sin(elapsedSec * 5.0) * 0.1;
           hb.fig.rightArm.rotation.z = 0.22;
           hb.fig.headGroup.rotation.x = -0.15;
 
           if (hb.companionFig && hb.isPair) {
-            hb.companionFig.leftLeg.rotation.x = 0;
-            hb.companionFig.rightLeg.rotation.x = 0;
+            applyAnatomicalStandLegs(hb.companionFig);
             hb.companionFig.headGroup.rotation.y = -0.22; // glancing at partner dialing intercom
           }
         }
@@ -19737,9 +20532,77 @@ export function buildUrbanLifeRig(
         bc.rotation.y = Math.atan2(vx, vz);
       }
 
-      // 4. Cotton Candy Kiosk vendor & visitors + register in close-range humanColliders!
+      // 4. Cotton Candy Kiosk vendor & strolling named visitors (Валерия и Тимофей Захаровы) + register in close-range humanColliders!
       if (pSlot.visitorFigs[0]) {
         pSlot.visitorFigs[0].rightArm.rotation.x = -0.58 + Math.sin(elapsedSec * 4.2) * 0.22;
+      }
+      if (pSlot.visitorFigs[1] && pSlot.visitorFigs[2]) {
+        const mom = pSlot.visitorFigs[1];
+        const kid = pSlot.visitorFigs[2];
+        const lCyc = ((elapsedSec * 0.032 + pIdx * 0.37) % 1 + 1) % 1;
+        let mx = 10.2;
+        let mz = 13.5;
+        let mYaw = Math.PI;
+        let mWalking = false;
+
+        if (lCyc < 0.16) {
+          mx = 10.2;
+          mz = 13.5;
+          mYaw = Math.PI;
+        } else if (lCyc < 0.32) {
+          const u = (lCyc - 0.16) / 0.16;
+          mx = THREE.MathUtils.lerp(10.2, 5.2, u);
+          mz = THREE.MathUtils.lerp(13.5, 2.2, u);
+          mYaw = Math.atan2(-5.0, -11.3);
+          mWalking = true;
+        } else if (lCyc < 0.48) {
+          mx = 5.2;
+          mz = 2.2;
+          mYaw = Math.PI;
+        } else if (lCyc < 0.62) {
+          const u = (lCyc - 0.48) / 0.14;
+          mx = THREE.MathUtils.lerp(5.2, -3.2, u);
+          mz = THREE.MathUtils.lerp(2.2, 2.4, u);
+          mYaw = Math.atan2(-8.4, 0.2);
+          mWalking = true;
+        } else if (lCyc < 0.76) {
+          mx = -3.2;
+          mz = 2.4;
+          mYaw = Math.atan2(-6.4, -8.2);
+        } else if (lCyc < 0.86) {
+          const u = (lCyc - 0.76) / 0.1;
+          mx = THREE.MathUtils.lerp(-3.2, -3.8, u);
+          mz = THREE.MathUtils.lerp(2.4, 8.8, u);
+          mYaw = Math.atan2(-0.6, 6.4);
+          mWalking = true;
+        } else if (lCyc < 0.92) {
+          mx = -3.8;
+          mz = 8.8;
+          mYaw = -Math.PI * 0.5;
+        } else {
+          const u = (lCyc - 0.92) / 0.08;
+          mx = THREE.MathUtils.lerp(-3.8, 10.2, u);
+          mz = THREE.MathUtils.lerp(8.8, 13.5, u);
+          mYaw = Math.atan2(14.0, 4.7);
+          mWalking = true;
+        }
+
+        mom.group.position.set(mx, 0.04, mz);
+        mom.group.rotation.y = dampAngle(mom.group.rotation.y, mYaw, 7.5, dt);
+        const sideX = Math.cos(mom.group.rotation.y) * 0.68;
+        const sideZ = -Math.sin(mom.group.rotation.y) * 0.68;
+        kid.group.position.set(mx + sideX, 0.04, mz + sideZ);
+        kid.group.rotation.y = mom.group.rotation.y;
+
+        if (mWalking) {
+          applyAnatomicalWalkLegs(mom, elapsedSec * 5.8, 0.36, 0.64);
+          applyAnatomicalWalkLegs(kid, elapsedSec * 5.8, 0.39, 0.66);
+        } else {
+          applyAnatomicalStandLegs(mom);
+          applyAnatomicalStandLegs(kid);
+        }
+        mom.headGroup.rotation.x = mWalking ? 0.02 : -0.14;
+        kid.headGroup.rotation.x = mWalking ? 0.02 : -0.22;
       }
       if (dPark < 38) {
         for (let v = 0; v < pSlot.visitorFigs.length; v++) {
@@ -19747,6 +20610,156 @@ export function buildUrbanLifeRig(
           const vWx = pAnc.plotOriginX + vf.position.x * pAnc.cosR + vf.position.z * pAnc.sinR;
           const vWz = pAnc.plotOriginZ - vf.position.x * pAnc.sinR + vf.position.z * pAnc.cosR;
           recordHumanCollider(vWx, vWz, playerX, playerZ, 0.38);
+        }
+      }
+    }
+
+    // 6B-4. Aquapark & Pool Promenade Named Lifeguard + Guests (bz === CANAL_BLOCK_Z)
+    {
+      const playerBx = Math.round(playerX / CITY_BLOCK_PITCH - 0.5);
+      const canalCenterZ = (CANAL_BLOCK_Z + 0.5) * CITY_BLOCK_PITCH;
+      const distZ = Math.abs(playerZ - canalCenterZ);
+      const candBxs: number[] = distZ < 245 ? [playerBx, playerBx - 1, playerBx + 1] : [];
+      candBxs.sort((a, b) => Math.abs((a + 0.5) * CITY_BLOCK_PITCH - playerX) - Math.abs((b + 0.5) * CITY_BLOCK_PITCH - playerX));
+
+      for (let sIdx = 0; sIdx < aquaparkPromenadeSlots.length; sIdx++) {
+        const aq = aquaparkPromenadeSlots[sIdx];
+        const targetBx = candBxs[sIdx];
+        if (targetBx === undefined) {
+          aq.active = false;
+          aq.assignedBx = Number.NaN;
+          aq.root.visible = false;
+          continue;
+        }
+        const blockWx = (targetBx + 0.5) * CITY_BLOCK_PITCH;
+        const dAq = Math.hypot(blockWx - playerX, canalCenterZ - playerZ);
+        if (dAq > 235) {
+          aq.active = false;
+          aq.root.visible = false;
+          continue;
+        }
+
+        aq.active = true;
+        aq.assignedBx = targetBx;
+        aq.root.visible = true;
+        aq.root.position.set(blockWx, 0, canalCenterZ);
+
+        // 0: Lifeguard Илья Береговой patrolling North Promenade (lz = -85.4, outside -83.85 rail)
+        const lg = aq.figs[0];
+        if (lg) {
+          const cyc = ((elapsedSec * 0.048 + sIdx * 0.31) % 1 + 1) % 1;
+          let lx = -12;
+          const lz = -85.4;
+          let yaw = Math.PI * 0.5;
+          let walking = false;
+          if (cyc < 0.28) {
+            const u = cyc / 0.28;
+            lx = THREE.MathUtils.lerp(-12, 18, u);
+            yaw = Math.PI * 0.5;
+            walking = true;
+          } else if (cyc < 0.52) {
+            lx = 18;
+            yaw = 0; // Looking South toward pool water
+          } else if (cyc < 0.68) {
+            const u = (cyc - 0.52) / 0.16;
+            lx = THREE.MathUtils.lerp(18, 30, u);
+            yaw = Math.PI * 0.5;
+            walking = true;
+          } else if (cyc < 0.82) {
+            lx = 30;
+            yaw = 0;
+          } else {
+            const u = (cyc - 0.82) / 0.18;
+            lx = THREE.MathUtils.lerp(30, -12, u);
+            yaw = -Math.PI * 0.5;
+            walking = true;
+          }
+          lg.group.position.set(lx, 0.15, lz);
+          lg.group.rotation.y = dampAngle(lg.group.rotation.y, yaw, 8.0, dt);
+          const sw = walking ? Math.sin(elapsedSec * 5.2) * 0.34 : 0;
+          if (walking) {
+            applyAnatomicalWalkLegs(lg, elapsedSec * 5.2, 0.34, 0.64);
+          } else {
+            applyAnatomicalStandLegs(lg);
+          }
+          lg.headGroup.rotation.y = walking ? 0 : Math.sin(elapsedSec * 1.1) * 0.45;
+          lg.rightArm.rotation.x = walking ? lg.restRightArmX - sw * 0.18 : -1.05;
+        }
+
+        // 1: Guest Альбина Романова strolling South Promenade between loungers & twin slides (lz = 92.2)
+        const gs = aq.figs[1];
+        if (gs) {
+          const cyc = ((elapsedSec * 0.036 + sIdx * 0.41) % 1 + 1) % 1;
+          let gx = -50;
+          const gz = 92.2;
+          let yaw = Math.PI * 0.5;
+          let walking = false;
+          if (cyc < 0.38) {
+            const u = cyc / 0.38;
+            gx = THREE.MathUtils.lerp(-50, 52, u);
+            yaw = Math.PI * 0.5;
+            walking = true;
+          } else if (cyc < 0.56) {
+            gx = 52;
+            yaw = Math.PI; // Admiring twin water slides
+          } else if (cyc < 0.88) {
+            const u = (cyc - 0.56) / 0.32;
+            gx = THREE.MathUtils.lerp(52, -50, u);
+            yaw = -Math.PI * 0.5;
+            walking = true;
+          } else {
+            gx = -50;
+            yaw = Math.PI; // Near loungers & parasols
+          }
+          gs.group.position.set(gx, 0.15, gz);
+          gs.group.rotation.y = dampAngle(gs.group.rotation.y, yaw, 8.0, dt);
+          if (walking) {
+            applyAnatomicalWalkLegs(gs, elapsedSec * 5.0, 0.34, 0.64);
+          } else {
+            applyAnatomicalStandLegs(gs);
+          }
+          gs.rightArm.rotation.x = walking ? -0.45 : -0.78 - Math.max(0, Math.sin(elapsedSec * 1.4)) * 0.38;
+        }
+
+        // 2: Guest Марк Литвинов walking between South Promenade and Timber Sun-Pier (-38.8, 63.5..85.4)
+        const gp = aq.figs[2];
+        if (gp) {
+          const cyc = ((elapsedSec * 0.044 + sIdx * 0.53) % 1 + 1) % 1;
+          let px = -38.8;
+          let pz = 85.4;
+          let yaw = Math.PI;
+          let walking = false;
+          if (cyc < 0.34) {
+            const u = cyc / 0.34;
+            px = THREE.MathUtils.lerp(-42.5, -38.8, Math.min(1, u * 3));
+            pz = THREE.MathUtils.lerp(85.4, 63.5, u);
+            yaw = Math.PI;
+            walking = true;
+          } else if (cyc < 0.58) {
+            px = -38.8;
+            pz = 63.5;
+            yaw = Math.PI; // Taking photo on pier edge over recessed pool
+          } else if (cyc < 0.88) {
+            const u = (cyc - 0.58) / 0.3;
+            px = THREE.MathUtils.lerp(-38.8, -42.5, Math.max(0, (u - 0.65) / 0.35));
+            pz = THREE.MathUtils.lerp(63.5, 85.4, u);
+            yaw = 0;
+            walking = true;
+          } else {
+            px = -42.5;
+            pz = 85.4;
+            yaw = Math.PI * 0.75;
+          }
+          const py = (pz < 82.8 ? 0.26 : 0.14) + 0.012;
+          gp.group.position.set(px, py, pz);
+          gp.group.rotation.y = dampAngle(gp.group.rotation.y, yaw, 8.0, dt);
+          const sw = walking ? Math.sin(elapsedSec * 5.2) * 0.34 : 0;
+          if (walking) {
+            applyAnatomicalWalkLegs(gp, elapsedSec * 5.2, 0.34, 0.64);
+          } else {
+            applyAnatomicalStandLegs(gp);
+          }
+          gp.rightArm.rotation.x = walking ? gp.restRightArmX - sw * 0.2 : -1.35;
         }
       }
     }
@@ -20251,10 +21264,7 @@ export function buildUrbanLifeRig(
         if (isWalkingNow) {
           ps.stridePhase += dt * 6.2;
           const sw = Math.sin(ps.stridePhase) * 0.44;
-          fig.leftLeg.rotation.x = sw;
-          fig.rightLeg.rotation.x = -sw;
-          fig.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-          fig.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
+          applyAnatomicalWalkLegs(fig, ps.stridePhase, 0.44, 0.7);
           if (!ps.carryingPackage) {
             fig.leftArm.rotation.x = fig.restLeftArmX + sw * 0.35;
             fig.rightArm.rotation.x = fig.restRightArmX - sw * 0.35;
@@ -20264,10 +21274,7 @@ export function buildUrbanLifeRig(
             fig.rightForearm.rotation.x = fig.restRightForearmX;
           }
         } else {
-          fig.leftLeg.rotation.x = 0;
-          fig.rightLeg.rotation.x = 0;
-          fig.leftShin.rotation.x = 0.03;
-          fig.rightShin.rotation.x = 0.03;
+          applyAnatomicalStandLegs(fig);
         }
 
         if (ps.carryingPackage) {
@@ -20474,6 +21481,16 @@ export function buildUrbanLifeRig(
           }
         }
       }
+      let isPorchChoreDoor = false;
+      for (let chIdx = 0; chIdx < porchChoreAgents.length; chIdx++) {
+        const ch = porchChoreAgents[chIdx];
+        if (!ch.home) continue;
+        const doorMatch = Math.hypot(ch.home.doorWorldX - ent.doorWorldX, ch.home.doorWorldZ - ent.doorWorldZ) < 1.2;
+        if (doorMatch && (ch.doorOpenTimer > 0 || ch.partnerDoorOpenTimer > 0 || ch.phase === 'exiting_door' || ch.phase === 'entering_door')) {
+          isPorchChoreDoor = true;
+          break;
+        }
+      }
       const isPlayerDoor =
         playerHomeDoorOpenOverride &&
         Math.hypot(playerHomeInfo.doorWorldX - ent.doorWorldX, playerHomeInfo.doorWorldZ - ent.doorWorldZ) <
@@ -20482,6 +21499,7 @@ export function buildUrbanLifeRig(
         isHotdogDoor ||
         isLivingCitizenDoor ||
         isQueueOriginDoor ||
+        isPorchChoreDoor ||
         isPlayerDoor ||
         (pizzaSceneState.active &&
           pizzaSceneState.mode === 'resident' &&
@@ -20491,6 +21509,7 @@ export function buildUrbanLifeRig(
         isHotdogDoor ||
         isLivingCitizenDoor ||
         isQueueOriginDoor ||
+        isPorchChoreDoor ||
         isPlayerDoor ||
         (isActiveResDoor && activePizzaDoorOpenTarget)
           ? 1
@@ -20594,10 +21613,7 @@ export function buildUrbanLifeRig(
             );
             const f = pax.fig;
             const sw = Math.sin(pax.stridePhase) * 0.44;
-            f.leftLeg.rotation.x = sw;
-            f.rightLeg.rotation.x = -sw;
-            f.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-            f.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
+            applyAnatomicalWalkLegs(f, pax.stridePhase, 0.42, 0.68);
             f.leftArm.rotation.x = f.restLeftArmX + sw * 0.34;
             f.rightArm.rotation.x = f.restRightArmX - sw * 0.34;
             f.leftArm.rotation.z = f.restLeftArmZ;
@@ -20640,10 +21656,7 @@ export function buildUrbanLifeRig(
           al.fig.group.position.set(al.worldX, curbLift, al.worldZ);
           al.fig.group.rotation.set(0, al.yaw, 0);
           const sw = Math.sin(al.stridePhase) * 0.44;
-          al.fig.leftLeg.rotation.x = sw;
-          al.fig.rightLeg.rotation.x = -sw;
-          al.fig.leftShin.rotation.x = Math.max(0.05, -sw * 0.65);
-          al.fig.rightShin.rotation.x = Math.max(0.05, sw * 0.65);
+          applyAnatomicalWalkLegs(al.fig, al.stridePhase, 0.42, 0.68);
           al.fig.leftArm.rotation.x = al.fig.restLeftArmX + sw * 0.34;
           al.fig.rightArm.rotation.x = al.fig.restRightArmX - sw * 0.34;
           al.fig.leftForearm.rotation.x = al.fig.restLeftForearmX;
@@ -20651,10 +21664,7 @@ export function buildUrbanLifeRig(
         } else {
           al.done = true;
           al.lingerSec -= dt;
-          al.fig.leftLeg.rotation.x = 0;
-          al.fig.rightLeg.rotation.x = 0;
-          al.fig.leftShin.rotation.x = 0.03;
-          al.fig.rightShin.rotation.x = 0.03;
+          applyAnatomicalStandLegs(al.fig);
           al.fig.headGroup.rotation.y = Math.sin(elapsedSec * 1.1 + k) * 0.25;
           if (al.lingerSec <= 0) {
             al.active = false;

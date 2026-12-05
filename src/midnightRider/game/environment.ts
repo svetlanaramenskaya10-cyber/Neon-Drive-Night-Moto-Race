@@ -9,6 +9,7 @@ import {
   createParkingAsphaltTexture,
   createVenueSignageAtlasTexture,
   GARAGE_PARKING_SHOWCASE_ROSTER,
+  getPlayerHomeAnchor,
   getPlotCarWashSprayAnchors,
   getPlotParkedCarPlacements,
   selectBuildingArchetypeIndex,
@@ -3042,6 +3043,93 @@ export function buildNightCityEnvironment(
     cityAssetsReady = true;
   };
 
+  // Illuminated Porch Beacon for Player's Apartment Building (Д. 12 · Подъезд 1 · Кв. 42)
+  const homeAnchor = getPlayerHomeAnchor();
+  const homeBeaconGroup = new THREE.Group();
+  const hbDx = homeAnchor.doorWorldX - homeAnchor.porchWorldX;
+  const hbDz = homeAnchor.doorWorldZ - homeAnchor.porchWorldZ;
+  const hbLen = Math.hypot(hbDx, hbDz) || 1;
+  const hbInX = hbDx / hbLen;
+  const hbInZ = hbDz / hbLen;
+  const hbTangX = -hbInZ;
+  const hbTangZ = hbInX;
+  const hbPostX = homeAnchor.approachWorldX + hbTangX * 2.15;
+  const hbPostZ = homeAnchor.approachWorldZ + hbTangZ * 2.15;
+
+  const homeRingMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x34d399,
+      transparent: true,
+      opacity: 0.55,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    })
+  );
+  const homeRing = new THREE.Mesh(track(new THREE.RingGeometry(0.95, 1.24, 32)), homeRingMat);
+  homeRing.rotation.x = -Math.PI / 2;
+  homeRing.position.set(homeAnchor.approachWorldX, 0.16, homeAnchor.approachWorldZ);
+  homeBeaconGroup.add(homeRing);
+
+  const homeBeamMat = track(
+    new THREE.MeshBasicMaterial({
+      color: 0x10b981,
+      transparent: true,
+      opacity: 0.18,
+      depthWrite: false,
+    })
+  );
+  const homeBeam = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.14, 0.42, 7.6, 16, 1, true)),
+    homeBeamMat
+  );
+  homeBeam.position.set(hbPostX, 4.0, hbPostZ);
+  homeBeaconGroup.add(homeBeam);
+
+  // Address bollard beside porch steps
+  const hbMetalMat = track(
+    new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.72 })
+  );
+  const hbPost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.08, 2.35, 12)), hbMetalMat);
+  hbPost.position.set(hbPostX, 1.3, hbPostZ);
+  homeBeaconGroup.add(hbPost);
+
+  const hbCanvas = document.createElement('canvas');
+  hbCanvas.width = 320;
+  hbCanvas.height = 128;
+  const hbCtx = hbCanvas.getContext('2d');
+  if (hbCtx) {
+    hbCtx.fillStyle = '#06281e';
+    hbCtx.fillRect(0, 0, 320, 128);
+    hbCtx.strokeStyle = '#34d399';
+    hbCtx.lineWidth = 6;
+    hbCtx.strokeRect(4, 4, 312, 120);
+    hbCtx.fillStyle = '#6ee7b7';
+    hbCtx.font = 'bold 26px sans-serif';
+    hbCtx.textAlign = 'center';
+    hbCtx.fillText('МОЙ ДОМ №12', 160, 48);
+    hbCtx.fillStyle = '#ffffff';
+    hbCtx.font = 'bold 28px sans-serif';
+    hbCtx.fillText(`ПОДЪЕЗД ${homeAnchor.porchNumber} · КВ. ${homeAnchor.apartmentNumber}`, 160, 92);
+  }
+  const hbTex = track(new THREE.CanvasTexture(hbCanvas));
+  hbTex.colorSpace = THREE.SRGBColorSpace;
+  hbTex.anisotropy = Math.min(4, maxAnisotropy);
+  const hbBoard = new THREE.Mesh(
+    track(new THREE.BoxGeometry(1.38, 0.56, 0.08)),
+    [
+      hbMetalMat,
+      hbMetalMat,
+      hbMetalMat,
+      hbMetalMat,
+      track(new THREE.MeshBasicMaterial({ map: hbTex })),
+      track(new THREE.MeshBasicMaterial({ map: hbTex })),
+    ]
+  );
+  hbBoard.position.set(hbPostX, 2.48, hbPostZ);
+  hbBoard.rotation.y = Math.atan2(-hbInX, -hbInZ);
+  homeBeaconGroup.add(hbBoard);
+  highwayGroup.add(homeBeaconGroup);
+
   const warmUpCityStep = (): boolean => {
     ensureCityReady();
     return true;
@@ -3813,6 +3901,18 @@ export function buildNightCityEnvironment(
         }
       }
       washMistInst.instanceMatrix.needsUpdate = true;
+    }
+
+    // Pulse Home Porch Beacon subtly when player is within visible district distance
+    const hbDistSq =
+      (playerWorldX - homeAnchor.approachWorldX) ** 2 +
+      (playerWorldZ - homeAnchor.approachWorldZ) ** 2;
+    const hbVis = hbDistSq < 360 * 360;
+    if (homeBeaconGroup.visible !== hbVis) homeBeaconGroup.visible = hbVis;
+    if (hbVis) {
+      const pulse = 0.5 + 0.5 * Math.sin(elapsedSec * 2.8);
+      homeBeamMat.opacity = 0.12 + pulse * 0.14;
+      homeRingMat.opacity = 0.36 + pulse * 0.34;
     }
 
     // Update 3D Rain Streaks around camera when raining
