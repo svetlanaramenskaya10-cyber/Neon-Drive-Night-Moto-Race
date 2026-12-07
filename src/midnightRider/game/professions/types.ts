@@ -236,6 +236,34 @@ export interface CompletedMissionHistoryItem {
   professionXp: number;
   reputationDelta: number;
   completedAt: number;
+  failReason?: string;
+  sourceOrderId?: string;
+  transitRouteId?: string;
+  jobSnapshot?: Job;
+}
+
+/** Declarative configuration blueprint so future professions plug in without duplicating runner/UI code */
+export interface ProfessionJobTemplateConfig {
+  professionId: ProfessionId;
+  defaultTitlePrefix: string;
+  defaultVehicleId: string;
+  defaultTimerSec: number;
+  baseMoneyCredits: number;
+  baseXp: number;
+  baseReputation: number;
+  completionRadiusM: number;
+  repeatable: boolean;
+  supportsRandomRoute: boolean;
+  successCriteria: string[];
+  failCriteria: string[];
+  destinationAnchors: JobLocationAnchor[];
+  customerPool: Array<{
+    id: string;
+    name: string;
+    role: string;
+    charKind: NPC['charKind'];
+    greetingLine?: string;
+  }>;
 }
 
 export type TransitStopStatus = 'upcoming' | 'current' | 'completed' | 'missed';
@@ -358,6 +386,117 @@ export interface TransitShiftResultSummary {
   newDriverLevel: number;
 }
 
+export type TaxiTierId = 'economy' | 'comfort' | 'business_vip' | 'night_transfer';
+
+export type TaxiOrderPhase = 'to_pickup' | 'boarding' | 'in_transit' | 'alighting';
+
+export interface TaxiOrderOffer {
+  offerId: string;
+  tier: TaxiTierId;
+  tierLabel: string;
+  carTitle: string;
+  chassisId: TrafficChassisId;
+  clientName: string;
+  clientCharKind: PizzaClientCharKind;
+  clientAppearanceSeed: number;
+  clientMoodTag: string;
+  pickupLabel: string;
+  pickupDistrict: string;
+  pickupWorldX: number;
+  pickupWorldZ: number;
+  pickupHeadingYaw: number;
+  dropoffLabel: string;
+  dropoffDistrict: string;
+  dropoffWorldX: number;
+  dropoffWorldZ: number;
+  dropoffHeadingYaw: number;
+  distanceMeters: number;
+  boardingFeeUsd: number;
+  ratePerKmUsd: number;
+  estimatedFareUsd: number;
+  estimatedTipUsd: number;
+  maxTimeSec: number;
+  comfortSensitivity: number;
+  accentHex: string;
+}
+
+export interface ActiveTaxiOrder {
+  orderId: string;
+  tier: TaxiTierId;
+  tierLabel: string;
+  carTitle: string;
+  chassisId: TrafficChassisId;
+  accentHex: string;
+  phase: TaxiOrderPhase;
+  clientName: string;
+  clientCharKind: PizzaClientCharKind;
+  clientAppearanceSeed: number;
+  clientMoodTag: string;
+  pickupLabel: string;
+  pickupDistrict: string;
+  pickupWorldX: number;
+  pickupWorldZ: number;
+  pickupHeadingYaw: number;
+  dropoffLabel: string;
+  dropoffDistrict: string;
+  dropoffWorldX: number;
+  dropoffWorldZ: number;
+  dropoffHeadingYaw: number;
+  parkedBikeX: number;
+  parkedBikeZ: number;
+  parkedBikeYaw: number;
+  plannedDistanceMeters: number;
+  distanceDrivenMeters: number;
+  boardingFeeUsd: number;
+  ratePerKmUsd: number;
+  meterFareCredits: number;
+  maxTimeSec: number;
+  remainingSec: number;
+  tripElapsedSec: number;
+  comfortPct: number; // 0..100
+  ratingStars: number; // 1..5
+  collisionCount: number;
+  harshBrakeCount: number;
+  speedSumKmh: number;
+  speedSamples: number;
+  peakSpeedKmh: number;
+  doorOpen: boolean;
+  boardingProgress01: number;
+  shiftFuelCostUsd: number;
+  shiftFuelBurnedLiters: number;
+  startedAt: number;
+  pickedUpAt: number | null;
+  updatedAt: number;
+}
+
+export interface TaxiOrderResultSummary {
+  success: boolean;
+  failReason?: string;
+  orderId: string;
+  tier: TaxiTierId;
+  tierLabel: string;
+  carTitle: string;
+  clientName: string;
+  pickupLabel: string;
+  dropoffLabel: string;
+  distanceDrivenMeters: number;
+  tripElapsedSec: number;
+  avgSpeedKmh: number;
+  comfortPct: number;
+  ratingStars: number;
+  clientReviewLine: string;
+  boardingFeeUsd: number;
+  distanceFareUsd: number;
+  comfortBonusUsd: number;
+  vipTipUsd: number;
+  totalCredits: number;
+  fuelCostUsd: number;
+  netProfitUsd: number;
+  xpEarned: number;
+  reputationDelta: number;
+  newDriverLevel: number;
+}
+
 /** 10. SaveData — portable career persistence model synced with SaveProfileV2 + Auth */
 export interface SaveData {
   schemaVersion: 1;
@@ -367,14 +506,17 @@ export interface SaveData {
   activeProfessionId: ProfessionId;
   activeMission: Mission | null;
   activeTransitShift: ActiveTransitShiftState | null;
+  activeTaxiOrder?: ActiveTaxiOrder | null;
   progressByProfession: Record<ProfessionId, ProfessionProgressRecord>;
   reputation: Reputation;
   skillLevels: Record<string, number>;
   businesses: Record<string, { unlocked: boolean; level: number }>;
   history: CompletedMissionHistoryItem[];
+  claimedMissionIds?: string[];
   legacyPizzaMirror?: PizzaProfessionState | null;
   bikeFuelLiters?: number;
   marshrutkaFuelLiters?: number;
+  taxiFuelLiters?: number;
   totalFuelSpentUsd?: number;
   totalRoadsideSpentUsd?: number;
   updatedAt: number;

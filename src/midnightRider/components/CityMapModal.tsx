@@ -41,7 +41,7 @@ export interface CityMapModalProps {
     porchNumber?: number;
   };
   parkedVehicle: {
-    kind: 'bike' | 'marshrutka';
+    kind: 'bike' | 'marshrutka' | 'taxi';
     worldX: number;
     worldZ: number;
   } | null;
@@ -173,7 +173,12 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
     if (parkedVehicle) {
       items.push({
         key: 'parked_vehicle_pin',
-        title: parkedVehicle.kind === 'marshrutka' ? 'Припаркованная маршрутка' : 'Припаркованный мотоцикл',
+        title:
+          parkedVehicle.kind === 'marshrutka'
+            ? 'Припаркованная маршрутка'
+            : parkedVehicle.kind === 'taxi'
+              ? 'Припаркованное такси'
+              : 'Припаркованный мотоцикл',
         kindLabel: 'Ваш транспорт',
         district: getDistrictName(parkedVehicle.worldX, parkedVehicle.worldZ),
         category: 'home_vehicle',
@@ -863,10 +868,139 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
         ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
         ctx.textBaseline = 'alphabetic';
         ctx.fillText(
-          `${parkedVehicle.kind === 'marshrutka' ? 'Маршрутка' : 'Мотоцикл'} · ${distM} м`,
+          `${
+            parkedVehicle.kind === 'marshrutka'
+              ? 'Маршрутка'
+              : parkedVehicle.kind === 'taxi'
+                ? 'Такси'
+                : 'Мотоцикл'
+          } · ${distM} м`,
           0,
           -15
         );
+        ctx.restore();
+      }
+
+      // 9B. Active Pizza Order Pin & Route Highlight
+      if (
+        st.pizzaTargetActive &&
+        typeof st.pizzaTargetWorldX === 'number' &&
+        typeof st.pizzaTargetWorldZ === 'number'
+      ) {
+        const [pzx, pzy] = toScreen(st.pizzaTargetWorldX, st.pizzaTargetWorldZ);
+        const [plx, ply] = toScreen(st.playerWorldX, st.playerWorldZ);
+        const pulse = (performance.now() * 0.0016) % 1;
+        const pDistM = Math.round(
+          Math.hypot(st.pizzaTargetWorldX - st.playerWorldX, st.pizzaTargetWorldZ - st.playerWorldZ)
+        );
+        const pDistText = pDistM >= 1000 ? `${(pDistM / 1000).toFixed(1)} км` : `${pDistM} м`;
+        const pLabel = `${st.pizzaTargetLabel || 'Заказ пиццы'} · ${pDistText}`;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(plx, ply);
+        ctx.lineTo(pzx, pzy);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.translate(pzx, pzy);
+        ctx.strokeStyle = `rgba(251, 146, 60, ${(1 - pulse) * 0.95})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = st.pizzaTargetPhase === 'delivering' ? '#f97316' : '#f59e0b';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(st.pizzaTargetPhase === 'delivering' ? 'ДОМ' : 'ПЦ', 0, 0.5);
+
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        const labelW = ctx.measureText(pLabel).width + 14;
+        ctx.fillStyle = 'rgba(30, 14, 6, 0.94)';
+        ctx.strokeStyle = 'rgba(251, 146, 60, 0.9)';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(-labelW * 0.5, 17, labelW, 18);
+        ctx.strokeRect(-labelW * 0.5, 17, labelW, 18);
+        ctx.fillStyle = '#ffedd5';
+        ctx.fillText(pLabel, 0, 26);
+        ctx.restore();
+      }
+
+      // 9C. Active Taxi Order Pin & Route Highlight
+      if (
+        st.taxiTargetActive &&
+        typeof st.taxiTargetWorldX === 'number' &&
+        typeof st.taxiTargetWorldZ === 'number'
+      ) {
+        const [tx, ty] = toScreen(st.taxiTargetWorldX, st.taxiTargetWorldZ);
+        const [plx, ply] = toScreen(st.playerWorldX, st.playerWorldZ);
+        const pulse = (performance.now() * 0.0017) % 1;
+        const tDistM = Math.round(
+          Math.hypot(st.taxiTargetWorldX - st.playerWorldX, st.taxiTargetWorldZ - st.playerWorldZ)
+        );
+        const tDistText = tDistM >= 1000 ? `${(tDistM / 1000).toFixed(1)} км` : `${tDistM} м`;
+        const isPickupSide =
+          st.taxiTargetPhase === 'to_pickup' || st.taxiTargetPhase === 'boarding';
+        const lineRgba = isPickupSide
+          ? 'rgba(234, 179, 8, 0.92)'
+          : 'rgba(56, 189, 248, 0.92)';
+        const tLabel = `${st.taxiTargetLabel || (isPickupSide ? 'Подача такси' : 'Высадка клиента')} · ${tDistText}`;
+
+        ctx.save();
+        ctx.strokeStyle = lineRgba;
+        ctx.lineWidth = 2.6;
+        ctx.setLineDash([7, 4]);
+        ctx.beginPath();
+        ctx.moveTo(plx, ply);
+        ctx.lineTo(tx, ty);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.translate(tx, ty);
+        ctx.strokeStyle = isPickupSide
+          ? `rgba(234, 179, 8, ${(1 - pulse) * 0.95})`
+          : `rgba(56, 189, 248, ${(1 - pulse) * 0.95})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.arc(0, 0, 10 + pulse * 18, 0, Math.PI * 2);
+        ctx.stroke();
+
+        ctx.fillStyle = isPickupSide ? '#eab308' : '#38bdf8';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 12.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.font = 'bold 10.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isPickupSide ? 'КЛ' : 'ТХ', 0, 0.5);
+
+        ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+        const labelW = ctx.measureText(tLabel).width + 14;
+        ctx.fillStyle = 'rgba(10, 14, 28, 0.94)';
+        ctx.strokeStyle = lineRgba;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(-labelW * 0.5, 17, labelW, 18);
+        ctx.strokeRect(-labelW * 0.5, 17, labelW, 18);
+        ctx.fillStyle = isPickupSide ? '#fef08a' : '#e0f2fe';
+        ctx.fillText(tLabel, 0, 26);
         ctx.restore();
       }
 
@@ -952,9 +1086,44 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
               }}
               className="px-3 py-1.5 rounded-md bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/50 text-xs font-semibold text-pink-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Найти {parkedVehicle.kind === 'marshrutka' ? 'маршрутку' : 'байк'}
+              Найти{' '}
+              {parkedVehicle.kind === 'marshrutka'
+                ? 'маршрутку'
+                : parkedVehicle.kind === 'taxi'
+                  ? 'такси'
+                  : 'байк'}
             </button>
           )}
+          {gpsRef.current.taxiTargetActive &&
+            typeof gpsRef.current.taxiTargetWorldX === 'number' &&
+            typeof gpsRef.current.taxiTargetWorldZ === 'number' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const tx = gpsRef.current.taxiTargetWorldX ?? 0;
+                  const tz = gpsRef.current.taxiTargetWorldZ ?? 0;
+                  focusLocation(tx, tz, null, 0.68);
+                }}
+                className="px-3 py-1.5 rounded-md bg-yellow-500/20 hover:bg-yellow-500/35 border border-yellow-400/55 text-xs font-semibold text-yellow-200 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Заказ такси · Цель
+              </button>
+            )}
+          {gpsRef.current.pizzaTargetActive &&
+            typeof gpsRef.current.pizzaTargetWorldX === 'number' &&
+            typeof gpsRef.current.pizzaTargetWorldZ === 'number' && (
+              <button
+                type="button"
+                onClick={() => {
+                  const px = gpsRef.current.pizzaTargetWorldX ?? 0;
+                  const pz = gpsRef.current.pizzaTargetWorldZ ?? 0;
+                  focusLocation(px, pz, null, 0.68);
+                }}
+                className="px-3 py-1.5 rounded-md bg-orange-500/20 hover:bg-orange-500/35 border border-orange-400/55 text-xs font-semibold text-orange-200 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Заказ пиццы · Цель
+              </button>
+            )}
           <button
             type="button"
             onClick={() => setShowTransitLines((prev) => !prev)}

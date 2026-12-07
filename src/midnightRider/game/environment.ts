@@ -61,6 +61,7 @@ export interface EnvironmentRig {
   enableEnvReflections: () => void;
   setSceneMode: (mode: GameScreenMode) => void;
   setInteriorMode: (active: boolean) => void;
+  setInteriorDarkMode: (dark: boolean) => void;
   setGarageNeon: (neonHex: string) => void;
   setWeatherPreset: (preset: WeatherPreset) => void;
   resolveRoadInfrastructureCollisions: (
@@ -2958,6 +2959,27 @@ export function buildNightCityEnvironment(
             allDone: true,
             doorShouldBeOpen: false,
           },
+    prepareTaxiPickupPassenger: (params) => {
+      ensureUrbanLifeReady().prepareTaxiPickupPassenger(params);
+    },
+    beginTaxiPassengerExchange: (params) => {
+      ensureUrbanLifeReady().beginTaxiPassengerExchange(params);
+    },
+    updateTaxiDoorTarget: (doorWorldX, doorWorldZ) => {
+      realUrbanLife?.updateTaxiDoorTarget(doorWorldX, doorWorldZ);
+    },
+    cancelTaxiPassengerExchange: () => {
+      realUrbanLife?.cancelTaxiPassengerExchange();
+    },
+    getTaxiPassengerExchangeStatus: () =>
+      realUrbanLife
+        ? realUrbanLife.getTaxiPassengerExchangeStatus()
+        : {
+            active: false,
+            mode: 'none',
+            allDone: true,
+            doorShouldBeOpen: false,
+          },
     setPlayerHomeDoorOpen: (open: boolean) => {
       realUrbanLife?.setPlayerHomeDoorOpen(open);
     },
@@ -3704,22 +3726,48 @@ export function buildNightCityEnvironment(
     }
   };
 
+  let interiorDarkActive = false;
+
+  const syncInteriorEnvironmentLights = () => {
+    if (!interiorModeActive) return;
+    if (interiorDarkActive) {
+      scene.environmentIntensity = 0.08;
+      ambientLight.color.setHex(0x0c0e1d);
+      ambientLight.intensity = 0.14;
+      hemiLight.color.setHex(0x2e3f6e);
+      hemiLight.groundColor.setHex(0x080a12);
+      hemiLight.intensity = 0.15;
+    } else {
+      scene.environmentIntensity = 0.34;
+      ambientLight.color.setHex(0x221b3e);
+      ambientLight.intensity = 0.68;
+      hemiLight.color.setHex(0xdce6ff);
+      hemiLight.groundColor.setHex(0x3a2b22);
+      hemiLight.intensity = 0.62;
+    }
+  };
+
   const setInteriorMode = (active: boolean) => {
     interiorModeActive = active;
     if (active) {
       garageGroup.visible = false;
       highwayGroup.visible = false;
       scene.environment = envReflectionsEnabled ? studioEnvTex : null;
-      scene.environmentIntensity = 0.34;
-      hemiLight.color.setHex(0xdce6ff);
-      hemiLight.groundColor.setHex(0x3a2b22);
-      hemiLight.intensity = 0.62;
+      syncInteriorEnvironmentLights();
       bgColor.setHex(0x060913);
       fog.color.setHex(0x060913);
       fog.density = 0.004;
     } else {
+      ambientLight.color.setHex(0x221b3e);
+      ambientLight.intensity = 0.68;
+      scene.environmentIntensity = 1.0;
       setSceneMode('highway');
     }
+  };
+
+  const setInteriorDarkMode = (dark: boolean) => {
+    interiorDarkActive = dark;
+    syncInteriorEnvironmentLights();
   };
 
   const setWeatherPreset = (preset: WeatherPreset) => {
@@ -4191,6 +4239,7 @@ export function buildNightCityEnvironment(
     enableEnvReflections,
     setSceneMode,
     setInteriorMode,
+    setInteriorDarkMode,
     setGarageNeon,
     setWeatherPreset,
     resolveRoadInfrastructureCollisions,

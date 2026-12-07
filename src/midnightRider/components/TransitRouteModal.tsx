@@ -362,7 +362,7 @@ export const TransitResultModal: React.FC<TransitResultModalProps> = ({
             onClick={() => onRepeatRoute(summary.routeId)}
             className="min-h-[44px] px-5 py-2 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold whitespace-nowrap cursor-pointer"
           >
-            Начать задание
+            Повторить
           </button>
         </div>
       </div>

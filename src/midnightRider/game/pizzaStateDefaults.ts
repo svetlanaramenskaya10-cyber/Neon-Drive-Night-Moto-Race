@@ -1,6 +1,6 @@
 import { WeatherPreset } from './types';
 
-export type PizzaOrderType = 'standard' | 'express' | 'night' | 'bad_weather';
+export type PizzaOrderType = 'standard' | 'express' | 'night' | 'bad_weather' | 'far_district';
 export type PizzaDeliveryPhase = 'picking_up' | 'delivering';
 export type PizzaDeliveryGrade = 'S' | 'A' | 'B' | 'C';
 export type PizzeriaId = 'napoli' | 'roma' | 'milano' | 'tokyo';
@@ -48,6 +48,9 @@ export interface ActivePizzaOrder {
   integrityPct: number;
   impactCount: number;
   nearMissesInRun: number;
+  distanceTraveledM: number;
+  drivingTimeSec: number;
+  peakSpeedKmh: number;
   baseCredits: number;
   weatherModeAtAccept: WeatherPreset;
   startedAt: number;
@@ -184,6 +187,15 @@ export const ORDER_TYPE_META: Record<
     timeMult: 1.05,
     heatDecayPerSec: 0.68,
   },
+  far_district: {
+    label: 'Заказ в отдалённый район',
+    shortLabel: 'Дальний район',
+    payoutMult: 1.75,
+    repMult: 1.55,
+    xpMult: 1.6,
+    timeMult: 1.28,
+    heatDecayPerSec: 0.34,
+  },
 };
 
 export const PIZZA_CAREER_RANKS: PizzaCareerRankDef[] = [
@@ -274,6 +286,7 @@ export function createDefaultPizzaProfessionState(): PizzaProfessionState {
       express: 0,
       night: 0,
       bad_weather: 0,
+      far_district: 0,
     },
     completedPointIds: [],
     pizzeriaReputations: createDefaultPizzeriaReputations(),
@@ -323,6 +336,7 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
     express: Math.floor(num(r.completedOrdersByType?.express, 0)),
     night: Math.floor(num(r.completedOrdersByType?.night, 0)),
     bad_weather: Math.floor(num(r.completedOrdersByType?.bad_weather, 0)),
+    far_district: Math.floor(num(r.completedOrdersByType?.far_district, 0)),
   };
 
   const validPointIds = new Set(PIZZA_DELIVERY_POINT_IDS);
@@ -403,7 +417,10 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
           targetTitle: item.targetTitle,
           clientName: typeof item.clientName === 'string' ? item.clientName : 'Жилец дома',
           type:
-            item.type === 'express' || item.type === 'night' || item.type === 'bad_weather'
+            item.type === 'express' ||
+            item.type === 'night' ||
+            item.type === 'bad_weather' ||
+            item.type === 'far_district'
               ? item.type
               : 'standard',
           isAgencyVip: Boolean(item.isAgencyVip),
@@ -426,7 +443,10 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
     const pizzeriaId = normPizzeriaId(ao.pizzeriaId);
     const pointId = normPointId(ao.targetPointId);
     const orderType: PizzaOrderType =
-      ao.type === 'express' || ao.type === 'night' || ao.type === 'bad_weather'
+      ao.type === 'express' ||
+      ao.type === 'night' ||
+      ao.type === 'bad_weather' ||
+      ao.type === 'far_district'
         ? ao.type
         : 'standard';
     const maxTimeSec = Math.max(25, Math.floor(num(ao.maxTimeSec, 75)));
@@ -452,6 +472,9 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
       integrityPct: Math.min(100, Math.max(0, num(ao.integrityPct, 100))),
       impactCount: Math.floor(num(ao.impactCount, 0)),
       nearMissesInRun: Math.floor(num(ao.nearMissesInRun, 0)),
+      distanceTraveledM: num(ao.distanceTraveledM, 0),
+      drivingTimeSec: num(ao.drivingTimeSec, 0),
+      peakSpeedKmh: num(ao.peakSpeedKmh, 0),
       baseCredits: Math.max(15, Math.floor(num(ao.baseCredits, 35))),
       weatherModeAtAccept:
         ao.weatherModeAtAccept === 'wet' ||

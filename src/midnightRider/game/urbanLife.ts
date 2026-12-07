@@ -272,6 +272,13 @@ export interface MarshrutkaStopExchangeStatus {
   doorShouldBeOpen: boolean;
 }
 
+export interface TaxiPassengerExchangeStatus {
+  active: boolean;
+  mode: 'none' | 'waiting_pickup' | 'boarding' | 'alighting';
+  allDone: boolean;
+  doorShouldBeOpen: boolean;
+}
+
 export interface UrbanLifeRig {
   parkedVehicles: ParkedCurbVehicle[];
   humanColliders: HumanActorCollider[];
@@ -336,6 +343,24 @@ export interface UrbanLifeRig {
   updateMarshrutkaDoorTarget: (doorWorldX: number, doorWorldZ: number) => void;
   cancelMarshrutkaStopExchange: () => void;
   getMarshrutkaStopExchangeStatus: () => MarshrutkaStopExchangeStatus;
+  prepareTaxiPickupPassenger: (params: {
+    pickupWorldX: number;
+    pickupWorldZ: number;
+    pickupHeadingYaw: number;
+    charKind: CharacterKind;
+    seed: number;
+  }) => void;
+  beginTaxiPassengerExchange: (params: {
+    mode: 'boarding' | 'alighting';
+    doorWorldX: number;
+    doorWorldZ: number;
+    headingYaw: number;
+    charKind: CharacterKind;
+    seed: number;
+  }) => void;
+  updateTaxiDoorTarget: (doorWorldX: number, doorWorldZ: number) => void;
+  cancelTaxiPassengerExchange: () => void;
+  getTaxiPassengerExchangeStatus: () => TaxiPassengerExchangeStatus;
   setPlayerHomeDoorOpen: (open: boolean) => void;
   dispose: () => void;
 }
@@ -6022,6 +6047,153 @@ export function buildUrbanLifeRig(
       doorShouldBeOpen: !allDone,
     };
   };
+
+  /* --- 3D Taxi Passenger Waiting, Boarding & Alighting Pool --- */
+  const taxiActorCache = new Map<string, ArticulatedHuman>();
+  const getOrCreateTaxiActor = (kind: CharacterKind, seed: number): ArticulatedHuman => {
+    const key = `${kind}_${seed % 29}`;
+    let existing = taxiActorCache.get(key);
+    if (!existing) {
+      existing = createDetailedCharacter({
+        kind,
+        seed,
+        leftProp: kind === 'student' ? 'none' : 'phone',
+        rightProp: 'none',
+        hasBackpack: kind === 'student',
+        seated: false,
+      });
+      existing.group.visible = false;
+      highwayGroup.add(existing.group);
+      taxiActorCache.set(key, existing);
+    }
+    return existing;
+  };
+
+  const taxiExchangeState = {
+    active: false,
+    mode: 'none' as 'none' | 'waiting_pickup' | 'boarding' | 'alighting',
+    fig: null as ArticulatedHuman | null,
+    worldX: 0,
+    worldZ: 0,
+    targetX: 0,
+    targetZ: 0,
+    doorWorldX: 0,
+    doorWorldZ: 0,
+    yaw: 0,
+    stridePhase: 0,
+    allDone: true,
+    lingerSec: 0,
+  };
+
+  const hideAllTaxiActors = () => {
+    for (const f of taxiActorCache.values()) {
+      f.group.visible = false;
+    }
+  };
+
+  const prepareTaxiPickupPassenger = (params: {
+    pickupWorldX: number;
+    pickupWorldZ: number;
+    pickupHeadingYaw: number;
+    charKind: CharacterKind;
+    seed: number;
+  }) => {
+    hideAllTaxiActors();
+    const fig = getOrCreateTaxiActor(params.charKind, params.seed);
+    const rightX = Math.cos(params.pickupHeadingYaw);
+    const rightZ = -Math.sin(params.pickupHeadingYaw);
+    const waitX = params.pickupWorldX + rightX * 3.8;
+    const waitZ = params.pickupWorldZ + rightZ * 3.8;
+    taxiExchangeState.active = true;
+    taxiExchangeState.mode = 'waiting_pickup';
+    taxiExchangeState.fig = fig;
+    taxiExchangeState.worldX = waitX;
+    taxiExchangeState.worldZ = waitZ;
+    taxiExchangeState.doorWorldX = params.pickupWorldX;
+    taxiExchangeState.doorWorldZ = params.pickupWorldZ;
+    taxiExchangeState.yaw = Math.atan2(
+      params.pickupWorldX - waitX,
+      params.pickupWorldZ - waitZ
+    );
+    taxiExchangeState.stridePhase = 0;
+    taxiExchangeState.allDone = false;
+    taxiExchangeState.lingerSec = 0;
+    fig.group.position.set(waitX, SIDEWALK_ELEVATION + 0.015, waitZ);
+    fig.group.rotation.set(0, taxiExchangeState.yaw, 0);
+    fig.group.visible = true;
+  };
+
+  const beginTaxiPassengerExchange = (params: {
+    mode: 'boarding' | 'alighting';
+    doorWorldX: number;
+    doorWorldZ: number;
+    headingYaw: number;
+    charKind: CharacterKind;
+    seed: number;
+  }) => {
+    hideAllTaxiActors();
+    const fig = getOrCreateTaxiActor(params.charKind, params.seed);
+    taxiExchangeState.fig = fig;
+    taxiExchangeState.active = true;
+    taxiExchangeState.mode = params.mode;
+    taxiExchangeState.doorWorldX = params.doorWorldX;
+    taxiExchangeState.doorWorldZ = params.doorWorldZ;
+    taxiExchangeState.stridePhase = 0;
+    taxiExchangeState.allDone = false;
+    taxiExchangeState.lingerSec = 1.1;
+
+    const rightX = Math.cos(params.headingYaw);
+    const rightZ = -Math.sin(params.headingYaw);
+
+    if (params.mode === 'boarding') {
+      if (
+        Math.hypot(
+          taxiExchangeState.worldX - params.doorWorldX,
+          taxiExchangeState.worldZ - params.doorWorldZ
+        ) > 12
+      ) {
+        taxiExchangeState.worldX = params.doorWorldX + rightX * 3.5;
+        taxiExchangeState.worldZ = params.doorWorldZ + rightZ * 3.5;
+      }
+      taxiExchangeState.targetX = params.doorWorldX;
+      taxiExchangeState.targetZ = params.doorWorldZ;
+      fig.group.visible = true;
+    } else {
+      taxiExchangeState.worldX = params.doorWorldX;
+      taxiExchangeState.worldZ = params.doorWorldZ;
+      taxiExchangeState.targetX = params.doorWorldX + rightX * 3.8;
+      taxiExchangeState.targetZ = params.doorWorldZ + rightZ * 3.8;
+      fig.group.position.set(params.doorWorldX, 0.04, params.doorWorldZ);
+      fig.group.visible = true;
+    }
+  };
+
+  const updateTaxiDoorTarget = (doorWorldX: number, doorWorldZ: number) => {
+    taxiExchangeState.doorWorldX = doorWorldX;
+    taxiExchangeState.doorWorldZ = doorWorldZ;
+    if (taxiExchangeState.mode === 'boarding') {
+      taxiExchangeState.targetX = doorWorldX;
+      taxiExchangeState.targetZ = doorWorldZ;
+    }
+  };
+
+  const cancelTaxiPassengerExchange = () => {
+    taxiExchangeState.active = false;
+    taxiExchangeState.mode = 'none';
+    taxiExchangeState.allDone = true;
+    taxiExchangeState.fig = null;
+    hideAllTaxiActors();
+  };
+
+  const getTaxiPassengerExchangeStatus = (): TaxiPassengerExchangeStatus => ({
+    active: taxiExchangeState.active,
+    mode: taxiExchangeState.mode,
+    allDone: taxiExchangeState.allDone,
+    doorShouldBeOpen:
+      taxiExchangeState.active &&
+      (taxiExchangeState.mode === 'boarding' || taxiExchangeState.mode === 'alighting') &&
+      !taxiExchangeState.allDone,
+  });
 
   /* --- 3D Transit Terminal Stations («КОНЕЧНАЯ СТАНЦИЯ • ЭЛЕКТРОННОЕ ТАБЛО ОТПРАВЛЕНИЯ») --- */
   const terminalArchGeo = getOrBakeParts('transit_terminal_arch_v1', () => [
@@ -21673,6 +21845,84 @@ export function buildUrbanLifeRig(
         }
       }
     }
+
+    // 8D. Taxi Passenger Scene (Waiting wave -> Boarding walk -> Alighting walk)
+    if (taxiExchangeState.active && taxiExchangeState.fig) {
+      const f = taxiExchangeState.fig;
+      if (taxiExchangeState.mode === 'waiting_pickup') {
+        f.group.visible = true;
+        applyAnatomicalStandLegs(f);
+        f.rightArm.rotation.x = -2.2 + Math.sin(elapsedSec * 5.2) * 0.28;
+        f.rightArm.rotation.z = -0.32;
+        f.rightForearm.rotation.x = -0.38;
+        f.headGroup.rotation.y = Math.sin(elapsedSec * 1.4) * 0.25;
+      } else if (taxiExchangeState.mode === 'boarding') {
+        const dx = taxiExchangeState.doorWorldX - taxiExchangeState.worldX;
+        const dz = taxiExchangeState.doorWorldZ - taxiExchangeState.worldZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist <= 0.55) {
+          taxiExchangeState.allDone = true;
+          f.group.visible = false;
+        } else {
+          const inv = 1 / dist;
+          const step = Math.min(dist, 1.85 * dt);
+          taxiExchangeState.worldX += dx * inv * step;
+          taxiExchangeState.worldZ += dz * inv * step;
+          taxiExchangeState.yaw = Math.atan2(dx * inv, dz * inv);
+          taxiExchangeState.stridePhase += dt * 7.6;
+          const groundH = Math.max(0.02, Math.min(SIDEWALK_ELEVATION + 0.015, dist * 0.06));
+          f.group.position.set(taxiExchangeState.worldX, groundH, taxiExchangeState.worldZ);
+          f.group.rotation.set(0, taxiExchangeState.yaw, 0);
+          f.group.visible = true;
+          const sw = Math.sin(taxiExchangeState.stridePhase) * 0.44;
+          applyAnatomicalWalkLegs(f, taxiExchangeState.stridePhase, 0.42, 0.68);
+          f.leftArm.rotation.x = f.restLeftArmX + sw * 0.34;
+          f.rightArm.rotation.x = f.restRightArmX - sw * 0.34;
+          f.leftArm.rotation.z = f.restLeftArmZ;
+          f.rightArm.rotation.z = f.restRightArmZ;
+          f.leftForearm.rotation.x = f.restLeftForearmX;
+          f.rightForearm.rotation.x = f.restRightForearmX;
+        }
+      } else if (taxiExchangeState.mode === 'alighting') {
+        const dx = taxiExchangeState.targetX - taxiExchangeState.worldX;
+        const dz = taxiExchangeState.targetZ - taxiExchangeState.worldZ;
+        const dist = Math.hypot(dx, dz);
+        if (dist > 0.25) {
+          const inv = 1 / dist;
+          const step = Math.min(dist, 1.7 * dt);
+          taxiExchangeState.worldX += dx * inv * step;
+          taxiExchangeState.worldZ += dz * inv * step;
+          taxiExchangeState.yaw = Math.atan2(dx * inv, dz * inv);
+          taxiExchangeState.stridePhase += dt * 7.4;
+          const walkedDist = Math.hypot(
+            taxiExchangeState.worldX - taxiExchangeState.doorWorldX,
+            taxiExchangeState.worldZ - taxiExchangeState.doorWorldZ
+          );
+          if (walkedDist > 1.85) {
+            taxiExchangeState.allDone = true;
+          }
+          const curbLift = Math.min(SIDEWALK_ELEVATION + 0.02, 0.02 + walkedDist * 0.08);
+          f.group.position.set(taxiExchangeState.worldX, curbLift, taxiExchangeState.worldZ);
+          f.group.rotation.set(0, taxiExchangeState.yaw, 0);
+          f.group.visible = true;
+          const sw = Math.sin(taxiExchangeState.stridePhase) * 0.44;
+          applyAnatomicalWalkLegs(f, taxiExchangeState.stridePhase, 0.42, 0.68);
+          f.leftArm.rotation.x = f.restLeftArmX + sw * 0.34;
+          f.rightArm.rotation.x = f.restRightArmX - sw * 0.34;
+          f.leftForearm.rotation.x = f.restLeftForearmX;
+          f.rightForearm.rotation.x = f.restRightForearmX;
+        } else {
+          taxiExchangeState.allDone = true;
+          taxiExchangeState.lingerSec -= dt;
+          applyAnatomicalStandLegs(f);
+          f.headGroup.rotation.y = Math.sin(elapsedSec * 1.1) * 0.25;
+          if (taxiExchangeState.lingerSec <= 0) {
+            f.group.visible = false;
+            taxiExchangeState.active = false;
+          }
+        }
+      }
+    }
   };
 
   const resolveOrientedBox2D = (
@@ -21862,6 +22112,11 @@ export function buildUrbanLifeRig(
     updateMarshrutkaDoorTarget,
     cancelMarshrutkaStopExchange,
     getMarshrutkaStopExchangeStatus,
+    prepareTaxiPickupPassenger,
+    beginTaxiPassengerExchange,
+    updateTaxiDoorTarget,
+    cancelTaxiPassengerExchange,
+    getTaxiPassengerExchangeStatus,
     setPlayerHomeDoorOpen: (open: boolean) => {
       playerHomeDoorOpenOverride = open;
     },

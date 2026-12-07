@@ -214,6 +214,11 @@ class PortalBridge {
         ...unified.nightMotoRaceState,
         selectedBike: motoProfile.selectedBike,
         tuningCredits: motoProfile.tuningCredits,
+        bikeFuelLiters: motoProfile.bikeFuelLiters,
+        marshrutkaFuelLiters: motoProfile.marshrutkaFuelLiters,
+        taxiFuelLiters: motoProfile.taxiFuelLiters,
+        totalFuelSpentUsd: motoProfile.totalFuelSpentUsd,
+        totalRoadsideSpentUsd: motoProfile.totalRoadsideSpentUsd,
         bikePaints: { ...motoProfile.bikePaints },
         ownedTires: [...motoProfile.ownedTires],
         equippedTire: motoProfile.equippedTire,
@@ -231,15 +236,26 @@ class PortalBridge {
         missionState: JSON.parse(JSON.stringify(motoProfile.missionState)),
         professionState: {
           currentProfession:
-            motoProfile.pizzaState?.activeOrder ||
-            motoProfile.pizzaState?.deliveryAgency?.unlocked
-              ? 'pizza_delivery'
-              : unified.nightMotoRaceState.professionState?.currentProfession || null,
+            motoProfile.careerState?.activeTaxiOrder
+              ? 'taxi_driver'
+              : motoProfile.careerState?.activeTransitShift
+                ? motoProfile.careerState.activeTransitShift.professionId
+                : motoProfile.pizzaState?.activeOrder ||
+                    motoProfile.pizzaState?.deliveryAgency?.unlocked
+                  ? 'pizza_delivery'
+                  : unified.nightMotoRaceState.professionState?.currentProfession || null,
           reputation: {
             ...(unified.nightMotoRaceState.professionState?.reputation || {}),
             pizza_delivery: motoProfile.pizzaState?.reputation || 0,
+            marshrutka_driver:
+              motoProfile.careerState?.reputation?.byProfession?.marshrutka_driver ?? 0,
+            taxi_driver:
+              motoProfile.careerState?.reputation?.byProfession?.taxi_driver ?? 0,
           },
           pizzaDelivery: JSON.parse(JSON.stringify(motoProfile.pizzaState)),
+          careerData: motoProfile.careerState
+            ? JSON.parse(JSON.stringify(motoProfile.careerState))
+            : unified.nightMotoRaceState.professionState?.careerData,
         },
       },
       settings: {
@@ -271,6 +287,23 @@ class PortalBridge {
     // Step 2 compaction: drop slot history arrays, retain 100% of active progress
     container.motoSlots = [];
     container.slots = [];
+    if (measureUtf8Bytes(JSON.stringify(envelope)) <= MAX_SAVE_PAYLOAD_BYTES) {
+      return container;
+    }
+
+    // Step 2b compaction: trim historical mission snapshots in careerData while keeping active shifts, stats & XP intact
+    const cd = container.nightMotoRaceState.professionState?.careerData;
+    if (cd) {
+      if (Array.isArray(cd.history)) {
+        cd.history = cd.history.slice(0, 10).map((item) => ({
+          ...item,
+          jobSnapshot: undefined,
+        }));
+      }
+      if (Array.isArray(cd.claimedMissionIds)) {
+        cd.claimedMissionIds = cd.claimedMissionIds.slice(-24);
+      }
+    }
     if (measureUtf8Bytes(JSON.stringify(envelope)) <= MAX_SAVE_PAYLOAD_BYTES) {
       return container;
     }

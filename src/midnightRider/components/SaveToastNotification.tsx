@@ -27,6 +27,20 @@ export const REASON_LABELS: Record<string, string> = {
   pizza_order_abandoned: 'Заказ пиццы отменён',
   pizza_agency_founded: 'Открыта своя служба доставки · автослот обновлён',
   pizza_agency_payout: 'Выплата дивидендов службы доставки',
+  profession_selected: 'Выбрана профессия в карьере',
+  career_skill_upgraded: 'Повышен навык профессии',
+  marshrutka_shift_started: 'Начат рейс маршрутного такси',
+  marshrutka_shift_cancelled: 'Рейс маршрутки отменён',
+  career_shift_completed: 'Рейс профессии завершён · автослот обновлён',
+  career_mission_started: 'Начато задание профессии',
+  career_mission_completed: 'Задание выполнено · автослот обновлён',
+  career_mission_failed: 'Задание провалено',
+  career_mission_cancelled: 'Отказ от задания',
+  taxi_order_accepted: 'Принят заказ такси · подача к клиенту',
+  taxi_order_picked_up: 'Пассажир в такси · таксометр запущен',
+  taxi_order_completed: 'Заказ такси выполнен · автослот обновлён',
+  taxi_order_failed: 'Заказ такси не выполнен',
+  taxi_order_abandoned: 'Заказ такси отменён',
   credits_banked: 'Начисление USD ($)',
   fuel_refilled: 'Заправка на АЗС (чек)',
   roadside_assistance: 'Техпомощь на дороге',
@@ -106,7 +120,7 @@ export const SaveToastNotification: React.FC = () => {
 
   return (
     <div
-      className="pointer-events-none fixed bottom-14 sm:bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-2 bg-[#050811]/95 border border-cyan-400/40 text-slate-200 shadow-2xl backdrop-blur-md transition-all duration-200 font-mono whitespace-nowrap"
+      className="pointer-events-none fixed bottom-14 sm:bottom-4 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2.5 px-3.5 py-2 bg-[#050811]/95 border border-cyan-400/40 text-slate-200 shadow-2xl transition-all duration-200 font-mono whitespace-nowrap"
       style={{
         boxShadow: '0 4px 20px rgba(0, 0, 0, 0.75), 0 0 12px rgba(6, 182, 212, 0.22)',
       }}

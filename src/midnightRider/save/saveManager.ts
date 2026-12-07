@@ -37,6 +37,7 @@ import { unifiedSaveAdapter } from '../../save/unifiedSaveAdapter';
 import {
   BIKE_FUEL_MAX_LITERS,
   MARSHRUTKA_FUEL_MAX_LITERS,
+  TAXI_FUEL_MAX_LITERS,
 } from '../game/economy';
 
 export const PRIMARY_KEY = 'neon_overdrive_save_schema_v2';
@@ -59,6 +60,7 @@ export interface SaveProfileV2 {
   tuningCredits: number;
   bikeFuelLiters: number;
   marshrutkaFuelLiters: number;
+  taxiFuelLiters: number;
   totalFuelSpentUsd: number;
   totalRoadsideSpentUsd: number;
   ownedTires: TireCompoundId[];
@@ -96,6 +98,7 @@ export interface NightMotoSaveSlot {
     dateFormatted: string;
     timeFormatted: string;
     missionTitle?: string;
+    careerSummary?: string;
   };
   profile: SaveProfileV2;
 }
@@ -177,6 +180,7 @@ export function createDefaultSaveProfile(): SaveProfileV2 {
     tuningCredits: 3500,
     bikeFuelLiters: BIKE_FUEL_MAX_LITERS,
     marshrutkaFuelLiters: MARSHRUTKA_FUEL_MAX_LITERS,
+    taxiFuelLiters: TAXI_FUEL_MAX_LITERS,
     totalFuelSpentUsd: 0,
     totalRoadsideSpentUsd: 0,
     ownedTires: ['street_sport'],
@@ -253,6 +257,9 @@ class AtomicSaveManager {
       Boolean(current.pizzaState?.activeOrder) ||
       (current.pizzaState?.totalDeliveries || 0) > 0 ||
       (current.pizzaState?.rank || 1) > 1 ||
+      Boolean(current.careerState?.activeTransitShift) ||
+      Boolean(current.careerState?.activeTaxiOrder) ||
+      (current.careerState?.reputation?.cityReputation || 0) > 0 ||
       (current.careerState?.history?.length || 0) > 0 ||
       slots.length > 0
     );
@@ -351,6 +358,13 @@ class AtomicSaveManager {
                     Math.min(MARSHRUTKA_FUEL_MAX_LITERS, Math.round(p.marshrutkaFuelLiters * 100) / 100)
                   )
                 : MARSHRUTKA_FUEL_MAX_LITERS,
+            taxiFuelLiters:
+              typeof p.taxiFuelLiters === 'number' && Number.isFinite(p.taxiFuelLiters)
+                ? Math.max(
+                    0,
+                    Math.min(TAXI_FUEL_MAX_LITERS, Math.round(p.taxiFuelLiters * 100) / 100)
+                  )
+                : TAXI_FUEL_MAX_LITERS,
             totalFuelSpentUsd:
               typeof p.totalFuelSpentUsd === 'number' && Number.isFinite(p.totalFuelSpentUsd)
                 ? Math.max(0, Math.round(p.totalFuelSpentUsd * 100) / 100)
@@ -426,6 +440,13 @@ class AtomicSaveManager {
                   Math.min(MARSHRUTKA_FUEL_MAX_LITERS, Math.round(moto.marshrutkaFuelLiters * 100) / 100)
                 )
               : MARSHRUTKA_FUEL_MAX_LITERS,
+          taxiFuelLiters:
+            typeof moto.taxiFuelLiters === 'number' && Number.isFinite(moto.taxiFuelLiters)
+              ? Math.max(
+                  0,
+                  Math.min(TAXI_FUEL_MAX_LITERS, Math.round(moto.taxiFuelLiters * 100) / 100)
+                )
+              : TAXI_FUEL_MAX_LITERS,
           totalFuelSpentUsd:
             typeof moto.totalFuelSpentUsd === 'number' && Number.isFinite(moto.totalFuelSpentUsd)
               ? Math.max(0, Math.round(moto.totalFuelSpentUsd * 100) / 100)
@@ -521,6 +542,7 @@ class AtomicSaveManager {
       unified.nightMotoRaceState.tuningCredits = profile.tuningCredits;
       unified.nightMotoRaceState.bikeFuelLiters = profile.bikeFuelLiters;
       unified.nightMotoRaceState.marshrutkaFuelLiters = profile.marshrutkaFuelLiters;
+      unified.nightMotoRaceState.taxiFuelLiters = profile.taxiFuelLiters;
       unified.nightMotoRaceState.totalFuelSpentUsd = profile.totalFuelSpentUsd;
       unified.nightMotoRaceState.totalRoadsideSpentUsd = profile.totalRoadsideSpentUsd;
       unified.nightMotoRaceState.stats.bestDistance = profile.bestDistance;
@@ -549,13 +571,6 @@ class AtomicSaveManager {
       unified.nightMotoRaceState.professionState.pizzaDelivery = JSON.parse(
         JSON.stringify(cleanPizza)
       );
-      unified.nightMotoRaceState.professionState.reputation = {
-        ...(unified.nightMotoRaceState.professionState.reputation || {}),
-        pizza_delivery: cleanPizza.reputation,
-      };
-      if (cleanPizza.activeOrder || cleanPizza.deliveryAgency.unlocked) {
-        unified.nightMotoRaceState.professionState.currentProfession = 'pizza_delivery';
-      }
       const cleanCareer = sanitizeCareerSaveData(
         profile.careerState ??
           migratePizzaAndMissionsToCareer(
@@ -565,6 +580,17 @@ class AtomicSaveManager {
             cloudSaveAdapter.getSession()
           )
       );
+      unified.nightMotoRaceState.professionState.reputation = {
+        ...(unified.nightMotoRaceState.professionState.reputation || {}),
+        pizza_delivery: cleanPizza.reputation,
+      };
+      if (cleanCareer.activeTaxiOrder) {
+        unified.nightMotoRaceState.professionState.currentProfession = 'taxi_driver';
+      } else if (cleanCareer.activeTransitShift) {
+        unified.nightMotoRaceState.professionState.currentProfession = cleanCareer.activeTransitShift.professionId;
+      } else if (cleanPizza.activeOrder || cleanPizza.deliveryAgency.unlocked) {
+        unified.nightMotoRaceState.professionState.currentProfession = 'pizza_delivery';
+      }
       unified.nightMotoRaceState.professionState.careerData = JSON.parse(
         JSON.stringify(cleanCareer)
       );
@@ -572,6 +598,7 @@ class AtomicSaveManager {
         ...(unified.nightMotoRaceState.professionState.reputation || {}),
         pizza_delivery: cleanPizza.reputation,
         marshrutka_driver: cleanCareer.reputation.byProfession.marshrutka_driver ?? 0,
+        taxi_driver: cleanCareer.reputation.byProfession.taxi_driver ?? 0,
       };
       unified.settings.soundMuted = !profile.settings.soundEnabled;
       unified.settings.musicMuted = !profile.settings.musicEnabled;
@@ -679,6 +706,17 @@ class AtomicSaveManager {
               )
             )
           : MARSHRUTKA_FUEL_MAX_LITERS,
+      taxiFuelLiters:
+        typeof rawProfile.taxiFuelLiters === 'number' &&
+        Number.isFinite(rawProfile.taxiFuelLiters)
+          ? Math.max(
+              0,
+              Math.min(
+                TAXI_FUEL_MAX_LITERS,
+                Math.round(rawProfile.taxiFuelLiters * 100) / 100
+              )
+            )
+          : TAXI_FUEL_MAX_LITERS,
       totalFuelSpentUsd:
         typeof rawProfile.totalFuelSpentUsd === 'number' && Number.isFinite(rawProfile.totalFuelSpentUsd)
           ? Math.max(0, Math.round(rawProfile.totalFuelSpentUsd * 100) / 100)
@@ -782,16 +820,19 @@ class AtomicSaveManager {
         reason === 'mission_completed' ||
         reason === 'pizza_order_delivered' ||
         reason === 'pizza_agency_founded' ||
-        reason === 'career_shift_completed'
+        reason === 'career_shift_completed' ||
+        reason === 'taxi_order_completed'
       ) {
         const autoLabel =
           reason === 'pizza_agency_founded'
             ? 'Открыта своя служба доставки'
             : reason === 'pizza_order_delivered'
               ? 'Доставка пиццы выполнена'
-              : reason === 'career_shift_completed'
-                ? 'Рейс маршрутки завершён'
-                : 'Городской контракт выполнен';
+              : reason === 'taxi_order_completed'
+                ? 'Заказ такси выполнен'
+                : reason === 'career_shift_completed'
+                  ? 'Рейс маршрутки завершён'
+                  : 'Городской контракт выполнен';
         this.upsertMissionAutosaveSlot(autoLabel, current);
       }
     } else {
@@ -919,6 +960,23 @@ class AtomicSaveManager {
     const existing = this.listSlots();
     const cleanMission = missionTitle?.trim();
 
+    const careerSummary = (() => {
+      const c = current.careerState;
+      if (!c) return undefined;
+      if (c.activeTaxiOrder) {
+        return `Активный заказ такси (${c.activeTaxiOrder.tierLabel})`;
+      }
+      if (c.activeTransitShift) {
+        return `Активный рейс маршрутки ${c.activeTransitShift.routeNumber}`;
+      }
+      const rep = c.reputation?.cityReputation || 0;
+      const done =
+        (c.progressByProfession?.pizza_courier?.completedJobs || 0) +
+        (c.progressByProfession?.marshrutka_driver?.completedJobs || 0) +
+        (c.progressByProfession?.taxi_driver?.completedJobs || 0);
+      return done > 0 || rep > 0 ? `Карьера: ${done} зак. · Реп. ${rep}` : undefined;
+    })();
+
     const autosaveSlot: NightMotoSaveSlot = {
       id: MISSION_AUTOSAVE_SLOT_ID,
       name: 'Автосохранение',
@@ -933,6 +991,7 @@ class AtomicSaveManager {
         dateFormatted,
         timeFormatted,
         missionTitle: cleanMission || 'Миссия пройдена',
+        careerSummary,
       },
       profile: JSON.parse(JSON.stringify(current)),
     };
@@ -986,6 +1045,23 @@ class AtomicSaveManager {
     const cleanName =
       name?.trim() || `Слот #${manualCount + 1} (${bikeSpec.name})`;
 
+    const slotCareerSummary = (() => {
+      const c = current.careerState;
+      if (!c) return undefined;
+      if (c.activeTaxiOrder) {
+        return `Активный заказ такси (${c.activeTaxiOrder.tierLabel})`;
+      }
+      if (c.activeTransitShift) {
+        return `Активный рейс маршрутки ${c.activeTransitShift.routeNumber}`;
+      }
+      const rep = c.reputation?.cityReputation || 0;
+      const done =
+        (c.progressByProfession?.pizza_courier?.completedJobs || 0) +
+        (c.progressByProfession?.marshrutka_driver?.completedJobs || 0) +
+        (c.progressByProfession?.taxi_driver?.completedJobs || 0);
+      return done > 0 || rep > 0 ? `Карьера: ${done} зак. · Реп. ${rep}` : undefined;
+    })();
+
     const slot: NightMotoSaveSlot = {
       id: `moto_slot_${now}_${Math.random().toString(36).substring(2, 7)}`,
       name: cleanName,
@@ -999,6 +1075,7 @@ class AtomicSaveManager {
         totalNearMisses: current.totalNearMisses,
         dateFormatted,
         timeFormatted,
+        careerSummary: slotCareerSummary,
       },
       profile: JSON.parse(JSON.stringify(current)),
     };
@@ -1225,6 +1302,17 @@ class AtomicSaveManager {
                 )
               )
             : MARSHRUTKA_FUEL_MAX_LITERS,
+        taxiFuelLiters:
+          typeof rawProfile.taxiFuelLiters === 'number' &&
+          Number.isFinite(rawProfile.taxiFuelLiters)
+            ? Math.max(
+                0,
+                Math.min(
+                  TAXI_FUEL_MAX_LITERS,
+                  Math.round(rawProfile.taxiFuelLiters * 100) / 100
+                )
+              )
+            : TAXI_FUEL_MAX_LITERS,
         totalFuelSpentUsd:
           typeof rawProfile.totalFuelSpentUsd === 'number' &&
           Number.isFinite(rawProfile.totalFuelSpentUsd)

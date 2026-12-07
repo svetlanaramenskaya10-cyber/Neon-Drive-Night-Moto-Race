@@ -333,83 +333,117 @@ export const WardrobeModal: React.FC<WardrobeModalProps> = ({
           </div>
         </section>
 
-        {/* 2. T-Shirts (6 colors + Moto GP) */}
-        <section className="space-y-2">
+        {/* 2. Tops: T-Shirts, Polos, Hoodies, Jackets & 3-Piece Suits */}
+        <section className="space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-slate-200">
               <Shirt className="h-3.5 w-3.5 text-cyan-400" />
-              <span>Футболки и куртка</span>
+              <span>Верх: футболки, поло, худи, куртки, костюмы</span>
             </div>
-            <span className="text-[11px] text-slate-400">6 цветов + экип</span>
+            <span className="text-[11px] text-slate-400">{PLAYER_SHIRTS.length} моделей</span>
           </div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            {PLAYER_SHIRTS.map((shirt) => {
-              const selected = appearance.shirtId === shirt.id;
-              return (
-                <button
-                  key={shirt.id}
-                  type="button"
-                  onClick={() => onChangeShirt(shirt.id)}
-                  className={`group relative flex flex-col justify-between rounded-xl border p-2 text-left transition cursor-pointer ${
-                    selected
-                      ? 'border-cyan-400 bg-cyan-500/15'
-                      : 'border-white/10 bg-[#0e1426] hover:border-white/25 hover:bg-[#141c34]'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className="h-4 w-4 rounded-md border border-white/35 shadow-inner"
-                      style={{ backgroundColor: shirt.swatchHex }}
-                    />
-                    {selected && <Check className="h-3.5 w-3.5 text-cyan-300" />}
-                  </div>
-                  <div className="mt-1.5">
-                    <div className="text-[11px] font-bold text-white leading-tight">{shirt.name}</div>
-                    <div className="text-[10px] text-slate-400 truncate mt-0.5">{shirt.subtitle}</div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
+          {(
+            [
+              { label: 'Футболки и поло', kinds: ['tshirt', 'polo'] },
+              { label: 'Худи с капюшоном и куртки', kinds: ['hoodie', 'jacket', 'moto'] },
+              { label: 'Классические костюмы-тройки', kinds: ['suit'] },
+            ] as const
+          ).map((grp) => {
+            const items = PLAYER_SHIRTS.filter((s) => (grp.kinds as readonly string[]).includes(s.kind ?? 'tshirt'));
+            return (
+              <div key={grp.label} className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-cyan-300/85">
+                  {grp.label}
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                  {items.map((shirt) => {
+                    const selected = appearance.shirtId === shirt.id;
+                    return (
+                      <button
+                        key={shirt.id}
+                        type="button"
+                        onClick={() => onChangeShirt(shirt.id)}
+                        className={`group relative flex flex-col justify-between rounded-xl border p-2 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-cyan-400 bg-cyan-500/15'
+                            : 'border-white/10 bg-[#0e1426] hover:border-white/25 hover:bg-[#141c34]'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="h-4 w-4 rounded-md border border-white/35 shadow-inner"
+                            style={{
+                              background: `linear-gradient(135deg, ${shirt.swatchHex} 65%, ${shirt.accentHex} 65%)`,
+                            }}
+                          />
+                          {selected && <Check className="h-3.5 w-3.5 text-cyan-300" />}
+                        </div>
+                        <div className="mt-1.5">
+                          <div className="text-[11px] font-bold text-white leading-tight truncate">{shirt.name}</div>
+                          <div className="text-[10px] text-slate-400 truncate mt-0.5">{shirt.subtitle}</div>
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </section>
 
-        {/* 3. Sweatpants + Moto Pants */}
-        <section className="space-y-2">
+        {/* 3. Bottoms: Joggers, Shorts, Classic Suit Trousers & Moto */}
+        <section className="space-y-2.5">
           <div className="flex items-center justify-between">
             <div className="text-xs font-bold uppercase tracking-wider text-slate-200">
-              Штаны спортивные
+              Низ: джоггеры, шорты и классические брюки
             </div>
-            <span className="text-[11px] text-slate-400">3 варианта кроя</span>
+            <span className="text-[11px] text-slate-400">{PLAYER_PANTS.length} моделей</span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-            {PLAYER_PANTS.map((pants) => {
-              const selected = appearance.pantsId === pants.id;
-              return (
-                <button
-                  key={pants.id}
-                  type="button"
-                  onClick={() => onChangePants(pants.id)}
-                  className={`flex items-center gap-2 rounded-xl border p-2 text-left transition cursor-pointer ${
-                    selected
-                      ? 'border-cyan-400 bg-cyan-500/15'
-                      : 'border-white/10 bg-[#0e1426] hover:border-white/25 hover:bg-[#141c34]'
-                  }`}
-                >
-                  <span
-                    className="h-5 w-5 shrink-0 rounded-md border border-white/30"
-                    style={{
-                      background: `linear-gradient(135deg, ${pants.swatchHex} 65%, ${pants.accentHex} 65%)`,
-                    }}
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[11px] font-bold text-white truncate">{pants.name}</div>
-                    <div className="text-[10px] text-slate-400 truncate">{pants.subtitle}</div>
-                  </div>
-                  {selected && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
-                </button>
-              );
-            })}
-          </div>
+          {(
+            [
+              { label: 'Спортивные джоггеры и мото', kinds: ['joggers', 'moto'] },
+              { label: 'Летние шорты', kinds: ['shorts'] },
+              { label: 'Классические брюки со стрелками', kinds: ['trousers'] },
+            ] as const
+          ).map((grp) => {
+            const items = PLAYER_PANTS.filter((p) => (grp.kinds as readonly string[]).includes(p.kind ?? 'joggers'));
+            return (
+              <div key={grp.label} className="space-y-1.5">
+                <div className="text-[10px] font-bold uppercase tracking-wider text-sky-300/85">
+                  {grp.label}
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {items.map((pants) => {
+                    const selected = appearance.pantsId === pants.id;
+                    return (
+                      <button
+                        key={pants.id}
+                        type="button"
+                        onClick={() => onChangePants(pants.id)}
+                        className={`flex items-center gap-2 rounded-xl border p-2 text-left transition cursor-pointer ${
+                          selected
+                            ? 'border-cyan-400 bg-cyan-500/15'
+                            : 'border-white/10 bg-[#0e1426] hover:border-white/25 hover:bg-[#141c34]'
+                        }`}
+                      >
+                        <span
+                          className="h-5 w-5 shrink-0 rounded-md border border-white/30"
+                          style={{
+                            background: `linear-gradient(135deg, ${pants.swatchHex} 65%, ${pants.accentHex} 65%)`,
+                          }}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="text-[11px] font-bold text-white truncate">{pants.name}</div>
+                          <div className="text-[10px] text-slate-400 truncate">{pants.subtitle}</div>
+                        </div>
+                        {selected && <Check className="h-3.5 w-3.5 shrink-0 text-cyan-300" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })}
         </section>
 
         {/* 3B. Belts & Buckles */}

@@ -206,46 +206,46 @@ export function computeStrideFootTarget(
   outPos: THREE.Vector3
 ): number {
   const p = ((phase01 % 1) + 1) % 1;
-  const swingFrac = THREE.MathUtils.lerp(0.38, 0.48, gaitBlend01);
+  const swingFrac = THREE.MathUtils.lerp(0.4, 0.49, gaitBlend01);
 
   if (p < swingFrac) {
     const u = p / swingFrac;
-    // Quintic minimum-jerk interpolation eliminates robotic starts/stops
+    // Quintic minimum-jerk interpolation eliminates robotic starts/stops while keeping springy cadence
     const jerkU = u * u * u * (10 + u * (-15 + 6 * u));
-    // During running, rear leg folds back slightly before whipping forward
-    const rearFoldBias = -Math.sin(u * Math.PI) * (0.04 * strideLen) * (0.25 + gaitBlend01 * 0.85);
+    // During running (and slightly in brisk walk), rear leg folds back smoothly before whipping forward
+    const rearFoldBias = -Math.sin(u * Math.PI) * (0.045 * strideLen) * (0.3 + gaitBlend01 * 0.85);
     const z = THREE.MathUtils.lerp(-strideLen * 0.5, strideLen * 0.5, jerkU) + rearFoldBias;
 
-    // Skew vertical swing peak slightly earlier in walk (~43%) for natural ground clearance
-    const shapedU = THREE.MathUtils.lerp(Math.pow(u, 0.86), Math.pow(u, 0.94), gaitBlend01);
+    // Skew vertical swing peak slightly earlier (~42%) for crisp energetic ground clearance
+    const shapedU = THREE.MathUtils.lerp(Math.pow(u, 0.84), Math.pow(u, 0.92), gaitBlend01);
     const liftArc = Math.sin(shapedU * Math.PI);
-    const y = liftHeight * Math.pow(liftArc, 0.92);
+    const y = liftHeight * Math.pow(liftArc, 0.86);
     outPos.set(0, y, z);
 
-    // Smooth transition from push-off plantarflexion (+pitch) -> clearance -> heel-first strike (-pitch)
-    const pushRelease = Math.max(0, 1 - u / 0.34) * (0.24 + gaitBlend01 * 0.32);
-    const midClearance = -Math.sin(Math.min(1, Math.max(0, (u - 0.2) / 0.6)) * Math.PI) * 0.08;
-    const heelReach = u > 0.68 ? -((u - 0.68) / 0.32) * (0.15 + gaitBlend01 * 0.16) : 0;
+    // Smooth springy push-off plantarflexion (+pitch) -> clearance -> lively heel-first strike (-pitch)
+    const pushRelease = Math.max(0, 1 - u / 0.34) * (0.28 + gaitBlend01 * 0.35);
+    const midClearance = -Math.sin(Math.min(1, Math.max(0, (u - 0.18) / 0.62)) * Math.PI) * 0.095;
+    const heelReach = u > 0.66 ? -((u - 0.66) / 0.34) * (0.19 + gaitBlend01 * 0.18) : 0;
     return pushRelease + midClearance + heelReach;
   }
 
   const s = (p - swingFrac) / (1 - swingFrac);
-  // Subtle deceleration into mid-stance then crisp terminal push-off
-  const zProgress = THREE.MathUtils.lerp(s, s + Math.sin(s * Math.PI) * 0.035, 1 - gaitBlend01 * 0.5);
+  // Subtle deceleration into mid-stance then energetic terminal push-off
+  const zProgress = THREE.MathUtils.lerp(s, s + Math.sin(s * Math.PI) * 0.04, 1 - gaitBlend01 * 0.5);
   const z = THREE.MathUtils.lerp(strideLen * 0.5, -strideLen * 0.5, zProgress);
 
-  // Natural terminal stance heel-rise: back ankle gently peels upward off the ground before swing!
-  const heelRiseFrac = s > 0.7 ? (s - 0.7) / 0.3 : 0;
-  const heelRiseY = heelRiseFrac * heelRiseFrac * (0.019 + gaitBlend01 * 0.026);
+  // Natural terminal stance heel-rise: back ankle peels crisply upward off the ground before swing
+  const heelRiseFrac = s > 0.68 ? (s - 0.68) / 0.32 : 0;
+  const heelRiseY = heelRiseFrac * heelRiseFrac * (0.025 + gaitBlend01 * 0.032);
   outPos.set(0, heelRiseY, z);
 
-  // Heel strike rolls flat smoothly (0 .. 0.22), mid-stance flat, toe push-off peels (0.7 .. 1.0)
+  // Heel strike rolls flat smoothly (0 .. 0.22), mid-stance flat, toe push-off peels (0.68 .. 1.0)
   if (s < 0.22) {
     const t = s / 0.22;
-    return THREE.MathUtils.lerp(-0.15 - gaitBlend01 * 0.16, 0.0, t * (2 - t));
+    return THREE.MathUtils.lerp(-0.19 - gaitBlend01 * 0.18, 0.0, t * (2 - t));
   }
-  if (s > 0.7) {
-    return THREE.MathUtils.lerp(0.0, 0.24 + gaitBlend01 * 0.32, heelRiseFrac);
+  if (s > 0.68) {
+    return THREE.MathUtils.lerp(0.0, 0.28 + gaitBlend01 * 0.35, heelRiseFrac);
   }
   return 0;
 }

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Building2, Check, Flame, Package, ShieldAlert, Timer, TrendingUp, UserCheck } from 'lucide-react';
+import { Award, Building2, Check, Flame, Gauge, Package, RotateCcw, ShieldAlert, Timer, TrendingUp, UserCheck } from 'lucide-react';
 import { PizzaDeliveryResultSummary } from '../game/pizzaDelivery';
 import { formatUsd } from '../game/economy';
 
@@ -8,6 +8,7 @@ interface PizzaDeliveryResultModalProps {
   agencyBrandName: string;
   onClose: () => void;
   onNextOrder: () => void;
+  onRepeatOrder?: () => void;
 }
 
 export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> = ({
@@ -15,6 +16,7 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
   agencyBrandName,
   onClose,
   onNextOrder,
+  onRepeatOrder,
 }) => {
   if (!summary) return null;
 
@@ -26,13 +28,19 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80">
       <div className="w-full max-w-md rounded-xl bg-[#0b0e18] border border-orange-400/45 shadow-2xl text-slate-100 overflow-hidden">
         {/* Header */}
         <div className="px-4 py-3.5 bg-[#121728] border-b border-white/10 flex items-center justify-between gap-3">
           <div className="min-w-0">
-            <div className="text-xs font-semibold uppercase tracking-wide text-orange-300">
-              {summary.success ? `Доставка завершена · ${summary.pizzeriaName}` : `Доставка сорвана · ${summary.pizzeriaName}`}
+            <div
+              className={`text-xs font-semibold uppercase tracking-wide ${
+                summary.success ? 'text-emerald-300' : 'text-rose-300'
+              }`}
+            >
+              {summary.success
+                ? `Задание выполнено · ${summary.pizzeriaName}`
+                : `Задание провалено · ${summary.pizzeriaName}`}
             </div>
             <h3 className="text-base font-display font-bold text-white truncate">
               {summary.targetTitle} · кв. {summary.clientApartment}
@@ -116,6 +124,17 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
             </div>
           </div>
 
+          <div className="px-3 py-2 rounded-lg bg-[#121726] border border-white/10 flex items-center justify-between text-xs font-mono-num tabular-nums">
+            <span className="text-slate-400 inline-flex items-center gap-1.5">
+              <Gauge className="w-3.5 h-3.5 text-amber-300" />
+              <span>Средняя скорость заезда</span>
+            </span>
+            <span className="font-bold text-white">
+              {summary.avgSpeedKmh} км/ч{' '}
+              <span className="text-slate-400 font-normal">· макс. {summary.peakSpeedKmh}</span>
+            </span>
+          </div>
+
           {/* Per-Pizzeria Reputation Shift Card */}
           <div className="p-2.5 rounded-lg bg-[#121726] border border-white/10 flex items-center justify-between gap-2 text-xs font-mono-num tabular-nums">
             <div className="min-w-0">
@@ -147,6 +166,12 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
                 <span>Чаевые от жильца ({summary.grade})</span>
                 <span>+{formatUsd(summary.tipCredits)}</span>
               </div>
+              {summary.perfectBonusCredits > 0 && (
+                <div className="flex justify-between text-amber-200 font-semibold">
+                  <span>Бонус за идеальную доставку</span>
+                  <span>+{formatUsd(summary.perfectBonusCredits)}</span>
+                </div>
+              )}
               {summary.pizzeriaBonusCredits > 0 && (
                 <div className="flex justify-between text-orange-300">
                   <span>Премия пиццерии за репутацию</span>
@@ -166,12 +191,12 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
                 </div>
               )}
               <div className="pt-1.5 border-t border-white/10 flex justify-between text-sm font-bold text-amber-300">
-                <span>Итого начислено</span>
+                <span>Награда</span>
                 <span>+{formatUsd(summary.totalCredits)}</span>
               </div>
               <div className="flex justify-between text-[11px] text-slate-400 pt-0.5">
-                <span>Опыт курьера: +{summary.xpEarned} XP</span>
-                <span>Карьерный ранг: {summary.newRank}/5</span>
+                <span>Опыт профессии: +{summary.xpEarned} XP</span>
+                <span>Репутация: +{summary.reputationEarned} · Ранг {summary.newRank}/5</span>
               </div>
             </div>
           )}
@@ -199,13 +224,22 @@ export const PizzaDeliveryResultModal: React.FC<PizzaDeliveryResultModalProps> =
           )}
 
           {/* Action Buttons */}
-          <div className="flex items-center justify-end gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
             <button
               onClick={onClose}
-              className="px-3.5 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-semibold text-slate-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
               Продолжить заезд
             </button>
+            {onRepeatOrder && (
+              <button
+                onClick={onRepeatOrder}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/45 text-xs font-bold text-cyan-200 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>Повторить</span>
+              </button>
+            )}
             <button
               onClick={onNextOrder}
               className="px-3.5 py-2 rounded-lg bg-orange-400 hover:bg-orange-300 text-xs font-bold text-slate-950 whitespace-nowrap shrink-0 cursor-pointer"

@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { Lightbulb, PanelTopClose, Sparkles, Tv, Wind, X } from 'lucide-react';
+import { Lightbulb, Moon, PanelTopClose, Sparkles, Tv, Wind, X } from 'lucide-react';
 import { SmartHomeState, SmartHomeToggleKey } from '../game/playerApartment3d';
 
 interface SmartHomeModalProps {
@@ -10,10 +10,11 @@ interface SmartHomeModalProps {
 
 const TV_CHANNEL_LABELS = [
   'Выключен',
-  'Neon Horizon 4K',
-  'Miami Drift Live',
-  'Synthwave Club',
-  'Dubai Marina Cam',
+  'Miami Sunset Drive',
+  'Прогноз погоды',
+  'Ночное кино 4K',
+  'Luxury Synthwave FM',
+  'CyberCore 5 Ultra',
 ];
 
 export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
@@ -34,6 +35,7 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
   }, [onClose]);
 
   const tvLabel = TV_CHANNEL_LABELS[state.tvChannel] ?? 'Выключен';
+  const isNightMode = !state.daylightOn;
 
   const controls: Array<{
     key: SmartHomeToggleKey;
@@ -44,9 +46,19 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
     icon: React.ReactNode;
   }> = [
     {
+      key: 'allLightsOff',
+      title: 'Ночной режим · Выкл. весь свет',
+      statusText: isNightMode
+        ? 'Свет выключен · Горят только гирлянды и шар'
+        : 'Выключить все лампы, ТВ и ПК на ночь',
+      active: isNightMode,
+      accent: 'border-indigo-400 bg-indigo-500/20 text-indigo-100',
+      icon: <Moon className="h-4 w-4 text-indigo-300" />,
+    },
+    {
       key: 'daylightOn',
       title: 'Лампы дневного света',
-      statusText: state.daylightOn ? 'Включены · 5500K Белый свет' : 'Выключены · Вечерний режим',
+      statusText: state.daylightOn ? 'Включены · 5500K Белый свет' : 'Выключены · Полумрак ночи',
       active: state.daylightOn,
       accent: 'border-cyan-400 bg-cyan-500/15 text-cyan-200',
       icon: <Lightbulb className="h-4 w-4 text-cyan-300" />,

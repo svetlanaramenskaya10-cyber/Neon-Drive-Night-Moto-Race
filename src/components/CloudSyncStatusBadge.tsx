@@ -27,6 +27,9 @@ export const CloudSyncStatusBadge: React.FC<Props> = ({ className = '', compact 
   useEffect(() => {
     const unsubscribe = cloudSaveAdapter.subscribe((updated) => {
       setSession(updated);
+      if (updated.syncState === 'conflict') {
+        setIsOpen(true);
+      }
     });
     return () => {
       unsubscribe();

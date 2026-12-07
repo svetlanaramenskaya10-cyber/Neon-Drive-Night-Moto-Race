@@ -34,7 +34,7 @@ export const MissionHudTracker: React.FC<MissionHudTrackerProps> = ({
   }
 
   return (
-    <div className="pointer-events-none w-56 sm:w-64 px-2.5 py-1.5 rounded-lg bg-[#080a16]/82 backdrop-blur-sm border border-amber-400/35 text-slate-100 space-y-1">
+    <div className="pointer-events-none w-56 sm:w-64 px-2.5 py-1.5 rounded-lg bg-[#080a16]/94 border border-amber-400/35 text-slate-100 space-y-1">
       <div className="flex items-center justify-between gap-1.5 text-[10px]">
         <span className="inline-flex items-center gap-1 font-display font-bold text-amber-300 truncate">
           {step.type === 'reach_zone' ? (

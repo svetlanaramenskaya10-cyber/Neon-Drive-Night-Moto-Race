@@ -6,8 +6,10 @@
 
 export const BIKE_FUEL_MAX_LITERS = 18;
 export const MARSHRUTKA_FUEL_MAX_LITERS = 68;
+export const TAXI_FUEL_MAX_LITERS = 54;
 export const BIKE_LOW_FUEL_THRESHOLD_LITERS = 3.6; // 20%
 export const MARSHRUTKA_LOW_FUEL_THRESHOLD_LITERS = 13.6; // 20%
+export const TAXI_LOW_FUEL_THRESHOLD_LITERS = 10.8; // 20%
 
 export const CANISTER_DELIVERY_COST_USD = 25;
 export const CANISTER_REFILL_LITERS = 12;
@@ -60,7 +62,7 @@ export function formatUsdSigned(amount: number, forceDecimals = false): string {
  * without becoming tedious during a short 1-minute errand.
  */
 export function computeFrameFuelBurnLiters(params: {
-  vehicleMode: 'bike' | 'marshrutka';
+  vehicleMode: 'bike' | 'marshrutka' | 'taxi';
   speedKmh: number;
   throttle: boolean;
   isBoosting: boolean;
@@ -74,6 +76,12 @@ export function computeFrameFuelBurnLiters(params: {
     const accelExtra = throttle ? 0.095 : 0.015;
     return (idleBurn + loadRatio * 0.085 + (throttle ? accelExtra * Math.max(0.25, loadRatio) : 0)) * dt;
   }
+  if (vehicleMode === 'taxi') {
+    const idleBurn = 0.007; // ~0.42 L/min idling at pickup/lights
+    const loadRatio = Math.min(1.5, absSpd / 95);
+    const accelExtra = throttle ? 0.068 : 0.009;
+    return (idleBurn + loadRatio * 0.062 + (throttle ? accelExtra * Math.max(0.25, loadRatio) : 0)) * dt;
+  }
 
   // Superbike: ~18 L tank
   const idleBurn = 0.004;
@@ -85,8 +93,9 @@ export function computeFrameFuelBurnLiters(params: {
 
 export function estimateRemainingRangeKm(
   fuelLiters: number,
-  vehicleMode: 'bike' | 'marshrutka'
+  vehicleMode: 'bike' | 'marshrutka' | 'taxi'
 ): number {
-  const kmPerLiter = vehicleMode === 'marshrutka' ? 4.2 : 9.5;
+  const kmPerLiter =
+    vehicleMode === 'marshrutka' ? 4.2 : vehicleMode === 'taxi' ? 6.8 : 9.5;
   return Math.max(0, Math.round(fuelLiters * kmPerLiter));
 }

@@ -49,7 +49,7 @@ export const PizzaHudTracker: React.FC<PizzaHudTrackerProps> = ({
 
   return (
     <div
-      className="pointer-events-auto w-60 sm:w-68 px-2.5 py-1.5 rounded-lg bg-[#0b0e18]/86 backdrop-blur-sm border text-slate-100 space-y-1.5 shadow-lg"
+      className="pointer-events-auto w-60 sm:w-68 px-2.5 py-1.5 rounded-lg bg-[#0b0e18]/94 border text-slate-100 space-y-1.5 shadow-lg"
       style={{ borderColor: `${pizzeria.accentHex}70` }}
     >
       {/* Header Row */}
@@ -175,11 +175,11 @@ export const PizzaHudTracker: React.FC<PizzaHudTrackerProps> = ({
 
         <button
           onClick={onAbandonOrder}
-          title="Отменить заказ"
+          title="Отказаться от заказа"
           className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 font-medium whitespace-nowrap shrink-0 cursor-pointer transition-colors"
         >
           <X className="w-2.5 h-2.5" />
-          <span>Отмена</span>
+          <span>Отказаться</span>
         </button>
       </div>
     </div>

@@ -37,6 +37,15 @@ export interface GpsLiveState {
   pois?: GpsRadarPoi[];
   missionTargetActive?: boolean;
   pizzaTargetActive?: boolean;
+  pizzaTargetWorldX?: number;
+  pizzaTargetWorldZ?: number;
+  pizzaTargetLabel?: string | null;
+  pizzaTargetPhase?: 'picking_up' | 'delivering' | null;
+  taxiTargetActive?: boolean;
+  taxiTargetPhase?: 'to_pickup' | 'boarding' | 'in_transit' | 'alighting' | null;
+  taxiTargetWorldX?: number;
+  taxiTargetWorldZ?: number;
+  taxiTargetLabel?: string | null;
   homeTargetActive?: boolean;
   transitRoute?: {
     accentHex: string;
@@ -61,6 +70,7 @@ interface GpsNavigatorProps {
   nextStreetName: string;
   missionTargetLabel?: string | null;
   pizzaTargetLabel?: string | null;
+  taxiTargetLabel?: string | null;
   transitTargetLabel?: string | null;
   onOpenFullMap?: () => void;
 }
@@ -74,6 +84,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
   nextStreetName,
   missionTargetLabel,
   pizzaTargetLabel,
+  taxiTargetLabel,
   transitTargetLabel,
   onOpenFullMap,
 }) => {
@@ -293,21 +304,28 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
 
       // 4. Active 2D GPS Route Line & Destination Waypoint Marker
       const isTransitRoute = Boolean(st.transitRoute);
-      const isPizzaRoute = !isTransitRoute && Boolean(st.pizzaTargetActive);
-      const isHomeRoute = !isTransitRoute && !isPizzaRoute && Boolean(st.homeTargetActive);
+      const isTaxiRoute = !isTransitRoute && Boolean(st.taxiTargetActive);
+      const isPizzaRoute = !isTransitRoute && !isTaxiRoute && Boolean(st.pizzaTargetActive);
+      const isHomeRoute = !isTransitRoute && !isTaxiRoute && !isPizzaRoute && Boolean(st.homeTargetActive);
       const isMissionRoute =
-        !isTransitRoute && !isPizzaRoute && !isHomeRoute && Boolean(st.missionTargetActive);
+        !isTransitRoute && !isTaxiRoute && !isPizzaRoute && !isHomeRoute && Boolean(st.missionTargetActive);
+      const isTaxiPickupSide =
+        st.taxiTargetPhase === 'to_pickup' || st.taxiTargetPhase === 'boarding';
       const routeHex = isTransitRoute
         ? st.transitRoute?.accentHex || '#facc15'
-        : isPizzaRoute
-          ? '#fb923c'
-          : isHomeRoute
-            ? '#10b981'
-            : isMissionRoute
-              ? '#f59e0b'
-              : '#00f2ff';
+        : isTaxiRoute
+          ? isTaxiPickupSide
+            ? '#eab308'
+            : '#38bdf8'
+          : isPizzaRoute
+            ? '#fb923c'
+            : isHomeRoute
+              ? '#10b981'
+              : isMissionRoute
+                ? '#f59e0b'
+                : '#00f2ff';
       ctx.strokeStyle = routeHex;
-      ctx.lineWidth = isPizzaRoute || isHomeRoute ? 3.2 : 3.0;
+      ctx.lineWidth = isTaxiRoute || isPizzaRoute || isHomeRoute ? 3.2 : 3.0;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -356,7 +374,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
 
         ctx.fillStyle = routeHex;
         ctx.beginPath();
-        ctx.arc(drawWpX, drawWpY, isPizzaRoute || isMissionRoute ? 5.2 : 4.2, 0, Math.PI * 2);
+        ctx.arc(drawWpX, drawWpY, isTaxiRoute || isPizzaRoute || isMissionRoute ? 5.2 : 4.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.4;
@@ -777,11 +795,13 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
           className={`flex items-center justify-end gap-1.5 text-xs font-mono-num font-bold ${
             transitTargetLabel
               ? 'text-amber-300'
-              : pizzaTargetLabel
-                ? 'text-orange-300'
-                : missionTargetLabel
-                  ? 'text-amber-300'
-                  : 'text-cyan-300'
+              : taxiTargetLabel
+                ? 'text-yellow-300'
+                : pizzaTargetLabel
+                  ? 'text-orange-300'
+                  : missionTargetLabel
+                    ? 'text-amber-300'
+                    : 'text-cyan-300'
           }`}
         >
           <span>{arrowGlyph}</span>
@@ -790,11 +810,13 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         <div className="text-[11px] text-slate-200 truncate max-w-48">
           {transitTargetLabel
             ? transitTargetLabel
-            : pizzaTargetLabel
-              ? pizzaTargetLabel
-              : missionTargetLabel
-                ? `Цель: ${missionTargetLabel}`
-                : `${districtName} · ${nextTurnDir !== 0 ? nextStreetName : currentStreet}`}
+            : taxiTargetLabel
+              ? taxiTargetLabel
+              : pizzaTargetLabel
+                ? pizzaTargetLabel
+                : missionTargetLabel
+                  ? `Цель: ${missionTargetLabel}`
+                  : `${districtName} · ${nextTurnDir !== 0 ? nextStreetName : currentStreet}`}
         </div>
         <div className="text-[10px] text-slate-400 whitespace-nowrap mt-0.5">
           <span className="text-amber-300">◆</span> Салон ·{' '}

@@ -209,7 +209,7 @@ export const NightMotoSavesModal: React.FC<Props> = ({
   });
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md font-mono select-none">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-black/85 font-mono select-none">
       <div
         className="relative w-full max-w-2xl bg-[#050811] border border-cyan-500/40 text-slate-200 shadow-2xl flex flex-col max-h-[90vh] overflow-hidden"
         style={{
@@ -429,15 +429,20 @@ export const NightMotoSavesModal: React.FC<Props> = ({
                             <span>
                               Мотоцикл: <b className="text-slate-200">{slot.preview.bikeName}</b>
                             </span>
-                            <span className="flex items-center gap-1 text-amber-300">
+                            <span className="flex items-center gap-1 text-amber-300 tabular-nums">
                               <Coins className="w-3 h-3" />
                               {formatUsd(slot.preview.tuningCredits)}
                             </span>
-                            <span className="flex items-center gap-1 text-emerald-400">
+                            <span className="flex items-center gap-1 text-emerald-400 tabular-nums">
                               <Compass className="w-3 h-3" />
                               {slot.preview.bestDistance} м
                             </span>
                           </div>
+                          {slot.preview.careerSummary && (
+                            <div className="text-[10px] text-amber-300/95 font-medium">
+                              {slot.preview.careerSummary}
+                            </div>
+                          )}
                         </div>
 
                         {/* Right: Actions */}
@@ -609,7 +614,7 @@ export const NightMotoSavesModal: React.FC<Props> = ({
 
         {/* ==================== SUB-MODAL: CONFIRM DELETE SLOT ==================== */}
         {slotToDelete && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
             <div className="w-full max-w-sm bg-[#050811] border border-rose-500/50 p-4 space-y-3 text-slate-200">
               <div className="flex items-center gap-2 text-rose-400 font-bold text-xs uppercase">
                 <Trash2 className="w-4 h-4" />
@@ -640,7 +645,7 @@ export const NightMotoSavesModal: React.FC<Props> = ({
 
         {/* ==================== SUB-MODAL: CONFIRM NEW GAME RESET ==================== */}
         {confirmResetOpen && (
-          <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="absolute inset-0 z-50 flex items-center justify-center p-4 bg-black/85">
             <div className="w-full max-w-sm bg-[#050811] border border-rose-500/60 p-4 space-y-3 text-slate-200">
               <div className="flex items-center gap-2 text-rose-400 font-bold text-xs uppercase">
                 <RotateCcw className="w-4 h-4" />

@@ -2,7 +2,7 @@ import { getResidentialEntranceForPlot, ResidentialEntranceAnchor } from './city
 import { CITY_BLOCK_PITCH, getDistrictName } from './roadCurve';
 import { WeatherPreset } from './types';
 
-export type PizzaOrderType = 'standard' | 'express' | 'night' | 'bad_weather';
+export type PizzaOrderType = 'standard' | 'express' | 'night' | 'bad_weather' | 'far_district';
 export type PizzaDeliveryPhase = 'picking_up' | 'delivering';
 export type PizzaDeliveryGrade = 'S' | 'A' | 'B' | 'C';
 export type PizzeriaId = 'napoli' | 'roma' | 'milano' | 'tokyo';
@@ -110,6 +110,9 @@ export interface ActivePizzaOrder {
   integrityPct: number; // 0..100 thermo-box condition
   impactCount: number;
   nearMissesInRun: number;
+  distanceTraveledM: number;
+  drivingTimeSec: number;
+  peakSpeedKmh: number;
   baseCredits: number;
   weatherModeAtAccept: WeatherPreset;
   startedAt: number;
@@ -202,11 +205,15 @@ export interface PizzaDeliveryResultSummary {
   warmthPct: number;
   integrityPct: number;
   smoothnessPct: number;
+  avgSpeedKmh: number;
+  peakSpeedKmh: number;
   baseCredits: number;
   tipCredits: number;
   pizzeriaBonusCredits: number;
   weatherBonusCredits: number;
   agencyBonusCredits: number;
+  perfectBonusCredits: number;
+  isPerfectDelivery: boolean;
   totalCredits: number;
   xpEarned: number;
   reputationEarned: number;
@@ -274,6 +281,15 @@ export const ORDER_TYPE_META: Record<
     xpMult: 1.55,
     timeMult: 1.05,
     heatDecayPerSec: 0.68,
+  },
+  far_district: {
+    label: 'Заказ в отдалённый район',
+    shortLabel: 'Дальний район',
+    payoutMult: 1.75,
+    repMult: 1.55,
+    xpMult: 1.6,
+    timeMult: 1.28,
+    heatDecayPerSec: 0.34,
   },
 };
 
@@ -606,6 +622,7 @@ const PIZZA_MENU_NAMES: Record<PizzaOrderType, string[]> = {
   express: ['Дьявола Острая Экспресс', 'Трюфельный Хит', 'Сет «Турбо 2+1»'],
   night: ['Полуночная Прошутто', 'Неон-Буррата 24/7', 'Чёрная Парма'],
   bad_weather: ['Горячий Кальцоне Шторм', 'Двойная Ветчина и Грибы', 'Острый Сырный Комбо'],
+  far_district: ['Гранд-бокс «Дальний рубеж»', 'Семейная Двойная Пепперони', 'Мега-пицца 45 см «Ночной Рейс»'],
 };
 
 const VIP_MENU_NAMES = [
@@ -753,6 +770,9 @@ export function getWaiterHandoffLine(
   if (orderType === 'night') {
     return `Ночная смена ${pizzeria.shortName}. Передаю «${pizzaTitle}», берегите тепло!`;
   }
+  if (orderType === 'far_district') {
+    return `Дальний рейс от ${pizzeria.shortName}! Термобокс усилен, впереди дальний район — удачи!`;
+  }
   return `Заказ от ${pizzeria.shortName} готов! Вот ваша «${pizzaTitle}». Хорошей дороги!`;
 }
 
@@ -770,6 +790,7 @@ export function createDefaultPizzaProfessionState(): PizzaProfessionState {
       express: 0,
       night: 0,
       bad_weather: 0,
+      far_district: 0,
     },
     completedPointIds: [],
     pizzeriaReputations: createDefaultPizzeriaReputations(),
@@ -831,6 +852,7 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
     express: Math.floor(num(r.completedOrdersByType?.express, 0)),
     night: Math.floor(num(r.completedOrdersByType?.night, 0)),
     bad_weather: Math.floor(num(r.completedOrdersByType?.bad_weather, 0)),
+    far_district: Math.floor(num(r.completedOrdersByType?.far_district, 0)),
   };
 
   const validPointIds = new Set(PIZZA_DELIVERY_POINTS.map((p) => p.id));
@@ -906,7 +928,10 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
           targetTitle: item.targetTitle,
           clientName: typeof item.clientName === 'string' ? item.clientName : 'Жилец дома',
           type:
-            item.type === 'express' || item.type === 'night' || item.type === 'bad_weather'
+            item.type === 'express' ||
+            item.type === 'night' ||
+            item.type === 'bad_weather' ||
+            item.type === 'far_district'
               ? item.type
               : 'standard',
           isAgencyVip: Boolean(item.isAgencyVip),
@@ -929,7 +954,10 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
     const pizzeria = getPizzeriaById(ao.pizzeriaId);
     const point = getDeliveryPointById(ao.targetPointId);
     const orderType: PizzaOrderType =
-      ao.type === 'express' || ao.type === 'night' || ao.type === 'bad_weather'
+      ao.type === 'express' ||
+      ao.type === 'night' ||
+      ao.type === 'bad_weather' ||
+      ao.type === 'far_district'
         ? ao.type
         : 'standard';
     const maxTimeSec = Math.max(25, Math.floor(num(ao.maxTimeSec, 75)));
@@ -953,7 +981,10 @@ export function sanitizePizzaProfessionState(raw: unknown): PizzaProfessionState
       integrityPct: Math.min(100, Math.max(0, num(ao.integrityPct, 100))),
       impactCount: Math.floor(num(ao.impactCount, 0)),
       nearMissesInRun: Math.floor(num(ao.nearMissesInRun, 0)),
-      baseCredits: Math.max(150, Math.floor(num(ao.baseCredits, 350))),
+      distanceTraveledM: num(ao.distanceTraveledM, 0),
+      drivingTimeSec: num(ao.drivingTimeSec, 0),
+      peakSpeedKmh: num(ao.peakSpeedKmh, 0),
+      baseCredits: Math.max(15, Math.floor(num(ao.baseCredits, 35))),
       weatherModeAtAccept:
         ao.weatherModeAtAccept === 'wet' ||
         ao.weatherModeAtAccept === 'rain' ||
@@ -1081,7 +1112,22 @@ export function generatePizzaOrderOffers(
       }
     }
 
-    const assignedPoint = repeatClient ? getDeliveryPointById(repeatClient.pointId) : point;
+    const pickFurthestPoint = (idxOffset: number, pizzeria: PizzeriaLocation): PizzaDeliveryPoint => {
+      const sorted = [...PIZZA_DELIVERY_POINTS].sort(
+        (a, b) =>
+          Math.hypot(b.worldX - pizzeria.worldX, b.worldZ - pizzeria.worldZ) -
+          Math.hypot(a.worldX - pizzeria.worldX, a.worldZ - pizzeria.worldZ)
+      );
+      const topPool = sorted.slice(0, Math.min(3, sorted.length));
+      return topPool[(baseSeed + idxOffset) % topPool.length];
+    };
+
+    const assignedPoint =
+      type === 'far_district'
+        ? pickFurthestPoint(idx, pizzeria)
+        : repeatClient
+          ? getDeliveryPointById(repeatClient.pointId)
+          : point;
     const freshClient = generateUniqueResident(baseSeed + idx * 97 + 19, assignedPoint.id);
     const clientId = repeatClient ? repeatClient.clientId : freshClient.clientId;
     const clientName = repeatClient ? repeatClient.name : freshClient.name;
@@ -1098,7 +1144,7 @@ export function generatePizzaOrderOffers(
       assignedPoint.worldZ - pizzeria.worldZ
     );
     const meta = ORDER_TYPE_META[type];
-    const baseTime = Math.max(54, Math.min(125, Math.round(36 + dist / 10.6)));
+    const baseTime = Math.max(54, Math.min(145, Math.round(36 + dist / 10.6)));
     const maxTimeSec = Math.max(38, Math.round(baseTime * meta.timeMult));
 
     const vipMult = isVip ? 1.85 : 1.0;
@@ -1140,10 +1186,11 @@ export function generatePizzaOrderOffers(
     makeOffer('express', pickPoint(2, 200), 1, false),
     makeOffer('night', pickPoint(4, 210), 2, false),
     makeOffer('bad_weather', pickPoint(6, 195), 3, false),
+    makeOffer('far_district', pickPoint(7, 420), 4, false),
   ];
 
   if (state.deliveryAgency.unlocked) {
-    offers.unshift(makeOffer('express', pickPoint(5, 250), 4, true));
+    offers.unshift(makeOffer('express', pickPoint(5, 250), 5, true));
   }
 
   return offers;
@@ -1193,6 +1240,9 @@ export function startPizzaOrder(
     integrityPct: 100,
     impactCount: 0,
     nearMissesInRun: 0,
+    distanceTraveledM: 0,
+    drivingTimeSec: 0,
+    peakSpeedKmh: 0,
     baseCredits: offer.baseCredits,
     weatherModeAtAccept,
     startedAt: now,
@@ -1303,7 +1353,8 @@ export function recordPizzaNearMiss(state: PizzaProfessionState): PizzaProfessio
 export function tickActivePizzaOrder(
   state: PizzaProfessionState,
   dt: number,
-  currentWeather: WeatherPreset
+  currentWeather: WeatherPreset,
+  currentSpeedKmh = 0
 ): {
   nextState: PizzaProfessionState;
   expired: boolean;
@@ -1318,6 +1369,11 @@ export function tickActivePizzaOrder(
   const weatherHeatMult =
     currentWeather === 'rain' ? 1.32 : currentWeather === 'wet' ? 1.15 : 1.0;
 
+  const absSpeed = Math.abs(currentSpeedKmh);
+  const nextDistanceM = (ao.distanceTraveledM || 0) + (absSpeed / 3.6) * dt;
+  const nextDrivingSec = (ao.drivingTimeSec || 0) + (absSpeed > 4 ? dt : 0);
+  const nextPeakSpeed = Math.max(ao.peakSpeedKmh || 0, Math.round(absSpeed));
+
   const nextRemaining = Math.max(0, ao.remainingSec - dt);
   const heatDrop =
     meta.heatDecayPerSec * weatherHeatMult * (1 - rankDef.heatRetentionBonus) * dt;
@@ -1331,6 +1387,9 @@ export function tickActivePizzaOrder(
           ...ao,
           remainingSec: 0,
           warmthPct: nextWarmth,
+          distanceTraveledM: nextDistanceM,
+          drivingTimeSec: nextDrivingSec,
+          peakSpeedKmh: nextPeakSpeed,
         },
       },
       'Таймер доставки истёк — клиент отменил заказ.'
@@ -1349,6 +1408,9 @@ export function tickActivePizzaOrder(
         ...ao,
         remainingSec: nextRemaining,
         warmthPct: nextWarmth,
+        distanceTraveledM: nextDistanceM,
+        drivingTimeSec: nextDrivingSec,
+        peakSpeedKmh: nextPeakSpeed,
         updatedAt: Date.now(),
       },
     },
@@ -1473,11 +1535,18 @@ export function failPizzaDelivery(
       warmthPct: Math.round(ao.warmthPct),
       integrityPct: Math.round(ao.integrityPct),
       smoothnessPct: 18,
+      avgSpeedKmh:
+        ao.drivingTimeSec > 1.5
+          ? Math.round((ao.distanceTraveledM / ao.drivingTimeSec) * 3.6)
+          : 0,
+      peakSpeedKmh: Math.round(ao.peakSpeedKmh || 0),
       baseCredits: 0,
       tipCredits: 0,
       pizzeriaBonusCredits: 0,
       weatherBonusCredits: 0,
       agencyBonusCredits: 0,
+      perfectBonusCredits: 0,
+      isPerfectDelivery: false,
       totalCredits: 0,
       xpEarned: 0,
       reputationEarned: pizzeriaRepDelta,
@@ -1510,6 +1579,13 @@ export function completePizzaDelivery(
   const warmthPct = Math.round(ao.warmthPct);
   const warmthFinalC = warmthPctToCelsius(warmthPct);
 
+  const avgSpeedKmh =
+    (ao.drivingTimeSec || 0) >= 1.5
+      ? Math.round(((ao.distanceTraveledM || 0) / ao.drivingTimeSec) * 3.6)
+      : Math.round((ao.peakSpeedKmh || 0) * 0.65);
+  const peakSpeedKmh = Math.round(Math.max(avgSpeedKmh, ao.peakSpeedKmh || 0));
+  const speedScore = Math.min(100, Math.round((avgSpeedKmh / 76) * 100));
+
   // Smoothness: starts from integrity, rewarded by near-misses without crashes
   const smoothnessPct = Math.max(
     15,
@@ -1519,14 +1595,14 @@ export function completePizzaDelivery(
     )
   );
 
-  // Composite score (0..100) determines S / A / B / C grade
+  // Composite score (0..100) incorporates integrity, warmth, remaining time & driving speed
   const compositeScore =
-    integrityPct * 0.44 + warmthPct * 0.28 + timeLeftRatio * 100 * 0.28;
+    integrityPct * 0.38 + warmthPct * 0.24 + timeLeftRatio * 100 * 0.24 + speedScore * 0.14;
 
   let grade: PizzaDeliveryGrade = 'C';
-  if (compositeScore >= 82 && integrityPct >= 88 && ao.impactCount <= 1) {
+  if (compositeScore >= 80 && integrityPct >= 88 && ao.impactCount <= 1) {
     grade = 'S';
-  } else if (compositeScore >= 68 && integrityPct >= 70) {
+  } else if (compositeScore >= 66 && integrityPct >= 70) {
     grade = 'A';
   } else if (compositeScore >= 46) {
     grade = 'B';
@@ -1581,8 +1657,19 @@ export function completePizzaDelivery(
     ? Math.round((baseCredits + tipCredits) * (0.2 + state.deliveryAgency.level * 0.05))
     : 0;
 
+  const isPerfectDelivery =
+    grade === 'S' && ao.impactCount === 0 && integrityPct >= 95 && warmthPct >= 68;
+  const perfectBonusCredits = isPerfectDelivery
+    ? Math.max(15, Math.round((baseCredits * 0.35) / 5) * 5)
+    : 0;
+
   const totalCredits =
-    baseCredits + tipCredits + pizzeriaBonusCredits + weatherBonusCredits + agencyBonusCredits;
+    baseCredits +
+    tipCredits +
+    pizzeriaBonusCredits +
+    weatherBonusCredits +
+    agencyBonusCredits +
+    perfectBonusCredits;
 
   const meta = ORDER_TYPE_META[ao.type];
   const gradeMult = grade === 'S' ? 1.35 : grade === 'A' ? 1.15 : grade === 'B' ? 0.95 : 0.75;
@@ -1702,11 +1789,15 @@ export function completePizzaDelivery(
       warmthPct,
       integrityPct,
       smoothnessPct,
+      avgSpeedKmh,
+      peakSpeedKmh,
       baseCredits,
       tipCredits,
       pizzeriaBonusCredits,
       weatherBonusCredits,
       agencyBonusCredits,
+      perfectBonusCredits,
+      isPerfectDelivery,
       totalCredits,
       xpEarned,
       reputationEarned,

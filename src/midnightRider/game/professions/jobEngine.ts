@@ -23,14 +23,17 @@ import {
   createDefaultCareerSaveData,
   sanitizeCareerSaveData,
 } from './registry';
+import { generateTaxiOrderOffers } from './taxiEngine';
 import {
   CompletedMissionHistoryItem,
   Job,
   Mission,
   NPC,
   ProfessionId,
+  ProfessionJobTemplateConfig,
   Reward,
   SaveData,
+  TaxiOrderOffer,
 } from './types';
 
 /* ============================================================================
@@ -183,116 +186,162 @@ export function generateMarshrutkaJobs(
   });
 }
 
-export function generateRandomProfessionJob(
-  professionId: ProfessionId,
-  playerWorldX: number,
-  playerWorldZ: number,
-  _pizzaState: PizzaProfessionState,
-  _weather: WeatherPreset,
-  seedOffset = 0
-): Job | null {
-  const seed = Math.abs(Math.floor(Date.now() / 1000) + seedOffset * 31);
-  if (professionId === 'pizza_courier') {
-    const pizzeria = getNearestPizzeriaFromWorld(playerWorldX, playerWorldZ);
-    const points = PIZZA_DELIVERY_POINTS;
-    const pt = points[seed % points.length];
-    const dist = Math.hypot(pt.worldX - pizzeria.worldX, pt.worldZ - pizzeria.worldZ);
-    const maxTimeSec = Math.max(48, Math.min(115, Math.round(40 + dist / 10.2)));
-    const baseCredits = Math.max(25, Math.round(34 + dist * 0.048));
-    return {
-      id: `rand_pizza_${seed}`,
-      professionId: 'pizza_courier',
-      title: `Случайный маршрут: ${pizzeria.shortName} → ${pt.title}`,
-      description: `Срочная доставка горячей пиццы до ${pt.addressLabel} (случайный маршрут по городу).`,
-      startLocation: {
-        id: pizzeria.id,
-        label: pizzeria.name,
-        districtLabel: getDistrictName(pizzeria.worldX, pizzeria.worldZ),
-        worldX: pizzeria.worldX,
-        worldZ: pizzeria.worldZ,
-      },
-      destinationLocation: {
-        id: pt.id,
-        label: pt.title,
-        districtLabel: getDistrictNameForPoint(pt),
-        worldX: pt.worldX,
-        worldZ: pt.worldZ,
-      },
-      customerNpc: {
-        id: `npc_rand_${seed}`,
-        name: 'Дмитрий Соколов',
-        role: 'Заказчик пиццы',
-        charKind: 'male',
-        appearanceSeed: seed % 9000,
-        locationLabel: `${pt.title} · кв. ${10 + (seed % 50)}`,
-        worldX: pt.worldX,
-        worldZ: pt.worldZ,
-      },
-      timerSec: maxTimeSec,
-      conditions: {
-        successCriteria: [
-          `Забрать заказ в ${pizzeria.shortName} [E]`,
-          `Доставить в ${pt.title} за ${maxTimeSec} сек`,
-        ],
-        failCriteria: ['Истечение таймера', 'Разрушение термобокса'],
-      },
-      reward: {
-        moneyCredits: baseCredits,
-        professionXp: 75,
-        reputationDelta: 22,
-      },
-      repeatable: true,
-      isRandomRoute: true,
-      vehicleId: 'player_superbike',
+export interface ProfessionDriverContext {
+  playerWorldX: number;
+  playerWorldZ: number;
+  pizzaOffers?: PizzaOrderOffer[];
+  taxiOffers?: TaxiOrderOffer[];
+  careerState?: SaveData;
+  pizzaState: PizzaProfessionState;
+  weather: WeatherPreset;
+  seedOffset?: number;
+}
+
+export interface ProfessionJobDriver {
+  listJobs: (ctx: ProfessionDriverContext) => Job[];
+  generateRandomJob: (ctx: ProfessionDriverContext) => Job | null;
+}
+
+/**
+ * Config-driven template registry for declarative city roles.
+ * Adding a new profession (taxi, ambulance, mechanic, etc.) only requires registering
+ * its template config below or adding a driver entry — zero duplicated runner/HUD/save code.
+ */
+export const PROFESSION_TEMPLATE_CONFIGS: Partial<Record<ProfessionId, ProfessionJobTemplateConfig>> = {
+  taxi_driver: {
+    professionId: 'taxi_driver',
+    defaultTitlePrefix: 'Ночной заказ такси',
+    defaultVehicleId: 'player_superbike',
+    defaultTimerSec: 95,
+    baseMoneyCredits: 120,
+    baseXp: 85,
+    baseReputation: 20,
+    completionRadiusM: 12,
+    repeatable: true,
+    supportsRandomRoute: true,
+    successCriteria: [
+      'Добраться до точки посадки клиента и довезти до адреса',
+      'Уложиться в ночной таймер без критических аварий',
+    ],
+    failCriteria: ['Истечение таймера заказа', 'Отказ от заказа'],
+    destinationAnchors: PIZZA_DELIVERY_POINTS.map((pt) => ({
+      id: `taxi_${pt.id}`,
+      label: pt.title,
+      districtLabel: getDistrictNameForPoint(pt),
+      worldX: pt.worldX,
+      worldZ: pt.worldZ,
+    })),
+    customerPool: [
+      { id: 'taxi_npc_1', name: 'Анна Соколова', role: 'Пассажир', charKind: 'female' },
+      { id: 'taxi_npc_2', name: 'Игорь Демидов', role: 'Пассажир', charKind: 'male' },
+    ],
+  },
+};
+
+function buildConfigTemplateJob(
+  cfg: ProfessionJobTemplateConfig,
+  ctx: ProfessionDriverContext,
+  isRandomRoute: boolean
+): Job {
+  const prof = getProfessionById(cfg.professionId);
+  const seed = Math.abs(Math.floor(Date.now() / 1000) + (ctx.seedOffset || 0) * 37);
+  const dest =
+    cfg.destinationAnchors[seed % Math.max(1, cfg.destinationAnchors.length)] ?? {
+      id: `dest_${cfg.professionId}`,
+      label: prof.startLocationLabel,
+      districtLabel: 'Деловой центр',
+      worldX: 120,
+      worldZ: -120,
     };
-  }
-
-  if (professionId === 'marshrutka_driver') {
-    const jobs = generateMarshrutkaJobs(playerWorldX, playerWorldZ);
-    const picked = jobs[seed % jobs.length];
-    return picked
-      ? {
-          ...picked,
-          id: `rand_marsh_${seed}`,
-          isRandomRoute: true,
-        }
-      : null;
-  }
-
-  const prof = getProfessionById(professionId);
+  const npcTmpl = cfg.customerPool[seed % Math.max(1, cfg.customerPool.length)] ?? {
+    id: `npc_${cfg.professionId}_${seed}`,
+    name: 'Городской координатор',
+    role: prof.categoryLabel,
+    charKind: 'dispatcher' as const,
+  };
+  const dist = Math.round(Math.hypot(dest.worldX - ctx.playerWorldX, dest.worldZ - ctx.playerWorldZ));
   return {
-    id: `preview_job_${professionId}`,
+    id: `cfg_${cfg.professionId}_${seed}`,
+    professionId: cfg.professionId,
+    title: `${cfg.defaultTitlePrefix}: ${dest.label}`,
+    description: `${prof.description} Маршрут ${dist} м · ${dest.districtLabel}.`,
+    startLocation: {
+      id: `start_${cfg.professionId}`,
+      label: prof.startLocationLabel,
+      districtLabel: getDistrictName(ctx.playerWorldX, ctx.playerWorldZ),
+      worldX: Math.round(ctx.playerWorldX),
+      worldZ: Math.round(ctx.playerWorldZ),
+    },
+    destinationLocation: dest,
+    customerNpc: {
+      id: `${npcTmpl.id}_${seed}`,
+      name: npcTmpl.name,
+      role: npcTmpl.role,
+      charKind: npcTmpl.charKind,
+      appearanceSeed: seed % 9000,
+      locationLabel: dest.label,
+      worldX: dest.worldX,
+      worldZ: dest.worldZ,
+      greetingLine: npcTmpl.greetingLine,
+    },
+    timerSec: Math.max(45, Math.min(180, Math.round(cfg.defaultTimerSec + dist / 24))),
+    conditions: {
+      successCriteria: cfg.successCriteria,
+      failCriteria: cfg.failCriteria,
+    },
+    reward: {
+      moneyCredits: Math.round(cfg.baseMoneyCredits + dist * 0.04),
+      professionXp: cfg.baseXp,
+      reputationDelta: cfg.baseReputation,
+    },
+    repeatable: cfg.repeatable,
+    isRandomRoute,
+    vehicleId: cfg.defaultVehicleId,
+  };
+}
+
+function buildFallbackPreviewJob(
+  professionId: ProfessionId,
+  ctx: ProfessionDriverContext
+): Job {
+  const prof = getProfessionById(professionId);
+  const seed = Math.abs(Math.floor(Date.now() / 1000) + (ctx.seedOffset || 0) * 31);
+  const destPt = PIZZA_DELIVERY_POINTS[seed % PIZZA_DELIVERY_POINTS.length];
+  const dist = Math.round(Math.hypot(destPt.worldX - ctx.playerWorldX, destPt.worldZ - ctx.playerWorldZ));
+
+  return {
+    id: `preview_job_${professionId}_${seed}`,
     professionId,
-    title: `${prof.shortTitle}: городская смена`,
-    description: `${prof.description} (Модуль профессии подключится на следующем этапе развития города.)`,
+    title: `${prof.shortTitle}: смена · ${destPt.title}`,
+    description: `${prof.description} (Дистанция ${dist} м · подключается через конфигурацию профессии.)`,
     startLocation: {
       id: `start_${professionId}`,
       label: prof.startLocationLabel,
-      districtLabel: getDistrictName(playerWorldX, playerWorldZ),
-      worldX: Math.round(playerWorldX),
-      worldZ: Math.round(playerWorldZ),
+      districtLabel: getDistrictName(ctx.playerWorldX, ctx.playerWorldZ),
+      worldX: Math.round(ctx.playerWorldX),
+      worldZ: Math.round(ctx.playerWorldZ),
     },
     destinationLocation: {
-      id: `dest_${professionId}`,
-      label: prof.startLocationLabel,
-      districtLabel: 'Деловой центр',
-      worldX: 0,
-      worldZ: 0,
+      id: `dest_${professionId}_${destPt.id}`,
+      label: destPt.title,
+      districtLabel: getDistrictNameForPoint(destPt),
+      worldX: destPt.worldX,
+      worldZ: destPt.worldZ,
     },
     customerNpc: {
       id: `npc_coord_${professionId}`,
       name: 'Городской координатор',
       role: prof.categoryLabel,
       charKind: 'dispatcher',
-      appearanceSeed: 500,
+      appearanceSeed: 500 + (seed % 1000),
       locationLabel: prof.startLocationLabel,
-      worldX: 0,
-      worldZ: 0,
+      worldX: destPt.worldX,
+      worldZ: destPt.worldZ,
     },
     timerSec: 120,
     conditions: {
-      successCriteria: ['Выполнить условия смены'],
-      failCriteria: ['Таймер истёк или смена отменена'],
+      successCriteria: ['Добраться до контрольной точки города', 'Выполнить условия смены до конца таймера'],
+      failCriteria: ['Таймер истёк', 'Задание отменено игроком'],
     },
     reward: {
       moneyCredits: prof.baseHourlyEstimate,
@@ -303,6 +352,241 @@ export function generateRandomProfessionJob(
     isRandomRoute: true,
     vehicleId: prof.vehicleIds[0] || 'player_superbike',
   };
+}
+
+export const PROFESSION_JOB_DRIVERS: Partial<Record<ProfessionId, ProfessionJobDriver>> = {
+  pizza_courier: {
+    listJobs: (ctx) =>
+      generatePizzaJobsFromOffers(
+        ctx.pizzaOffers || [],
+        ctx.playerWorldX,
+        ctx.playerWorldZ
+      ),
+    generateRandomJob: (ctx) => {
+      const seed = Math.abs(Math.floor(Date.now() / 1000) + (ctx.seedOffset || 0) * 31);
+      const pizzeria = getNearestPizzeriaFromWorld(ctx.playerWorldX, ctx.playerWorldZ);
+      const points = PIZZA_DELIVERY_POINTS;
+      const pt = points[seed % points.length];
+      const dist = Math.hypot(pt.worldX - pizzeria.worldX, pt.worldZ - pizzeria.worldZ);
+      const maxTimeSec = Math.max(48, Math.min(115, Math.round(40 + dist / 10.2)));
+      const baseCredits = Math.max(25, Math.round(34 + dist * 0.048));
+      return {
+        id: `rand_pizza_${seed}`,
+        professionId: 'pizza_courier',
+        title: `Случайный маршрут: ${pizzeria.shortName} → ${pt.title}`,
+        description: `Срочная доставка горячей пиццы до ${pt.addressLabel} (случайный маршрут по городу).`,
+        startLocation: {
+          id: pizzeria.id,
+          label: pizzeria.name,
+          districtLabel: getDistrictName(pizzeria.worldX, pizzeria.worldZ),
+          worldX: pizzeria.worldX,
+          worldZ: pizzeria.worldZ,
+        },
+        destinationLocation: {
+          id: pt.id,
+          label: pt.title,
+          districtLabel: getDistrictNameForPoint(pt),
+          worldX: pt.worldX,
+          worldZ: pt.worldZ,
+        },
+        customerNpc: {
+          id: `npc_rand_${seed}`,
+          name: 'Дмитрий Соколов',
+          role: 'Заказчик пиццы',
+          charKind: 'male',
+          appearanceSeed: seed % 9000,
+          locationLabel: `${pt.title} · кв. ${10 + (seed % 50)}`,
+          worldX: pt.worldX,
+          worldZ: pt.worldZ,
+        },
+        timerSec: maxTimeSec,
+        conditions: {
+          successCriteria: [
+            `Забрать заказ в ${pizzeria.shortName} [E]`,
+            `Доставить в ${pt.title} за ${maxTimeSec} сек`,
+          ],
+          failCriteria: ['Истечение таймера', 'Разрушение термобокса'],
+        },
+        reward: {
+          moneyCredits: baseCredits,
+          professionXp: 75,
+          reputationDelta: 22,
+        },
+        repeatable: true,
+        isRandomRoute: true,
+        vehicleId: 'player_superbike',
+      };
+    },
+  },
+  marshrutka_driver: {
+    listJobs: (ctx) => generateMarshrutkaJobs(ctx.playerWorldX, ctx.playerWorldZ),
+    generateRandomJob: (ctx) => {
+      const seed = Math.abs(Math.floor(Date.now() / 1000) + (ctx.seedOffset || 0) * 31);
+      const jobs = generateMarshrutkaJobs(ctx.playerWorldX, ctx.playerWorldZ);
+      const picked = jobs[seed % Math.max(1, jobs.length)];
+      return picked
+        ? {
+            ...picked,
+            id: `rand_marsh_${seed}`,
+            isRandomRoute: true,
+          }
+        : null;
+    },
+  },
+  taxi_driver: {
+    listJobs: (ctx) => {
+      const offers =
+        ctx.taxiOffers && ctx.taxiOffers.length > 0
+          ? ctx.taxiOffers
+          : generateTaxiOrderOffers(
+              ctx.careerState || createDefaultCareerSaveData(),
+              ctx.playerWorldX,
+              ctx.playerWorldZ,
+              ctx.weather,
+              ctx.seedOffset || 0
+            );
+      return offers.map((offer) => ({
+        id: `job_${offer.offerId}`,
+        professionId: 'taxi_driver',
+        title: `${offer.tierLabel}: ${offer.pickupLabel} → ${offer.dropoffLabel}`,
+        description: `${offer.carTitle} · ${offer.clientMoodTag} (${offer.distanceMeters} м).`,
+        startLocation: {
+          id: `taxi_pick_${offer.offerId}`,
+          label: offer.pickupLabel,
+          districtLabel: offer.pickupDistrict,
+          worldX: offer.pickupWorldX,
+          worldZ: offer.pickupWorldZ,
+        },
+        destinationLocation: {
+          id: `taxi_drop_${offer.offerId}`,
+          label: offer.dropoffLabel,
+          districtLabel: offer.dropoffDistrict,
+          worldX: offer.dropoffWorldX,
+          worldZ: offer.dropoffWorldZ,
+        },
+        customerNpc: {
+          id: `npc_taxi_${offer.offerId}`,
+          name: offer.clientName,
+          role: `Пассажир (${offer.tierLabel})`,
+          charKind: offer.clientCharKind,
+          appearanceSeed: offer.clientAppearanceSeed,
+          locationLabel: offer.pickupLabel,
+          worldX: offer.pickupWorldX,
+          worldZ: offer.pickupWorldZ,
+        },
+        timerSec: offer.maxTimeSec,
+        conditions: {
+          successCriteria: [
+            `Подать 3D-такси к точке «${offer.pickupLabel}» (< 22 км/ч)`,
+            'Дождаться посадки 3D-пассажира и довезти до адреса',
+            'Избегать столкновений и резкого торможения ради 5★ рейтинга',
+          ],
+          failCriteria: ['Истечение таймера подачи или поездки', 'Отказ от заказа'],
+        },
+        reward: {
+          moneyCredits: offer.estimatedFareUsd + offer.estimatedTipUsd,
+          professionXp: offer.tier === 'night_transfer' ? 160 : offer.tier === 'business_vip' ? 132 : offer.tier === 'comfort' ? 95 : 72,
+          reputationDelta: offer.tier === 'night_transfer' ? 32 : offer.tier === 'business_vip' ? 26 : offer.tier === 'comfort' ? 19 : 14,
+        },
+        repeatable: true,
+        isRandomRoute: false,
+        vehicleId: offer.chassisId,
+        sourceOrderId: offer.offerId,
+      }));
+    },
+    generateRandomJob: (ctx) => {
+      const offers = generateTaxiOrderOffers(
+        ctx.careerState || createDefaultCareerSaveData(),
+        ctx.playerWorldX,
+        ctx.playerWorldZ,
+        ctx.weather,
+        (ctx.seedOffset || 0) + 17
+      );
+      const seed = Math.abs(Math.floor(Date.now() / 1000) + (ctx.seedOffset || 0) * 31);
+      const picked = offers[seed % Math.max(1, offers.length)];
+      if (!picked) return null;
+      return {
+        id: `rand_taxi_${seed}`,
+        professionId: 'taxi_driver',
+        title: `${picked.tierLabel}: ${picked.pickupLabel} → ${picked.dropoffLabel}`,
+        description: `${picked.carTitle} · ${picked.clientMoodTag} (${picked.distanceMeters} м).`,
+        startLocation: {
+          id: `taxi_pick_${picked.offerId}`,
+          label: picked.pickupLabel,
+          districtLabel: picked.pickupDistrict,
+          worldX: picked.pickupWorldX,
+          worldZ: picked.pickupWorldZ,
+        },
+        destinationLocation: {
+          id: `taxi_drop_${picked.offerId}`,
+          label: picked.dropoffLabel,
+          districtLabel: picked.dropoffDistrict,
+          worldX: picked.dropoffWorldX,
+          worldZ: picked.dropoffWorldZ,
+        },
+        customerNpc: {
+          id: `npc_taxi_${picked.offerId}`,
+          name: picked.clientName,
+          role: `Пассажир (${picked.tierLabel})`,
+          charKind: picked.clientCharKind,
+          appearanceSeed: picked.clientAppearanceSeed,
+          locationLabel: picked.pickupLabel,
+          worldX: picked.pickupWorldX,
+          worldZ: picked.pickupWorldZ,
+        },
+        timerSec: picked.maxTimeSec,
+        conditions: {
+          successCriteria: [
+            `Подать такси к точке «${picked.pickupLabel}»`,
+            'Довезти пассажира с высоким рейтингом комфорта',
+          ],
+          failCriteria: ['Истечение таймера', 'Отказ от заказа'],
+        },
+        reward: {
+          moneyCredits: picked.estimatedFareUsd + picked.estimatedTipUsd,
+          professionXp: 110,
+          reputationDelta: 20,
+        },
+        repeatable: true,
+        isRandomRoute: true,
+        vehicleId: picked.chassisId,
+        sourceOrderId: picked.offerId,
+      };
+    },
+  },
+};
+
+export function getAvailableJobsForProfession(
+  professionId: ProfessionId,
+  ctx: ProfessionDriverContext
+): Job[] {
+  const driver = PROFESSION_JOB_DRIVERS[professionId];
+  if (driver) return driver.listJobs(ctx);
+  const tmpl = PROFESSION_TEMPLATE_CONFIGS[professionId];
+  if (tmpl) return [buildConfigTemplateJob(tmpl, ctx, false)];
+  return [buildFallbackPreviewJob(professionId, ctx)];
+}
+
+export function generateRandomProfessionJob(
+  professionId: ProfessionId,
+  playerWorldX: number,
+  playerWorldZ: number,
+  pizzaState: PizzaProfessionState,
+  weather: WeatherPreset,
+  seedOffset = 0
+): Job | null {
+  const ctx: ProfessionDriverContext = {
+    playerWorldX,
+    playerWorldZ,
+    pizzaState,
+    weather,
+    seedOffset,
+  };
+  const driver = PROFESSION_JOB_DRIVERS[professionId];
+  if (driver) return driver.generateRandomJob(ctx);
+  const tmpl = PROFESSION_TEMPLATE_CONFIGS[professionId];
+  if (tmpl) return buildConfigTemplateJob(tmpl, ctx, true);
+  return buildFallbackPreviewJob(professionId, ctx);
 }
 
 export function createMissionFromJob(job: Job, isRandomRoute = job.isRandomRoute): Mission {
@@ -331,6 +615,109 @@ export function createMissionFromJob(job: Job, isRandomRoute = job.isRandomRoute
     vehicleId: job.vehicleId,
     sourceOrderId: job.sourceOrderId,
     transitRouteId: job.transitRouteId,
+  };
+}
+
+export function buildJobFromMission(mission: Mission): Job {
+  return {
+    id: mission.jobId,
+    professionId: mission.professionId,
+    title: mission.title,
+    description: mission.description,
+    startLocation: mission.startLocation,
+    destinationLocation: mission.destinationLocation,
+    customerNpc: mission.customerNpc,
+    timerSec: mission.timerMaxSec,
+    conditions: mission.conditions,
+    reward: mission.reward,
+    repeatable: mission.repeatable,
+    isRandomRoute: mission.isRandomRoute,
+    vehicleId: mission.vehicleId,
+    sourceOrderId: mission.sourceOrderId,
+    transitRouteId: mission.transitRouteId,
+  };
+}
+
+export function replayJobFromHistoryItem(item: CompletedMissionHistoryItem): Job | null {
+  if (!item.jobSnapshot) return null;
+  const now = Date.now();
+  return {
+    ...item.jobSnapshot,
+    id: `${item.jobSnapshot.id}_replay_${now}`,
+    repeatable: true,
+  };
+}
+
+export function tickUniversalMission(
+  mission: Mission,
+  playerWorldX: number,
+  playerWorldZ: number,
+  dt: number,
+  completionRadiusM = 12
+): {
+  nextMission: Mission;
+  completed: boolean;
+  failed: boolean;
+  failReason?: string;
+} {
+  const remaining = Math.max(0, mission.timerRemainingSec - dt);
+  const distToDest = Math.hypot(
+    mission.destinationLocation.worldX - playerWorldX,
+    mission.destinationLocation.worldZ - playerWorldZ
+  );
+  const totalDist = Math.max(
+    40,
+    Math.hypot(
+      mission.destinationLocation.worldX - mission.startLocation.worldX,
+      mission.destinationLocation.worldZ - mission.startLocation.worldZ
+    )
+  );
+  const progressPct = Math.max(
+    5,
+    Math.min(99, Math.round((1 - Math.min(distToDest, totalDist) / totalDist) * 100))
+  );
+
+  if (distToDest <= completionRadiusM) {
+    return {
+      nextMission: {
+        ...mission,
+        timerRemainingSec: remaining,
+        progressPct: 100,
+        status: 'completed',
+        updatedAt: Date.now(),
+        completedAt: Date.now(),
+      },
+      completed: true,
+      failed: false,
+    };
+  }
+
+  if (remaining <= 0) {
+    const failReason = 'Таймер задания истёк';
+    return {
+      nextMission: {
+        ...mission,
+        timerRemainingSec: 0,
+        status: 'failed',
+        failReason,
+        updatedAt: Date.now(),
+        completedAt: Date.now(),
+      },
+      completed: false,
+      failed: true,
+      failReason,
+    };
+  }
+
+  return {
+    nextMission: {
+      ...mission,
+      timerRemainingSec: remaining,
+      progressPct,
+      updatedAt: Date.now(),
+    },
+    completed: false,
+    failed: false,
   };
 }
 
@@ -428,6 +815,15 @@ export function recordCompletedMissionInCareer(
   ratingPct = 90
 ): SaveData {
   const clean = sanitizeCareerSaveData(saveData);
+  const claimedIds = clean.claimedMissionIds ?? [];
+  if (claimedIds.includes(mission.missionId)) {
+    // Idempotency guard: prevent duplicate reward payout on frame races or double submission
+    return {
+      ...clean,
+      activeMission: null,
+      updatedAt: Date.now(),
+    };
+  }
   const reward = rewardOverride ?? mission.reward;
   const curProg = clean.progressByProfession[mission.professionId];
   const nextXp = curProg.xp + Math.max(0, Math.round(reward.professionXp));
@@ -443,6 +839,9 @@ export function recordCompletedMissionInCareer(
     professionXp: Math.max(0, Math.round(reward.professionXp)),
     reputationDelta: Math.round(reward.reputationDelta),
     completedAt: now,
+    sourceOrderId: mission.sourceOrderId,
+    transitRouteId: mission.transitRouteId,
+    jobSnapshot: buildJobFromMission(mission),
   };
 
   const prevProfRep = clean.reputation.byProfession[mission.professionId] ?? 0;
@@ -473,6 +872,7 @@ export function recordCompletedMissionInCareer(
       },
     },
     history: [histItem, ...clean.history].slice(0, 40),
+    claimedMissionIds: [...claimedIds, mission.missionId].slice(-120),
     updatedAt: now,
   };
 }
@@ -480,7 +880,7 @@ export function recordCompletedMissionInCareer(
 export function recordFailedMissionInCareer(
   saveData: SaveData,
   mission: Mission,
-  _failReason: string,
+  failReason: string,
   repPenalty = -8
 ): SaveData {
   const clean = sanitizeCareerSaveData(saveData);
@@ -497,6 +897,10 @@ export function recordFailedMissionInCareer(
     professionXp: 0,
     reputationDelta: repPenalty,
     completedAt: now,
+    failReason,
+    sourceOrderId: mission.sourceOrderId,
+    transitRouteId: mission.transitRouteId,
+    jobSnapshot: buildJobFromMission(mission),
   };
 
   return {
@@ -536,6 +940,9 @@ export function cancelMissionInCareer(saveData: SaveData, mission: Mission): Sav
     professionXp: 0,
     reputationDelta: 0,
     completedAt: now,
+    sourceOrderId: mission.sourceOrderId,
+    transitRouteId: mission.transitRouteId,
+    jobSnapshot: buildJobFromMission(mission),
   };
 
   return {
@@ -547,6 +954,8 @@ export function cancelMissionInCareer(saveData: SaveData, mission: Mission): Sav
       mission.professionId === 'trolleybus_driver'
         ? null
         : clean.activeTransitShift,
+    activeTaxiOrder:
+      mission.professionId === 'taxi_driver' ? null : clean.activeTaxiOrder,
     progressByProfession: {
       ...clean.progressByProfession,
       [mission.professionId]: {

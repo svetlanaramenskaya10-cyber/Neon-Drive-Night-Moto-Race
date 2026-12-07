@@ -27,6 +27,10 @@ export const TransitHudOverlay: React.FC<TransitHudOverlayProps> = ({
   const [expanded, setExpanded] = useState(false);
 
   const curStop = shift.stops[shift.currentStopIndex];
+  const nextStop =
+    shift.currentStopIndex + 1 < shift.stops.length
+      ? shift.stops[shift.currentStopIndex + 1]
+      : null;
   const distMeters = curStop
     ? Math.max(0, Math.round(Math.hypot(curStop.worldX - playerWorldX, curStop.worldZ - playerWorldZ)))
     : 0;
@@ -51,7 +55,7 @@ export const TransitHudOverlay: React.FC<TransitHudOverlayProps> = ({
 
   return (
     <div
-      className="pointer-events-auto w-64 sm:w-72 px-2.5 py-1.5 rounded-lg bg-[#070a15]/88 backdrop-blur-sm border text-slate-100 space-y-1.5 shadow-lg"
+      className="pointer-events-auto w-64 sm:w-72 px-2.5 py-1.5 rounded-lg bg-[#070a15]/94 border text-slate-100 space-y-1.5 shadow-lg"
       style={{ borderColor: `${shift.accentHex}70` }}
     >
       {/* Compact Row 1: Route Badge + Next Stop + Distance + Schedule + Controls */}
@@ -139,6 +143,18 @@ export const TransitHudOverlay: React.FC<TransitHudOverlayProps> = ({
             {smoothRounded}%
           </span>
           <span className="text-amber-300 font-semibold">+{formatUsd(shift.fareEarnedCredits)}</span>
+        </div>
+      )}
+
+      {/* Always-visible compact Next Stop preview */}
+      {!expanded && (
+        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 truncate">
+          <span className="truncate">
+            {nextStop ? `Далее: ${nextStop.name}` : 'Далее: Конечная остановка'}
+          </span>
+          <span className="font-mono-num tabular-nums shrink-0 text-slate-500">
+            {shift.currentStopIndex + 1}/{shift.stops.length}
+          </span>
         </div>
       )}
 

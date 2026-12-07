@@ -14,6 +14,7 @@ import {
   Briefcase,
   Camera,
   Car,
+  CarTaxiFront,
   Check,
   ChevronsLeft,
   ChevronsRight,
@@ -79,6 +80,8 @@ import {
   getGasStationPricePerLiter,
   MARSHRUTKA_FUEL_MAX_LITERS,
   MARSHRUTKA_LOW_FUEL_THRESHOLD_LITERS,
+  TAXI_FUEL_MAX_LITERS,
+  TAXI_LOW_FUEL_THRESHOLD_LITERS,
   TOW_TRUCK_COST_USD,
   TOW_TRUCK_RESERVE_LITERS,
 } from './game/economy';
@@ -209,12 +212,26 @@ import {
 } from './game/pizzaDelivery';
 import { cloudSaveAdapter } from '../save/cloudSaveAdapter';
 import { ProfessionsHubModal } from './components/ProfessionsHubModal';
+import { TaxiDispatchModal } from './components/TaxiDispatchModal';
+import { TaxiHudOverlay } from './components/TaxiHudOverlay';
+import { TaxiResultModal } from './components/TaxiResultModal';
 import { TransitResultModal, TransitRouteModal } from './components/TransitRouteModal';
 import { TransitHudOverlay } from './components/TransitHudOverlay';
+import { UniversalMissionTracker } from './components/UniversalMissionTracker';
+import {
+  UniversalMissionResultModal,
+  UniversalMissionResultSummary,
+} from './components/UniversalMissionResultModal';
 import type {
+  ActiveTaxiOrder,
+  CompletedMissionHistoryItem,
   Job,
+  Mission,
   ProfessionId,
   SaveData as CareerSaveData,
+  TaxiOrderOffer,
+  TaxiOrderResultSummary,
+  TaxiTierId,
   TransitShiftResultSummary,
 } from './game/professions/types';
 import {
@@ -223,11 +240,16 @@ import {
   VEHICLE_CATALOG,
 } from './game/professions/registry';
 import {
+  buildJobFromMission,
   cancelMissionInCareer,
+  createMissionFromJob,
   migratePizzaAndMissionsToCareer,
+  PROFESSION_TEMPLATE_CONFIGS,
   recordCompletedMissionInCareer,
   recordFailedMissionInCareer,
+  replayJobFromHistoryItem,
   syncPizzaOrderToMission,
+  tickUniversalMission,
   upgradeProfessionSkill,
 } from './game/professions/jobEngine';
 import {
@@ -246,6 +268,21 @@ import {
   PlayerMarshrutkaRig,
   TransitStopBeaconRig,
 } from './game/professions/transitVehicle3d';
+import {
+  computeTaxiOrderResult,
+  createActiveTaxiOrder,
+  findNearestTaxiDispatchAnchor,
+  generateTaxiOrderOffers,
+  NearestTaxiStandAnchor,
+  TAXI_TIER_META,
+  tickActiveTaxiOrder,
+} from './game/professions/taxiEngine';
+import {
+  createPlayerTaxiRig,
+  createTaxiBeaconRig,
+  PlayerTaxiRig,
+  TaxiBeaconRig,
+} from './game/professions/taxiVehicle3d';
 import {
   createRouteObstacleRig,
   RouteObstacleRig,
@@ -571,12 +608,29 @@ export default function App({
     useState<NearestStopAnchor | null>(null);
   const [transitResultSummary, setTransitResultSummary] =
     useState<TransitShiftResultSummary | null>(null);
-  const [playerVehicleMode, setPlayerVehicleMode] = useState<'bike' | 'marshrutka' | 'on_foot'>(
-    () => (initialSave.current.careerState?.activeTransitShift ? 'marshrutka' : 'bike')
+  const [taxiDispatchAnchor, setTaxiDispatchAnchor] =
+    useState<NearestTaxiStandAnchor | null>(null);
+  const [taxiOfferSeed, setTaxiOfferSeed] = useState<number>(0);
+  const [taxiInteractPrompt, setTaxiInteractPrompt] =
+    useState<NearestTaxiStandAnchor | null>(null);
+  const [taxiResultSummary, setTaxiResultSummary] =
+    useState<TaxiOrderResultSummary | null>(null);
+  const [universalMissionResult, setUniversalMissionResult] =
+    useState<UniversalMissionResultSummary | null>(null);
+  const [playerVehicleMode, setPlayerVehicleMode] = useState<
+    'bike' | 'marshrutka' | 'taxi' | 'on_foot'
+  >(() =>
+    initialSave.current.careerState?.activeTaxiOrder
+      ? 'taxi'
+      : initialSave.current.careerState?.activeTransitShift
+        ? 'marshrutka'
+        : 'bike'
   );
-  const [parkedVehicleKind, setParkedVehicleKind] = useState<'bike' | 'marshrutka' | null>(null);
+  const [parkedVehicleKind, setParkedVehicleKind] = useState<
+    'bike' | 'marshrutka' | 'taxi' | null
+  >(null);
   const [nearParkedVehiclePrompt, setNearParkedVehiclePrompt] = useState<{
-    kind: 'bike' | 'marshrutka';
+    kind: 'bike' | 'marshrutka' | 'taxi';
     distanceM: number;
   } | null>(null);
   const [isSprintingOnFoot, setIsSprintingOnFoot] = useState(false);
@@ -605,6 +659,7 @@ export default function App({
     recliner1Open: false,
     recliner2Open: false,
     plasmaMode: 0,
+    bedBlanketOn: false,
   });
   const [nearHomePorchPrompt, setNearHomePorchPrompt] = useState(false);
   const [interiorPrompt, setInteriorPrompt] = useState<string | null>(null);
@@ -620,19 +675,25 @@ export default function App({
     label: string;
   } | null>(null);
   const [fuelLitersUi, setFuelLitersUi] = useState<number>(() =>
-    initialSave.current.careerState?.activeTransitShift
-      ? initialSave.current.marshrutkaFuelLiters
-      : initialSave.current.bikeFuelLiters
+    initialSave.current.careerState?.activeTaxiOrder
+      ? (initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS)
+      : initialSave.current.careerState?.activeTransitShift
+        ? initialSave.current.marshrutkaFuelLiters
+        : initialSave.current.bikeFuelLiters
   );
   const [fuelMaxUi, setFuelMaxUi] = useState<number>(() =>
-    initialSave.current.careerState?.activeTransitShift
-      ? MARSHRUTKA_FUEL_MAX_LITERS
-      : BIKE_FUEL_MAX_LITERS
+    initialSave.current.careerState?.activeTaxiOrder
+      ? TAXI_FUEL_MAX_LITERS
+      : initialSave.current.careerState?.activeTransitShift
+        ? MARSHRUTKA_FUEL_MAX_LITERS
+        : BIKE_FUEL_MAX_LITERS
   );
   const [isFuelEmptyUi, setIsFuelEmptyUi] = useState<boolean>(() => {
-    const startL = initialSave.current.careerState?.activeTransitShift
-      ? initialSave.current.marshrutkaFuelLiters
-      : initialSave.current.bikeFuelLiters;
+    const startL = initialSave.current.careerState?.activeTaxiOrder
+      ? (initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS)
+      : initialSave.current.careerState?.activeTransitShift
+        ? initialSave.current.marshrutkaFuelLiters
+        : initialSave.current.bikeFuelLiters;
     return startL <= 0.01;
   });
   const [gasStationPumpInfo, setGasStationPumpInfo] = useState<{
@@ -716,12 +777,19 @@ export default function App({
     isProfessionsHubOpen: false,
     isTransitModalOpen: false,
     isTransitResultOpen: false,
-    playerVehicleMode: (initialSave.current.careerState?.activeTransitShift
-      ? 'marshrutka'
-      : 'bike') as 'bike' | 'marshrutka' | 'on_foot',
-    lastDrivenVehicleMode: (initialSave.current.careerState?.activeTransitShift
-      ? 'marshrutka'
-      : 'bike') as 'bike' | 'marshrutka',
+    isTaxiDispatchOpen: false,
+    isTaxiResultOpen: false,
+    isUniversalResultOpen: false,
+    playerVehicleMode: (initialSave.current.careerState?.activeTaxiOrder
+      ? 'taxi'
+      : initialSave.current.careerState?.activeTransitShift
+        ? 'marshrutka'
+        : 'bike') as 'bike' | 'marshrutka' | 'taxi' | 'on_foot',
+    lastDrivenVehicleMode: (initialSave.current.careerState?.activeTaxiOrder
+      ? 'taxi'
+      : initialSave.current.careerState?.activeTransitShift
+        ? 'marshrutka'
+        : 'bike') as 'bike' | 'marshrutka' | 'taxi',
     playerLocation: 'street' as 'street' | 'interior',
     isIntercomOpen: false,
     isCityMapOpen: false,
@@ -737,11 +805,17 @@ export default function App({
   const lastSyncedMissionRef = useRef<MissionState>(stateRefs.current.missionState);
   const lastSyncedPizzaRef = useRef<PizzaProfessionState>(stateRefs.current.pizzaState);
   const lastSyncedCareerRef = useRef<CareerSaveData>(stateRefs.current.careerState);
+  const lastHudPosRef = useRef<{ x: number; z: number }>({ x: 5.5, z: -48 });
+  const lastPizzaOfferRef = useRef<PizzaOrderOffer | null>(null);
   const pizzaOfferSeedRef = useRef<number>(0);
   const pizzaBubbleElRef = useRef<HTMLDivElement | null>(null);
   const lastSpeechKeyRef = useRef<string>('');
   const lastInteractKeyRef = useRef<string>('');
   const lastStopPromptKeyRef = useRef<string>('');
+  const lastTaxiPromptKeyRef = useRef<string>('');
+  const lastTaxiTierRef = useRef<TaxiTierId>(
+    initialSave.current.careerState?.activeTaxiOrder?.tier ?? 'economy'
+  );
   const lastFuelUiKeyRef = useRef<string>('');
   const lastGasPumpKeyRef = useRef<string>('');
   const lastParkedPromptKeyRef = useRef<string>('');
@@ -772,6 +846,9 @@ export default function App({
     cockpitRig: CockpitRig | null;
     superbikeRig: SuperbikeRig | null;
     playerMarshrutkaRig: PlayerMarshrutkaRig | null;
+    ensurePlayerMarshrutkaRig: ((routeId: string) => PlayerMarshrutkaRig) | null;
+    playerTaxiRig: PlayerTaxiRig | null;
+    ensurePlayerTaxiRig: ((tier: TaxiTierId) => PlayerTaxiRig) | null;
     playerCharacterRig: PlayerCharacterRig | null;
     ensurePlayerCharacterRig: (() => PlayerCharacterRig) | null;
     droppedBagRig: WearableBagRig | null;
@@ -779,6 +856,8 @@ export default function App({
     playerApartmentRig: PlayerApartmentRig | null;
     ensurePlayerApartmentRig: (() => PlayerApartmentRig) | null;
     transitBeaconRig: TransitStopBeaconRig | null;
+    pizzaBeaconRig: TransitStopBeaconRig | null;
+    taxiBeaconRig: TaxiBeaconRig | null;
     routeObstacleRig: RouteObstacleRig | null;
     towTruckRig: TowTruckRig | null;
     envRig: EnvironmentRig | null;
@@ -792,7 +871,7 @@ export default function App({
     towTimer: number;
     towCostPaid: number;
     towIsEmergency: boolean;
-    towVehicleKind: 'bike' | 'marshrutka';
+    towVehicleKind: 'bike' | 'marshrutka' | 'taxi';
     towWasOnFoot: boolean;
     towPickupX: number;
     towPickupZ: number;
@@ -884,6 +963,7 @@ export default function App({
 
     bikeFuelLiters: number;
     marshrutkaFuelLiters: number;
+    taxiFuelLiters: number;
     isFuelEmpty: boolean;
     lowFuelWarnedVehicle: string;
     preparedStopKey: string;
@@ -891,14 +971,21 @@ export default function App({
     prevTransitDoorOpen: boolean;
     transitWaypointIndex: number;
     transitLastStopIndex: number;
+    transitHarshBrakeHoldSec: number;
+    transitHarshBrakeCooldown: number;
+    preparedTaxiPickupKey: string;
+    prevTaxiDoorOpen: boolean;
+    prevTaxiSpeedKmh: number;
+    taxiHarshBrakeCooldown: number;
 
     parkedVehicle: {
-      kind: 'bike' | 'marshrutka';
+      kind: 'bike' | 'marshrutka' | 'taxi';
       worldX: number;
       worldZ: number;
       headingYaw: number;
       groundY: number;
       routeId?: string;
+      taxiTier?: TaxiTierId;
     } | null;
     onFootSpeedMps: number;
     onFootTurnRateRad: number;
@@ -934,6 +1021,9 @@ export default function App({
     cockpitRig: null,
     superbikeRig: null,
     playerMarshrutkaRig: null,
+    ensurePlayerMarshrutkaRig: null,
+    playerTaxiRig: null,
+    ensurePlayerTaxiRig: null,
     playerCharacterRig: null,
     ensurePlayerCharacterRig: null,
     droppedBagRig: null,
@@ -942,6 +1032,8 @@ export default function App({
     ensurePlayerApartmentRig: null,
     droppedBag: null,
     transitBeaconRig: null,
+    pizzaBeaconRig: null,
+    taxiBeaconRig: null,
     routeObstacleRig: null,
     towTruckRig: null,
     envRig: null,
@@ -1042,16 +1134,25 @@ export default function App({
 
     bikeFuelLiters: initialSave.current.bikeFuelLiters,
     marshrutkaFuelLiters: initialSave.current.marshrutkaFuelLiters,
+    taxiFuelLiters: initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS,
     isFuelEmpty:
-      (initialSave.current.careerState?.activeTransitShift
-        ? initialSave.current.marshrutkaFuelLiters
-        : initialSave.current.bikeFuelLiters) <= 0.01,
+      (initialSave.current.careerState?.activeTaxiOrder
+        ? (initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS)
+        : initialSave.current.careerState?.activeTransitShift
+          ? initialSave.current.marshrutkaFuelLiters
+          : initialSave.current.bikeFuelLiters) <= 0.01,
     lowFuelWarnedVehicle: '',
     preparedStopKey: '',
     startedStopExchangeKey: '',
     prevTransitDoorOpen: false,
     transitWaypointIndex: 0,
     transitLastStopIndex: 0,
+    transitHarshBrakeHoldSec: 0,
+    transitHarshBrakeCooldown: 0,
+    preparedTaxiPickupKey: '',
+    prevTaxiDoorOpen: false,
+    prevTaxiSpeedKmh: 0,
+    taxiHarshBrakeCooldown: 0,
 
     parkedVehicle: null,
     onFootSpeedMps: 0,
@@ -1113,6 +1214,7 @@ export default function App({
       d.careerState = stateRefs.current.careerState;
       d.bikeFuelLiters = Number(simRef.current.bikeFuelLiters.toFixed(2));
       d.marshrutkaFuelLiters = Number(simRef.current.marshrutkaFuelLiters.toFixed(2));
+      d.taxiFuelLiters = Number(simRef.current.taxiFuelLiters.toFixed(2));
       if (stateRefs.current.screenMode === 'highway') {
         d.bestDistance = Math.max(d.bestDistance, Math.floor(simRef.current.distance));
       }
@@ -1334,6 +1436,7 @@ export default function App({
   };
 
   const acceptPizzaOffer = (offer: PizzaOrderOffer) => {
+    lastPizzaOfferRef.current = offer;
     const sim = simRef.current;
     sim.audio?.init();
 
@@ -1544,11 +1647,18 @@ export default function App({
       warmthPct: Math.round(ao.warmthPct),
       integrityPct: overrideIntegrity ?? Math.round(ao.integrityPct),
       smoothnessPct: 18,
+      avgSpeedKmh:
+        (ao.drivingTimeSec || 0) > 1.5
+          ? Math.round(((ao.distanceTraveledM || 0) / ao.drivingTimeSec) * 3.6)
+          : 0,
+      peakSpeedKmh: Math.round(ao.peakSpeedKmh || 0),
       baseCredits: 0,
       tipCredits: 0,
       pizzeriaBonusCredits: 0,
       weatherBonusCredits: 0,
       agencyBonusCredits: 0,
+      perfectBonusCredits: 0,
+      isPerfectDelivery: false,
       totalCredits: 0,
       xpEarned: 0,
       reputationEarned: repDelta,
@@ -1635,7 +1745,9 @@ export default function App({
       stateRefs.current.isPizzaResultOpen ||
       stateRefs.current.isProfessionsHubOpen ||
       stateRefs.current.isTransitModalOpen ||
-      stateRefs.current.isTransitResultOpen
+      stateRefs.current.isTransitResultOpen ||
+      stateRefs.current.isTaxiDispatchOpen ||
+      stateRefs.current.isTaxiResultOpen
     ) {
       return false;
     }
@@ -1660,8 +1772,18 @@ export default function App({
       stateRefs.current.playerVehicleMode === 'on_foot'
         ? stateRefs.current.lastDrivenVehicleMode
         : stateRefs.current.playerVehicleMode;
-    const maxL = vMode === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS;
-    const curL = vMode === 'marshrutka' ? sim.marshrutkaFuelLiters : sim.bikeFuelLiters;
+    const maxL =
+      vMode === 'marshrutka'
+        ? MARSHRUTKA_FUEL_MAX_LITERS
+        : vMode === 'taxi'
+          ? TAXI_FUEL_MAX_LITERS
+          : BIKE_FUEL_MAX_LITERS;
+    const curL =
+      vMode === 'marshrutka'
+        ? sim.marshrutkaFuelLiters
+        : vMode === 'taxi'
+          ? sim.taxiFuelLiters
+          : sim.bikeFuelLiters;
     const missingL = Math.max(0, maxL - curL);
     if (missingL < 0.15) {
       if (stateRefs.current.playerVehicleMode === 'on_foot') {
@@ -1684,6 +1806,8 @@ export default function App({
     const nextFuel = Math.min(maxL, Math.round((curL + buyL) * 100) / 100);
     if (vMode === 'marshrutka') {
       sim.marshrutkaFuelLiters = nextFuel;
+    } else if (vMode === 'taxi') {
+      sim.taxiFuelLiters = nextFuel;
     } else {
       sim.bikeFuelLiters = nextFuel;
     }
@@ -1708,6 +1832,17 @@ export default function App({
         activeTransitShift: nextShift,
         updatedAt: Date.now(),
       };
+    } else if (vMode === 'taxi' && stateRefs.current.careerState.activeTaxiOrder) {
+      const curTaxi = stateRefs.current.careerState.activeTaxiOrder;
+      stateRefs.current.careerState = {
+        ...stateRefs.current.careerState,
+        activeTaxiOrder: {
+          ...curTaxi,
+          shiftFuelCostUsd: Math.round(((curTaxi.shiftFuelCostUsd ?? 0) + costUsd) * 100) / 100,
+          updatedAt: Date.now(),
+        },
+        updatedAt: Date.now(),
+      };
     }
 
     const saved = saveManager.update(
@@ -1715,6 +1850,7 @@ export default function App({
         d.tuningCredits = Math.max(0, Math.round((d.tuningCredits - costUsd) * 100) / 100);
         d.bikeFuelLiters = Number(sim.bikeFuelLiters.toFixed(2));
         d.marshrutkaFuelLiters = Number(sim.marshrutkaFuelLiters.toFixed(2));
+        d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
         d.totalFuelSpentUsd = Math.round(((d.totalFuelSpentUsd ?? 0) + costUsd) * 100) / 100;
         d.careerState = stateRefs.current.careerState;
       },
@@ -1828,7 +1964,12 @@ export default function App({
       stateRefs.current.playerVehicleMode === 'on_foot'
         ? stateRefs.current.lastDrivenVehicleMode
         : stateRefs.current.playerVehicleMode;
-    const maxL = vMode === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS;
+    const maxL =
+      vMode === 'marshrutka'
+        ? MARSHRUTKA_FUEL_MAX_LITERS
+        : vMode === 'taxi'
+          ? TAXI_FUEL_MAX_LITERS
+          : BIKE_FUEL_MAX_LITERS;
 
     if (option === 'canister') {
       if (tuningCredits < CANISTER_DELIVERY_COST_USD) {
@@ -1839,9 +1980,15 @@ export default function App({
         );
         return;
       }
-      const curL = vMode === 'marshrutka' ? sim.marshrutkaFuelLiters : sim.bikeFuelLiters;
+      const curL =
+        vMode === 'marshrutka'
+          ? sim.marshrutkaFuelLiters
+          : vMode === 'taxi'
+            ? sim.taxiFuelLiters
+            : sim.bikeFuelLiters;
       const nextL = Math.min(maxL, Math.round((curL + CANISTER_REFILL_LITERS) * 100) / 100);
       if (vMode === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
+      else if (vMode === 'taxi') sim.taxiFuelLiters = nextL;
       else sim.bikeFuelLiters = nextL;
       sim.isFuelEmpty = false;
       sim.lowFuelWarnedVehicle = '';
@@ -1858,6 +2005,15 @@ export default function App({
             shiftFuelCostUsd: Math.round(((s.shiftFuelCostUsd ?? 0) + CANISTER_DELIVERY_COST_USD) * 100) / 100,
           },
         };
+      } else if (vMode === 'taxi' && stateRefs.current.careerState.activeTaxiOrder) {
+        const tx = stateRefs.current.careerState.activeTaxiOrder;
+        stateRefs.current.careerState = {
+          ...stateRefs.current.careerState,
+          activeTaxiOrder: {
+            ...tx,
+            shiftFuelCostUsd: Math.round(((tx.shiftFuelCostUsd ?? 0) + CANISTER_DELIVERY_COST_USD) * 100) / 100,
+          },
+        };
       }
 
       const saved = saveManager.update(
@@ -1865,6 +2021,7 @@ export default function App({
           d.tuningCredits = Math.max(0, Math.round((d.tuningCredits - CANISTER_DELIVERY_COST_USD) * 100) / 100);
           d.bikeFuelLiters = Number(sim.bikeFuelLiters.toFixed(2));
           d.marshrutkaFuelLiters = Number(sim.marshrutkaFuelLiters.toFixed(2));
+          d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
           d.totalRoadsideSpentUsd =
             Math.round(((d.totalRoadsideSpentUsd ?? 0) + CANISTER_DELIVERY_COST_USD) * 100) / 100;
           d.careerState = stateRefs.current.careerState;
@@ -1943,7 +2100,8 @@ export default function App({
     sim.towTimer = 0;
     sim.towCostPaid = cost;
     sim.towIsEmergency = isEmergency;
-    sim.towVehicleKind = vMode === 'marshrutka' ? 'marshrutka' : 'bike';
+    sim.towVehicleKind =
+      vMode === 'marshrutka' ? 'marshrutka' : vMode === 'taxi' ? 'taxi' : 'bike';
     sim.towWasOnFoot = wasOnFoot;
     sim.towPickupX = pickupX;
     sim.towPickupZ = pickupZ;
@@ -1999,6 +2157,8 @@ export default function App({
       stateRefs.current.isProfessionsHubOpen ||
       stateRefs.current.isTransitModalOpen ||
       stateRefs.current.isTransitResultOpen ||
+      stateRefs.current.isTaxiDispatchOpen ||
+      stateRefs.current.isTaxiResultOpen ||
       sim.pizzaParkLock ||
       sim.towPhase !== 'idle' ||
       sim.envRig?.urbanLife.isPizzaCutsceneActive()
@@ -2009,10 +2169,11 @@ export default function App({
     const curPizza = stateRefs.current.pizzaState;
     const ao = curPizza.activeOrder;
     if (!ao) {
-      // If on bike without active pizza/transit job and near a city bus stop, [E] opens route selector!
+      // If on bike without active pizza/transit/taxi job and near a city bus stop or taxi stand, [E] opens route/dispatch!
       if (
         stateRefs.current.playerVehicleMode === 'bike' &&
         !stateRefs.current.careerState.activeTransitShift &&
+        !stateRefs.current.careerState.activeTaxiOrder &&
         sim.envRig
       ) {
         const stopAnchor = findNearestCityStop(
@@ -2023,6 +2184,11 @@ export default function App({
         );
         if (stopAnchor.found) {
           openTransitRoutePicker(stopAnchor);
+          return true;
+        }
+        const taxiAnchor = findNearestTaxiDispatchAnchor(sim.worldX, sim.worldZ);
+        if (taxiAnchor.found) {
+          openTaxiDispatch(taxiAnchor);
           return true;
         }
       }
@@ -2393,6 +2559,8 @@ export default function App({
       stateRefs.current.isProfessionsHubOpen ||
       stateRefs.current.isTransitModalOpen ||
       stateRefs.current.isTransitResultOpen ||
+      stateRefs.current.isTaxiDispatchOpen ||
+      stateRefs.current.isTaxiResultOpen ||
       sim.towPhase !== 'idle' ||
       sim.pizzaParkLock ||
       sim.envRig?.urbanLife.isPizzaCutsceneActive()
@@ -2409,6 +2577,7 @@ export default function App({
 
     sim.audio?.init();
     const isBus = curMode === 'marshrutka';
+    const isTaxi = curMode === 'taxi';
     sim.parkedVehicle = {
       kind: curMode,
       worldX: sim.worldX,
@@ -2416,14 +2585,23 @@ export default function App({
       headingYaw: sim.headingYaw,
       groundY: sim.groundY,
       routeId: isBus ? stateRefs.current.careerState.activeTransitShift?.routeId : undefined,
+      taxiTier: isTaxi ? stateRefs.current.careerState.activeTaxiOrder?.tier : undefined,
     };
 
     const rightX = Math.cos(sim.headingYaw);
     const rightZ = -Math.sin(sim.headingYaw);
     const fwdX = -Math.sin(sim.headingYaw);
     const fwdZ = -Math.cos(sim.headingYaw);
-    let spawnX = isBus ? sim.worldX + rightX * 1.65 + fwdX * 0.25 : sim.worldX - rightX * 0.95;
-    let spawnZ = isBus ? sim.worldZ + rightZ * 1.65 + fwdZ * 0.25 : sim.worldZ - rightZ * 0.95;
+    let spawnX = isBus
+      ? sim.worldX + rightX * 1.65 + fwdX * 0.25
+      : isTaxi
+        ? sim.worldX - rightX * 1.25 + fwdX * 0.15
+        : sim.worldX - rightX * 0.95;
+    let spawnZ = isBus
+      ? sim.worldZ + rightZ * 1.65 + fwdZ * 0.25
+      : isTaxi
+        ? sim.worldZ - rightZ * 1.25 + fwdZ * 0.15
+        : sim.worldZ - rightZ * 0.95;
 
     const wallRes = resolveCityVenueCollisions(spawnX, spawnZ, 0.42);
     if (wallRes.hit) {
@@ -2461,7 +2639,7 @@ export default function App({
     sim.touchWheelie = false;
 
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
-    if (!isBus) {
+    if (!isBus && !isTaxi) {
       sim.superbikeRig?.setRiderMounted?.(false);
     }
 
@@ -2487,13 +2665,13 @@ export default function App({
     stateRefs.current.playerVehicleMode = 'on_foot';
     setPlayerVehicleMode('on_foot');
     setParkedVehicleKind(curMode);
-    setNearParkedVehiclePrompt({ kind: curMode, distanceM: isBus ? 1.7 : 1.0 });
+    setNearParkedVehiclePrompt({ kind: curMode, distanceM: isBus ? 1.7 : isTaxi ? 1.3 : 1.0 });
     setIsSprintingOnFoot(false);
-    sim.audio?.playVehicleDismount(isBus);
+    sim.audio?.playVehicleDismount(isBus || isTaxi);
     showPopup(
       'ВЫ ВЫШЛИ ИЗ ТРАНСПОРТА',
       'cyan',
-      `WASD — ходьба · Shift — бег · [C] — 1-е/3-е лицо · [E] — сесть в ${isBus ? 'маршрутку' : 'байк'}`
+      `WASD — ходьба · Shift — бег · [C] — 1-е/3-е лицо · [E] — сесть в ${isBus ? 'маршрутку' : isTaxi ? 'такси' : 'байк'}`
     );
     return true;
   };
@@ -2508,6 +2686,7 @@ export default function App({
     sim.audio?.init();
     const target = sim.parkedVehicle;
     const isBus = target.kind === 'marshrutka';
+    const isTaxi = target.kind === 'taxi';
 
     sim.worldX = target.worldX;
     sim.worldZ = target.worldZ;
@@ -2545,14 +2724,27 @@ export default function App({
     if (isBus) {
       if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
       if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
       if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = true;
+    } else if (isTaxi) {
+      if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
+      if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+      const taxiTier =
+        target.taxiTier || stateRefs.current.careerState.activeTaxiOrder?.tier || 'economy';
+      const taxiRig = sim.ensurePlayerTaxiRig?.(taxiTier);
+      if (taxiRig) {
+        taxiRig.setTier(taxiTier);
+        taxiRig.rootGroup.visible = true;
+      }
     } else {
       if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
       if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = cam === CameraMode.Chase;
       if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = cam === CameraMode.Cockpit;
     }
 
-    if (!isBus) {
+    if (!isBus && !isTaxi) {
       const curApp = stateRefs.current.playerAppearance;
       if (curApp.hatId !== 'moto_helmet') {
         if (curApp.hatId !== 'none') {
@@ -2562,6 +2754,21 @@ export default function App({
       }
     }
 
+    const mountFuel = isTaxi
+      ? sim.taxiFuelLiters
+      : isBus
+        ? sim.marshrutkaFuelLiters
+        : sim.bikeFuelLiters;
+    const mountMaxFuel = isTaxi
+      ? TAXI_FUEL_MAX_LITERS
+      : isBus
+        ? MARSHRUTKA_FUEL_MAX_LITERS
+        : BIKE_FUEL_MAX_LITERS;
+    sim.isFuelEmpty = mountFuel <= 0.01;
+    setFuelLitersUi(mountFuel);
+    setFuelMaxUi(mountMaxFuel);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+
     stateRefs.current.playerVehicleMode = target.kind;
     stateRefs.current.lastDrivenVehicleMode = target.kind;
     setPlayerVehicleMode(target.kind);
@@ -2569,11 +2776,11 @@ export default function App({
     setNearParkedVehiclePrompt(null);
     setIsSprintingOnFoot(false);
     setIsCrouchingOnFoot(false);
-    sim.audio?.playVehicleMount(isBus);
+    sim.audio?.playVehicleMount(isBus || isTaxi);
     showPopup(
-      isBus ? 'ВЫ ВЕРНУЛИСЬ В МАРШРУТКУ' : 'ВЫ СЕЛИ НА МОТОЦИКЛ',
+      isBus ? 'ВЫ ВЕРНУЛИСЬ В МАРШРУТКУ' : isTaxi ? 'ВЫ ВЕРНУЛИСЬ В ТАКСИ' : 'ВЫ СЕЛИ НА МОТОЦИКЛ',
       'cyan',
-      isBus ? '[W] — движение · [E] — выйти' : '[W] — движение · [E] — выйти (шлем останется, [Y] снять)'
+      isBus || isTaxi ? '[W] — движение · [E] — выйти' : '[W] — движение · [E] — выйти (шлем останется, [Y] снять)'
     );
     return true;
   };
@@ -2943,6 +3150,7 @@ export default function App({
           d.playerAppearance = stateRefs.current.playerAppearance;
           d.bikeFuelLiters = Number(simRef.current.bikeFuelLiters.toFixed(2));
           d.marshrutkaFuelLiters = Number(simRef.current.marshrutkaFuelLiters.toFixed(2));
+          d.taxiFuelLiters = Number(simRef.current.taxiFuelLiters.toFixed(2));
           if (stateRefs.current.screenMode === 'highway') {
             d.bestDistance = Math.max(d.bestDistance, Math.floor(simRef.current.distance));
           }
@@ -2964,6 +3172,7 @@ export default function App({
     );
     if (nextState) {
       setSmartHomeState(nextState);
+      simRef.current.envRig?.setInteriorDarkMode(!nextState.daylightOn);
     }
   };
 
@@ -3012,7 +3221,10 @@ export default function App({
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
     if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
+    if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
+    if (sim.pizzaBeaconRig) sim.pizzaBeaconRig.group.visible = false;
     sim.routeObstacleRig?.clear();
 
     const aptRig = sim.ensurePlayerApartmentRig?.();
@@ -3023,6 +3235,9 @@ export default function App({
       sim.groundY = pose.y;
       sim.worldZ = pose.z;
       sim.headingYaw = pose.yaw;
+      const shState = aptRig.getSmartHomeState();
+      setSmartHomeState(shState);
+      sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
     }
 
     sim.onFootSpeedMps = 0;
@@ -3061,6 +3276,7 @@ export default function App({
       sim.playerApartmentRig.rootGroup.visible = false;
     }
     sim.envRig?.setInteriorMode(false);
+    sim.envRig?.setInteriorDarkMode(false);
     sim.envRig?.urbanLife.setPlayerHomeDoorOpen(false);
 
     const ret = sim.streetReturnPose;
@@ -3171,7 +3387,8 @@ export default function App({
       prevBikeZ,
       prevBikeYaw,
       spawnPose.worldX,
-      spawnPose.worldZ
+      spawnPose.worldZ,
+      'marshrutka_driver'
     );
     const mission = createMissionFromTransitShift(shift);
 
@@ -3198,6 +3415,8 @@ export default function App({
     sim.prevTransitDoorOpen = false;
     sim.transitWaypointIndex = 0;
     sim.transitLastStopIndex = 0;
+    sim.transitHarshBrakeHoldSec = 0;
+    sim.transitHarshBrakeCooldown = 0;
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
     sim.ensureAllTrafficReady();
     sim.routeObstacleRig?.syncRouteObstacles(shift.obstacles || []);
@@ -3294,6 +3513,400 @@ export default function App({
   const completeOrFailMarshrutkaShiftRef = useRef(completeOrFailMarshrutkaShift);
   completeOrFailMarshrutkaShiftRef.current = completeOrFailMarshrutkaShift;
 
+  const restoreBikeFromTaxi = (restorePose = true) => {
+    const sim = simRef.current;
+    const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
+    if (restorePose && activeTaxi) {
+      sim.worldX = activeTaxi.parkedBikeX;
+      sim.worldZ = activeTaxi.parkedBikeZ;
+      sim.headingYaw = activeTaxi.parkedBikeYaw;
+    }
+    sim.parkedVehicle = null;
+    sim.onFootSpeedMps = 0;
+    sim.onFootSprinting = false;
+    sim.onFootTurnRateRad = 0;
+    setParkedVehicleKind(null);
+    setNearParkedVehiclePrompt(null);
+    if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+    sim.superbikeRig?.setRiderMounted?.(true);
+
+    sim.speed = 0;
+    sim.parkedLatch = true;
+    sim.leanAngle = 0;
+    sim.leanVel = 0;
+    sim.wheelieAngle = 0;
+    sim.hp = Math.max(45, sim.hp);
+    sim.preparedTaxiPickupKey = '';
+    sim.prevTaxiDoorOpen = false;
+    sim.prevTaxiSpeedKmh = 0;
+    sim.taxiHarshBrakeCooldown = 0;
+    sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
+    stateRefs.current.playerVehicleMode = 'bike';
+    stateRefs.current.lastDrivenVehicleMode = 'bike';
+    setPlayerVehicleMode('bike');
+    sim.isFuelEmpty = sim.bikeFuelLiters <= 0.01;
+    setFuelLitersUi(sim.bikeFuelLiters);
+    setFuelMaxUi(BIKE_FUEL_MAX_LITERS);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
+    if (sim.superbikeRig) {
+      sim.superbikeRig.rootGroup.visible = stateRefs.current.cameraMode === CameraMode.Chase;
+    }
+    if (sim.cockpitRig) {
+      sim.cockpitRig.cockpitGroup.visible = stateRefs.current.cameraMode === CameraMode.Cockpit;
+    }
+  };
+
+  const computeTaxiRoadPose = (
+    targetX: number,
+    targetZ: number,
+    fallbackYaw: number,
+    offsetBackM = 0
+  ): { worldX: number; worldZ: number; headingYaw: number } => {
+    const nearestIx = Math.round(targetX / CITY_BLOCK_PITCH);
+    const nearestIz = Math.round(targetZ / CITY_BLOCK_PITCH);
+    const ns0 = evalNsRoadAtZ(nearestIx, targetZ);
+    const ew0 = evalEwRoadAtX(nearestIz, targetX);
+    const onNs = Math.abs(targetX - ns0.centerX) <= Math.abs(targetZ - ew0.centerZ);
+
+    if (onNs) {
+      const goNorth = Math.cos(fallbackYaw) >= 0;
+      const yaw = goNorth ? 0 : Math.PI;
+      const laneSign = goNorth ? 1 : -1;
+      const z = targetZ + (goNorth ? offsetBackM : -offsetBackM);
+      const ns = evalNsRoadAtZ(nearestIx, z);
+      return { worldX: ns.centerX + laneSign * 4.9, worldZ: z, headingYaw: yaw };
+    }
+    const goEast = -Math.sin(fallbackYaw) >= 0;
+    const yaw = goEast ? -Math.PI / 2 : Math.PI / 2;
+    const laneSign = goEast ? 1 : -1;
+    const x = targetX + (goEast ? -offsetBackM : offsetBackM);
+    const ew = evalEwRoadAtX(nearestIz, x);
+    return { worldX: x, worldZ: ew.centerZ + laneSign * 4.9, headingYaw: yaw };
+  };
+
+  const createMissionFromTaxiOrder = (order: ActiveTaxiOrder): Mission => {
+    const isPickup = order.phase === 'to_pickup' || order.phase === 'boarding';
+    return {
+      missionId: order.orderId,
+      jobId: `job_taxi_${order.tier}`,
+      professionId: 'taxi_driver',
+      title: `Такси (${order.tierLabel}): ${order.pickupLabel} → ${order.dropoffLabel}`,
+      description: `${order.clientName} · ${order.clientMoodTag}`,
+      startLocation: {
+        id: 'taxi_pickup',
+        label: order.pickupLabel,
+        districtLabel: order.pickupDistrict,
+        worldX: order.pickupWorldX,
+        worldZ: order.pickupWorldZ,
+      },
+      destinationLocation: {
+        id: isPickup ? 'taxi_pickup' : 'taxi_dropoff',
+        label: isPickup ? order.pickupLabel : order.dropoffLabel,
+        districtLabel: isPickup ? order.pickupDistrict : order.dropoffDistrict,
+        worldX: isPickup ? order.pickupWorldX : order.dropoffWorldX,
+        worldZ: isPickup ? order.pickupWorldZ : order.dropoffWorldZ,
+      },
+      customerNpc: {
+        id: `npc_taxi_${order.orderId}`,
+        name: order.clientName,
+        role: 'Пассажир такси',
+        charKind: order.clientCharKind,
+        appearanceSeed: order.clientAppearanceSeed,
+        locationLabel: order.pickupLabel,
+        worldX: order.pickupWorldX,
+        worldZ: order.pickupWorldZ,
+        greetingLine: order.clientMoodTag,
+      },
+      timerMaxSec: order.maxTimeSec,
+      timerRemainingSec: Math.round(order.remainingSec),
+      conditions: {
+        successCriteria: [
+          'Подать 3D-такси к клиенту (< 22 км/ч) и посадить в правую дверь',
+          'Доставить пассажира к точке назначения до истечения времени',
+        ],
+        failCriteria: [
+          'Истечение таймера подачи или поездки',
+          'Критическое повреждение автомобиля или отказ от заказа',
+        ],
+      },
+      reward: {
+        moneyCredits: Math.round(order.meterFareCredits),
+        professionXp: TAXI_TIER_META[order.tier].xpBase,
+        reputationDelta: TAXI_TIER_META[order.tier].repBase,
+      },
+      status: 'active',
+      canCancel: true,
+      repeatable: true,
+      isRandomRoute: true,
+      progressPct:
+        order.phase === 'to_pickup'
+          ? 15
+          : order.phase === 'boarding'
+            ? 35
+            : order.phase === 'in_transit'
+              ? 70
+              : 95,
+      startedAt: order.startedAt,
+      updatedAt: order.updatedAt,
+      completedAt: null,
+      vehicleId: order.chassisId,
+      sourceOrderId: order.orderId,
+    };
+  };
+
+  const openTaxiDispatch = (standAnchor?: NearestTaxiStandAnchor) => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    if (stateRefs.current.screenMode === 'garage') {
+      launchHighwayRaceInternal(false);
+    }
+    const anchor = standAnchor ?? findNearestTaxiDispatchAnchor(sim.worldX, sim.worldZ);
+    sim.keys = {};
+    sim.touchGas = false;
+    sim.touchBrake = false;
+    sim.touchBoost = false;
+    stateRefs.current.isTaxiDispatchOpen = true;
+    setTaxiDispatchAnchor(anchor);
+  };
+
+  const closeTaxiDispatch = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    stateRefs.current.isTaxiDispatchOpen = false;
+    setTaxiDispatchAnchor(null);
+  };
+
+  const startTaxiOrder = (offer: TaxiOrderOffer) => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (stateRefs.current.screenMode === 'garage') {
+      launchHighwayRaceInternal(false);
+    }
+
+    const prevBikeX =
+      stateRefs.current.playerVehicleMode === 'taxi' &&
+      stateRefs.current.careerState.activeTaxiOrder
+        ? stateRefs.current.careerState.activeTaxiOrder.parkedBikeX
+        : sim.parkedVehicle?.kind === 'bike'
+          ? sim.parkedVehicle.worldX
+          : sim.worldX;
+    const prevBikeZ =
+      stateRefs.current.playerVehicleMode === 'taxi' &&
+      stateRefs.current.careerState.activeTaxiOrder
+        ? stateRefs.current.careerState.activeTaxiOrder.parkedBikeZ
+        : sim.parkedVehicle?.kind === 'bike'
+          ? sim.parkedVehicle.worldZ
+          : sim.worldZ;
+    const prevBikeYaw =
+      stateRefs.current.playerVehicleMode === 'taxi' &&
+      stateRefs.current.careerState.activeTaxiOrder
+        ? stateRefs.current.careerState.activeTaxiOrder.parkedBikeYaw
+        : sim.parkedVehicle?.kind === 'bike'
+          ? sim.parkedVehicle.headingYaw
+          : sim.headingYaw;
+
+    const order = createActiveTaxiOrder(offer, prevBikeX, prevBikeZ, prevBikeYaw);
+    const towardPickupYaw = Math.atan2(
+      -(offer.pickupWorldX - sim.worldX),
+      -(offer.pickupWorldZ - sim.worldZ)
+    );
+    const spawnPose = computeTaxiRoadPose(sim.worldX, sim.worldZ, towardPickupYaw, 0);
+
+    sim.parkedVehicle = null;
+    sim.onFootSpeedMps = 0;
+    sim.onFootSprinting = false;
+    sim.onFootTurnRateRad = 0;
+    setParkedVehicleKind(null);
+    setNearParkedVehiclePrompt(null);
+    if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+    if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
+    sim.routeObstacleRig?.clear();
+    if (sim.entityFactory) sim.entityFactory.clearPlayerRouteSisters(sim.traffic);
+
+    sim.worldX = spawnPose.worldX;
+    sim.worldZ = spawnPose.worldZ;
+    sim.headingYaw = spawnPose.headingYaw;
+    sim.speed = 16;
+    sim.parkedLatch = false;
+    sim.leanAngle = 0;
+    sim.leanVel = 0;
+    sim.wheelieAngle = 0;
+    sim.hp = 100;
+    sim.keys = {};
+    sim.touchGas = false;
+    sim.touchBrake = false;
+    sim.touchBoost = false;
+    sim.touchWheelie = false;
+    sim.preparedTaxiPickupKey = '';
+    sim.prevTaxiDoorOpen = false;
+    sim.prevTaxiSpeedKmh = 16;
+    sim.taxiHarshBrakeCooldown = 0;
+    sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
+    sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
+    sim.ensureAllTrafficReady();
+
+    if (sim.taxiFuelLiters < 6) {
+      sim.taxiFuelLiters = 28;
+    }
+    sim.isFuelEmpty = sim.taxiFuelLiters <= 0.01;
+    setFuelLitersUi(sim.taxiFuelLiters);
+    setFuelMaxUi(TAXI_FUEL_MAX_LITERS);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+    setHp(100);
+    setTaxiInteractPrompt(null);
+    setStopInteractPrompt(null);
+
+    const taxiRig = sim.ensurePlayerTaxiRig?.(order.tier);
+    if (taxiRig) {
+      taxiRig.setTier(order.tier);
+      taxiRig.rootGroup.visible = true;
+    }
+    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+
+    stateRefs.current.playerVehicleMode = 'taxi';
+    stateRefs.current.lastDrivenVehicleMode = 'taxi';
+    setPlayerVehicleMode('taxi');
+    stateRefs.current.isProfessionsHubOpen = false;
+    stateRefs.current.isTaxiDispatchOpen = false;
+    stateRefs.current.isTaxiResultOpen = false;
+    setIsProfessionsHubOpen(false);
+    setTaxiDispatchAnchor(null);
+    setTaxiResultSummary(null);
+
+    const mission = createMissionFromTaxiOrder(order);
+    const nextCareer: CareerSaveData = {
+      ...sanitizeCareerSaveData(stateRefs.current.careerState),
+      activeProfessionId: 'taxi_driver',
+      activeTaxiOrder: order,
+      activeMission: mission,
+      updatedAt: Date.now(),
+    };
+    syncCareerAndSave(nextCareer, 'taxi_order_started', true);
+    lastTaxiTierRef.current = offer.tier;
+    sim.audio?.playOrbPickup(true);
+    showPopup(
+      `ТАКСИ · ${offer.tierLabel.toUpperCase()}`,
+      'amber',
+      `Подача: ${offer.pickupLabel} · Клиент: ${offer.clientName}`
+    );
+  };
+
+  const handleAcceptUniversalTaxiOffer = (offerId: string, job?: Job) => {
+    const sim = simRef.current;
+    const offers = generateTaxiOrderOffers(
+      stateRefs.current.careerState,
+      sim.worldX,
+      sim.worldZ,
+      stateRefs.current.weatherPreset,
+      taxiOfferSeed
+    );
+    let found = offers.find((o) => o.offerId === offerId);
+    if (!found && job) {
+      const inferredTier: TaxiTierId =
+        job.title.includes('Ночной трансфер')
+          ? 'night_transfer'
+          : job.vehicleId === 'taxi_biz'
+            ? 'business_vip'
+            : job.vehicleId === 'taxi_cab'
+              ? 'comfort'
+              : 'economy';
+      found = offers.find((o) => o.tier === inferredTier) ?? offers[0];
+    }
+    if (!found) found = offers[0];
+    if (!found) return;
+    startTaxiOrder(found);
+  };
+
+  const repeatTaxiTier = (tier: TaxiTierId) => {
+    const sim = simRef.current;
+    const nextSeed = taxiOfferSeed + 1;
+    setTaxiOfferSeed(nextSeed);
+    const offers = generateTaxiOrderOffers(
+      stateRefs.current.careerState,
+      sim.worldX,
+      sim.worldZ,
+      stateRefs.current.weatherPreset,
+      nextSeed
+    );
+    const match = offers.find((o) => o.tier === tier) ?? offers[0];
+    stateRefs.current.isTaxiResultOpen = false;
+    setTaxiResultSummary(null);
+    if (match) {
+      startTaxiOrder(match);
+    }
+  };
+
+  const abandonTaxiOrder = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    const curCareer = stateRefs.current.careerState;
+    const activeTaxi = curCareer.activeTaxiOrder;
+    const mission =
+      curCareer.activeMission ??
+      (activeTaxi ? createMissionFromTaxiOrder(activeTaxi) : null);
+    restoreBikeFromTaxi(true);
+    const nextCareer = mission
+      ? cancelMissionInCareer(curCareer, mission)
+      : { ...curCareer, activeTaxiOrder: null, activeMission: null, updatedAt: Date.now() };
+    syncCareerAndSave(nextCareer, 'taxi_order_cancelled', true);
+    showPopup('ЗАКАЗ ТАКСИ ОТМЕНЁН', 'cyan', 'Вы вернулись на свой мотоцикл');
+  };
+
+  const completeOrFailTaxiOrder = (success: boolean, failReason?: string) => {
+    const sim = simRef.current;
+    const curCareer = stateRefs.current.careerState;
+    const order = curCareer.activeTaxiOrder;
+    if (!order) return;
+
+    const { summary, nextCareerState } = computeTaxiOrderResult({
+      order,
+      success,
+      failReason,
+      careerState: curCareer,
+    });
+    restoreBikeFromTaxi(true);
+    stateRefs.current.careerState = nextCareerState;
+    lastSyncedCareerRef.current = nextCareerState;
+    setCareerState(nextCareerState);
+    const saved = saveManager.update(
+      (d) => {
+        d.careerState = nextCareerState;
+        d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
+        if (summary.totalCredits !== 0) {
+          d.tuningCredits = Math.max(
+            0,
+            Math.round((d.tuningCredits + summary.totalCredits) * 100) / 100
+          );
+        }
+      },
+      true,
+      'taxi_order_completed'
+    );
+    setTuningCredits(saved.tuningCredits);
+    if (summary.success) {
+      saveManager.upsertMissionAutosaveSlot(
+        `Такси (${summary.tierLabel}): ${summary.dropoffLabel}`,
+        saved
+      );
+    }
+    setTaxiResultSummary(summary);
+    stateRefs.current.isTaxiResultOpen = true;
+    if (summary.success) {
+      sim.audio?.playUnlockFanfare();
+    } else {
+      sim.audio?.playCrash();
+    }
+  };
+  const completeOrFailTaxiOrderRef = useRef(completeOrFailTaxiOrder);
+  completeOrFailTaxiOrderRef.current = completeOrFailTaxiOrder;
+
   const handleAcceptUniversalPizzaOffer = (offerId: string) => {
     const sim = simRef.current;
     const offers = generatePizzaOrderOffers(
@@ -3306,7 +3919,7 @@ export default function App({
     );
     const found = offers.find((o) => o.offerId === offerId) || offers[0];
     if (!found) return;
-    if (stateRefs.current.screenMode === 'garage') launchHighwayRace();
+    if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
     stateRefs.current.isProfessionsHubOpen = false;
     setIsProfessionsHubOpen(false);
     acceptPizzaOffer(found);
@@ -3318,8 +3931,12 @@ export default function App({
       startMarshrutkaShift(job.transitRouteId);
       return;
     }
+    if (job.professionId === 'taxi_driver') {
+      handleAcceptUniversalTaxiOffer(job.sourceOrderId || '', job);
+      return;
+    }
     if (job.professionId === 'pizza_courier') {
-      if (stateRefs.current.screenMode === 'garage') launchHighwayRace();
+      if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
       stateRefs.current.isProfessionsHubOpen = false;
       setIsProfessionsHubOpen(false);
       const customOffer: PizzaOrderOffer = {
@@ -3352,12 +3969,78 @@ export default function App({
       acceptPizzaOffer(customOffer);
       return;
     }
+    if (PROFESSION_TEMPLATE_CONFIGS[job.professionId]) {
+      if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
+      stateRefs.current.isProfessionsHubOpen = false;
+      setIsProfessionsHubOpen(false);
+      const nextMission = createMissionFromJob(job, job.isRandomRoute);
+      const nextCareer: CareerSaveData = {
+        ...sanitizeCareerSaveData(stateRefs.current.careerState),
+        activeProfessionId: job.professionId,
+        activeMission: nextMission,
+        updatedAt: Date.now(),
+      };
+      syncCareerAndSave(nextCareer, 'career_mission_started', true);
+      sim.gpsTargetIx = Math.round(job.destinationLocation.worldX / CITY_BLOCK_PITCH);
+      sim.gpsTargetIz = Math.round(job.destinationLocation.worldZ / CITY_BLOCK_PITCH);
+      sim.audio?.playOrbPickup(true);
+      showPopup(
+        job.title.toUpperCase(),
+        'amber',
+        `${job.destinationLocation.label} · Таймер ${job.timerSec} с`
+      );
+      return;
+    }
     sim.audio?.playUiClick();
     showPopup(
       getProfessionById(job.professionId).title.toUpperCase(),
       'cyan',
       'Профессия откроется в следующем этапе обновления города'
     );
+  };
+
+  const abandonUniversalMission = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    const curMission = stateRefs.current.careerState.activeMission;
+    if (!curMission) return;
+    const cancelledCareer = cancelMissionInCareer(stateRefs.current.careerState, curMission);
+    syncCareerAndSave(cancelledCareer, 'career_mission_cancelled', true);
+    showPopup('ЗАДАНИЕ ОТМЕНЕНО', 'cyan', curMission.title);
+  };
+
+  const handleReplayCareerHistoryItem = (item: CompletedMissionHistoryItem) => {
+    if (item.professionId === 'marshrutka_driver' && item.transitRouteId) {
+      startMarshrutkaShift(item.transitRouteId);
+      return;
+    }
+    if (item.professionId === 'taxi_driver') {
+      const inferredTier: TaxiTierId =
+        item.title.includes('Ночной трансфер')
+          ? 'night_transfer'
+          : item.title.includes('Бизнес VIP')
+            ? 'business_vip'
+            : item.title.includes('Комфорт')
+              ? 'comfort'
+              : lastTaxiTierRef.current || 'economy';
+      repeatTaxiTier(inferredTier);
+      return;
+    }
+    const replayed = replayJobFromHistoryItem(item);
+    if (replayed) {
+      handleStartRandomProfessionJob(replayed);
+      return;
+    }
+    if (item.professionId === 'pizza_courier' && lastPizzaOfferRef.current) {
+      if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
+      stateRefs.current.isProfessionsHubOpen = false;
+      setIsProfessionsHubOpen(false);
+      acceptPizzaOffer(lastPizzaOfferRef.current);
+      return;
+    }
+    simRef.current.audio?.playUiClick();
+    showPopup('ПОВТОР НЕДОСТУПЕН', 'amber', 'Выберите новый маршрут во вкладке заданий');
   };
 
   const handleUpgradeProfessionSkill = (skillId: string) => {
@@ -3374,13 +4057,43 @@ export default function App({
 
   const handleNavigateToProfessionStart = (professionId: ProfessionId) => {
     const sim = simRef.current;
-    if (stateRefs.current.screenMode === 'garage') launchHighwayRace();
+    if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
     closeProfessionsHub();
     if (professionId === 'pizza_courier') {
       const pizzeria = getNearestPizzeriaFromWorld(sim.worldX, sim.worldZ);
       sim.gpsTargetIx = Math.round(pizzeria.worldX / CITY_BLOCK_PITCH);
       sim.gpsTargetIz = Math.round(pizzeria.worldZ / CITY_BLOCK_PITCH);
       showPopup(`GPS: ${pizzeria.name}`, 'amber', 'Двигайтесь к точке пиццерии');
+      return;
+    }
+    if (professionId === 'taxi_driver') {
+      const standAnchor = findNearestTaxiDispatchAnchor(sim.worldX, sim.worldZ);
+      if (standAnchor.dockWorldX !== 0 || standAnchor.dockWorldZ !== 0) {
+        const label = standAnchor.venueName || 'Стоянка такси';
+        stateRefs.current.customGpsTarget = {
+          worldX: standAnchor.dockWorldX,
+          worldZ: standAnchor.dockWorldZ,
+          label,
+        };
+        setCustomGpsTarget(stateRefs.current.customGpsTarget);
+        sim.gpsTargetIx = Math.round(standAnchor.dockWorldX / CITY_BLOCK_PITCH);
+        sim.gpsTargetIz = Math.round(standAnchor.dockWorldZ / CITY_BLOCK_PITCH);
+        showPopup(`GPS: ${label}`, 'amber', 'Подъезжайте к стоянке такси и нажмите [E]');
+        return;
+      }
+      openTaxiDispatch(standAnchor);
+      return;
+    }
+    const tmpl = PROFESSION_TEMPLATE_CONFIGS[professionId];
+    if (tmpl && tmpl.destinationAnchors[0]) {
+      const pt = tmpl.destinationAnchors[0];
+      sim.gpsTargetIx = Math.round(pt.worldX / CITY_BLOCK_PITCH);
+      sim.gpsTargetIz = Math.round(pt.worldZ / CITY_BLOCK_PITCH);
+      showPopup(
+        `GPS: ${getProfessionById(professionId).shortTitle}`,
+        'amber',
+        `Двигайтесь к точке: ${pt.label}`
+      );
       return;
     }
     if (sim.envRig) {
@@ -3449,6 +4162,8 @@ export default function App({
     closeProfessionsHub: () => {},
     openTransitRoutePicker: () => {},
     closeTransitRoutePicker: () => {},
+    openTaxiDispatch: () => {},
+    closeTaxiDispatch: () => {},
   });
 
   const applyBikeVisualPaint = (
@@ -3527,33 +4242,151 @@ export default function App({
     setCareerState(restoredCareerState);
     sim.bikeFuelLiters = profile.bikeFuelLiters;
     sim.marshrutkaFuelLiters = profile.marshrutkaFuelLiters;
+    sim.taxiFuelLiters = profile.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS;
     sim.preparedStopKey = '';
     sim.startedStopExchangeKey = '';
     sim.prevTransitDoorOpen = Boolean(restoredCareerState.activeTransitShift?.doorOpen);
     sim.transitWaypointIndex = 0;
     sim.transitLastStopIndex = restoredCareerState.activeTransitShift?.currentStopIndex ?? 0;
+    sim.preparedTaxiPickupKey = '';
+    sim.prevTaxiDoorOpen = false;
+    sim.prevTaxiSpeedKmh = 0;
+    sim.taxiHarshBrakeCooldown = 0;
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
-    if (restoredCareerState.activeTransitShift) {
-      sim.routeObstacleRig?.syncRouteObstacles(
-        restoredCareerState.activeTransitShift.obstacles || []
+    sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
+
+    let finalRestoredCareer = restoredCareerState;
+    if (finalRestoredCareer.activeTaxiOrder) {
+      const rawTaxi = finalRestoredCareer.activeTaxiOrder;
+      const safePhase =
+        rawTaxi.phase === 'boarding'
+          ? 'to_pickup'
+          : rawTaxi.phase === 'alighting'
+            ? 'in_transit'
+            : rawTaxi.phase;
+      const cleanTaxi: ActiveTaxiOrder = {
+        ...rawTaxi,
+        phase: safePhase,
+        doorOpen: false,
+        boardingProgress01: safePhase === 'in_transit' ? 1 : 0,
+      };
+      finalRestoredCareer = {
+        ...finalRestoredCareer,
+        activeTaxiOrder: cleanTaxi,
+        activeMission: createMissionFromTaxiOrder(cleanTaxi),
+      };
+      const isPickupTarget = cleanTaxi.phase === 'to_pickup';
+      const taxiPose = computeTaxiRoadPose(
+        isPickupTarget ? cleanTaxi.pickupWorldX : cleanTaxi.dropoffWorldX,
+        isPickupTarget ? cleanTaxi.pickupWorldZ : cleanTaxi.dropoffWorldZ,
+        isPickupTarget ? cleanTaxi.pickupHeadingYaw : cleanTaxi.dropoffHeadingYaw,
+        38
       );
-      if (stateRefs.current.screenMode === 'highway') {
-        sim.ensureAllTrafficReady();
-        sim.entityFactory?.assignPlayerRouteSisters(
-          sim.traffic,
-          restoredCareerState.activeTransitShift.routeId,
-          sim.worldX,
-          sim.worldZ
-        );
+      sim.worldX = taxiPose.worldX;
+      sim.worldZ = taxiPose.worldZ;
+      sim.headingYaw = taxiPose.headingYaw;
+      sim.speed = 0;
+      sim.parkedLatch = true;
+      sim.parkedVehicle = null;
+      sim.hp = Math.max(45, sim.hp);
+      if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+      const tRig = sim.ensurePlayerTaxiRig?.(cleanTaxi.tier);
+      if (tRig) {
+        tRig.setTier(cleanTaxi.tier);
+        tRig.rootGroup.visible = stateRefs.current.screenMode === 'highway';
       }
-    } else if (stateRefs.current.playerVehicleMode === 'marshrutka') {
-      restoreBikeFromMarshrutka(false);
-    } else {
+      if (isPickupTarget && stateRefs.current.screenMode === 'highway') {
+        sim.preparedTaxiPickupKey = cleanTaxi.orderId;
+        sim.envRig?.urbanLife.prepareTaxiPickupPassenger({
+          pickupWorldX: cleanTaxi.pickupWorldX,
+          pickupWorldZ: cleanTaxi.pickupWorldZ,
+          pickupHeadingYaw: cleanTaxi.pickupHeadingYaw,
+          charKind: cleanTaxi.clientCharKind,
+          seed: cleanTaxi.clientAppearanceSeed,
+        });
+      }
+      stateRefs.current.playerVehicleMode = 'taxi';
+      stateRefs.current.lastDrivenVehicleMode = 'taxi';
+      setPlayerVehicleMode('taxi');
+      setParkedVehicleKind(null);
+      setNearParkedVehiclePrompt(null);
       sim.routeObstacleRig?.clear();
+    } else {
+      if (
+        stateRefs.current.playerVehicleMode === 'taxi' ||
+        (stateRefs.current.playerVehicleMode === 'on_foot' &&
+          stateRefs.current.lastDrivenVehicleMode === 'taxi')
+      ) {
+        restoreBikeFromTaxi(false);
+      }
+      if (finalRestoredCareer.activeTransitShift) {
+        sim.routeObstacleRig?.syncRouteObstacles(
+          finalRestoredCareer.activeTransitShift.obstacles || []
+        );
+        const shiftRoute = getTransitRouteById(finalRestoredCareer.activeTransitShift.routeId);
+        if (shiftRoute) {
+          const curStop =
+            finalRestoredCareer.activeTransitShift.stops[
+              finalRestoredCareer.activeTransitShift.currentStopIndex
+            ];
+          const nearRefX = curStop?.worldX ?? sim.worldX;
+          const nearRefZ = curStop?.worldZ ?? sim.worldZ;
+          const mPose = getSpawnPoseForTransitShift(shiftRoute, nearRefX, nearRefZ);
+          sim.worldX = mPose.worldX;
+          sim.worldZ = mPose.worldZ;
+          sim.headingYaw = mPose.headingYaw;
+          sim.speed = 0;
+          sim.parkedLatch = true;
+          sim.parkedVehicle = null;
+        }
+        stateRefs.current.playerVehicleMode = 'marshrutka';
+        stateRefs.current.lastDrivenVehicleMode = 'marshrutka';
+        setPlayerVehicleMode('marshrutka');
+        setParkedVehicleKind(null);
+        setNearParkedVehiclePrompt(null);
+        const mRig = sim.ensurePlayerMarshrutkaRig?.(finalRestoredCareer.activeTransitShift.routeId);
+        if (mRig) {
+          mRig.setRoute(finalRestoredCareer.activeTransitShift.routeId);
+          mRig.rootGroup.visible = stateRefs.current.screenMode === 'highway';
+        }
+        if (stateRefs.current.screenMode === 'highway') {
+          sim.ensureAllTrafficReady();
+          sim.entityFactory?.assignPlayerRouteSisters(
+            sim.traffic,
+            finalRestoredCareer.activeTransitShift.routeId,
+            sim.worldX,
+            sim.worldZ
+          );
+        }
+      } else if (stateRefs.current.playerVehicleMode === 'marshrutka') {
+        restoreBikeFromMarshrutka(false);
+      } else {
+        sim.routeObstacleRig?.clear();
+      }
     }
-    const vModeNow = restoredCareerState.activeTransitShift ? 'marshrutka' : 'bike';
-    const fValNow = vModeNow === 'marshrutka' ? sim.marshrutkaFuelLiters : sim.bikeFuelLiters;
-    const fMaxNow = vModeNow === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS;
+
+    stateRefs.current.careerState = finalRestoredCareer;
+    lastSyncedCareerRef.current = finalRestoredCareer;
+    setCareerState(finalRestoredCareer);
+
+    const vModeNow: 'bike' | 'marshrutka' | 'taxi' = finalRestoredCareer.activeTaxiOrder
+      ? 'taxi'
+      : finalRestoredCareer.activeTransitShift
+        ? 'marshrutka'
+        : 'bike';
+    const fValNow =
+      vModeNow === 'taxi'
+        ? sim.taxiFuelLiters
+        : vModeNow === 'marshrutka'
+          ? sim.marshrutkaFuelLiters
+          : sim.bikeFuelLiters;
+    const fMaxNow =
+      vModeNow === 'taxi'
+        ? TAXI_FUEL_MAX_LITERS
+        : vModeNow === 'marshrutka'
+          ? MARSHRUTKA_FUEL_MAX_LITERS
+          : BIKE_FUEL_MAX_LITERS;
     sim.isFuelEmpty = fValNow <= 0.01;
     setFuelLitersUi(fValNow);
     setFuelMaxUi(fMaxNow);
@@ -3592,7 +4425,7 @@ export default function App({
   };
   handleProfileRestoredRef.current = handleProfileRestored;
 
-  const resetHighwayEntities = () => {
+  const resetHighwayEntities = (preserveActiveShift = false) => {
     const sim = simRef.current;
     sim.audio?.init();
 
@@ -3602,39 +4435,57 @@ export default function App({
     sim.keys['boost'] = false;
     sim.touchBoost = false;
 
-    // Spawn on central North-South avenue in middle Northbound lane (X = +5.5m, Z = -48m)
-    sim.worldX = 5.5;
-    sim.worldZ = -48;
-    sim.headingYaw = 0;
+    const keepActiveShift = Boolean(
+      preserveActiveShift &&
+        (stateRefs.current.careerState.activeTransitShift ||
+          stateRefs.current.careerState.activeTaxiOrder)
+    );
+    const keepTaxi = Boolean(keepActiveShift && stateRefs.current.careerState.activeTaxiOrder);
+    const keepMarsh = Boolean(
+      keepActiveShift && !keepTaxi && stateRefs.current.careerState.activeTransitShift
+    );
+
+    if (!keepActiveShift) {
+      // Spawn on central North-South avenue in middle Northbound lane (X = +5.5m, Z = -48m)
+      sim.worldX = 5.5;
+      sim.worldZ = -48;
+      sim.headingYaw = 0;
+      sim.speed = startCruiseSpeed;
+      sim.isBoosting = startMode === 4;
+      sim.parkedLatch = false;
+      sim.maxSpeedAchieved = startCruiseSpeed;
+    } else {
+      sim.speed = 0;
+      sim.isBoosting = false;
+      sim.parkedLatch = true;
+      sim.maxSpeedAchieved = Math.max(sim.maxSpeedAchieved, 60);
+    }
+
     sim.gpsStepSeed = 1;
     sim.gpsTargetIx = 2;
     sim.gpsTargetIz = -2;
     sim.reverseHoldTimer = 0;
-    sim.parkedLatch = false;
 
     sim.steerFiltered = 0;
     sim.leanAngle = 0;
     sim.leanVel = 0;
     sim.lateralVel = 0;
     sim.pitchAngle = 0;
-    sim.speed = startCruiseSpeed;
     sim.distance = 0;
     sim.score = 0;
     sim.nitro = 95;
     sim.hp = 100;
     sim.combo = 1.0;
     sim.comboTimer = 0;
-    sim.isBoosting = startMode === 4;
     sim.shake = 0;
     sim.crashCooldown = 0;
 
-    sim.maxSpeedAchieved = startCruiseSpeed;
     sim.nearMissCount = 0;
     sim.maxComboAchieved = 1.0;
 
     let initGear = 1;
     for (let g = 1; g <= 6; g++) {
-      if (startCruiseSpeed > GEAR_MAX_SPEEDS[g - 1] - 4) initGear = Math.min(6, g + 1);
+      if (sim.speed > GEAR_MAX_SPEEDS[g - 1] - 4) initGear = Math.min(6, g + 1);
     }
     sim.manualGear = initGear;
     sim.revLimiterActive = false;
@@ -3667,8 +4518,14 @@ export default function App({
     sim.preparedStopKey = '';
     sim.startedStopExchangeKey = '';
     sim.envRig?.urbanLife.cancelPizzaScene();
-    sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
-    const activeBike = stateRefs.current.bikeId;
+    if (!keepActiveShift) {
+      sim.preparedTaxiPickupKey = '';
+      sim.prevTaxiDoorOpen = false;
+      sim.prevTaxiSpeedKmh = 0;
+      sim.taxiHarshBrakeCooldown = 0;
+      sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
+      sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
+    }
     sim.parkedVehicle = null;
     sim.onFootSpeedMps = 0;
     sim.onFootSprinting = false;
@@ -3702,21 +4559,42 @@ export default function App({
     setIsSprintingOnFoot(false);
     setIsCrouchingOnFoot(false);
     if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
-    sim.superbikeRig?.setRiderMounted?.(true);
+    sim.superbikeRig?.setRiderMounted?.(!keepActiveShift);
 
-    if (
+    if (keepTaxi) {
+      stateRefs.current.playerVehicleMode = 'taxi';
+      stateRefs.current.lastDrivenVehicleMode = 'taxi';
+      setPlayerVehicleMode('taxi');
+    } else if (keepMarsh) {
+      stateRefs.current.playerVehicleMode = 'marshrutka';
+      stateRefs.current.lastDrivenVehicleMode = 'marshrutka';
+      setPlayerVehicleMode('marshrutka');
+    } else if (
       stateRefs.current.playerVehicleMode === 'on_foot' &&
-      !stateRefs.current.careerState.activeTransitShift
+      !stateRefs.current.careerState.activeTransitShift &&
+      !stateRefs.current.careerState.activeTaxiOrder
     ) {
       stateRefs.current.playerVehicleMode = 'bike';
       stateRefs.current.lastDrivenVehicleMode = 'bike';
       setPlayerVehicleMode('bike');
     }
 
-    sim.isFuelEmpty =
-      ((stateRefs.current.playerVehicleMode === 'marshrutka'
-        ? sim.marshrutkaFuelLiters
-        : sim.bikeFuelLiters) <= 0.01);
+    const activeFMode = stateRefs.current.playerVehicleMode;
+    const fuelNow =
+      activeFMode === 'taxi'
+        ? sim.taxiFuelLiters
+        : activeFMode === 'marshrutka'
+          ? sim.marshrutkaFuelLiters
+          : sim.bikeFuelLiters;
+    const fuelMaxNow =
+      activeFMode === 'taxi'
+        ? TAXI_FUEL_MAX_LITERS
+        : activeFMode === 'marshrutka'
+          ? MARSHRUTKA_FUEL_MAX_LITERS
+          : BIKE_FUEL_MAX_LITERS;
+    sim.isFuelEmpty = fuelNow <= 0.01;
+    setFuelLitersUi(fuelNow);
+    setFuelMaxUi(fuelMaxNow);
     setIsFuelEmptyUi(sim.isFuelEmpty);
     lastInteractKeyRef.current = '';
     lastSpeechKeyRef.current = '';
@@ -3725,11 +4603,18 @@ export default function App({
     stateRefs.current.isDealershipOpen = false;
     stateRefs.current.isPizzaDispatchOpen = false;
     stateRefs.current.isPizzaResultOpen = false;
+    stateRefs.current.isUniversalResultOpen = false;
+    stateRefs.current.isTaxiDispatchOpen = false;
+    stateRefs.current.isTaxiResultOpen = false;
     setStoSession(null);
     setDealershipSession(null);
     setPizzaDispatchSession(null);
     setPizzaResultSummary(null);
+    setTaxiDispatchAnchor(null);
+    setTaxiResultSummary(null);
+    setUniversalMissionResult(null);
     setPizzaInteractPrompt(null);
+    setTaxiInteractPrompt(null);
     setPizzaSpeechData(null);
     setManualGear(initGear);
     setRevLimiterUi(false);
@@ -3748,6 +4633,14 @@ export default function App({
           sim.worldZ,
           sim.traffic.slice(0, i),
           true
+        );
+      }
+      if (keepMarsh && stateRefs.current.careerState.activeTransitShift) {
+        sim.entityFactory.assignPlayerRouteSisters(
+          sim.traffic,
+          stateRefs.current.careerState.activeTransitShift.routeId,
+          sim.worldX,
+          sim.worldZ
         );
       }
       for (let i = 0; i < sim.orbs.length; i++) {
@@ -3776,7 +4669,7 @@ export default function App({
     setIsPaused(false);
     setScore(0);
     setDistance(0);
-    setSpeedKmh(startCruiseSpeed);
+    setSpeedKmh(Math.round(sim.speed));
     setNitro(95);
     setHp(100);
     setCombo(1.0);
@@ -3785,7 +4678,7 @@ export default function App({
     setPopup(null);
   };
 
-  const launchHighwayRace = () => {
+  const launchHighwayRaceInternal = (preserveActiveShift = false) => {
     const sim = simRef.current;
     sim.audio?.init();
     sim.audio?.playUiClick();
@@ -3794,11 +4687,16 @@ export default function App({
       bankUnbankedRunPoints();
     }
 
-    if (
+    const keepTaxi = Boolean(preserveActiveShift && stateRefs.current.careerState.activeTaxiOrder);
+    const keepMarsh = Boolean(
+      preserveActiveShift && !keepTaxi && stateRefs.current.careerState.activeTransitShift
+    );
+
+    if (!keepMarsh && (
       stateRefs.current.playerVehicleMode === 'marshrutka' ||
       (stateRefs.current.playerVehicleMode === 'on_foot' &&
         stateRefs.current.lastDrivenVehicleMode === 'marshrutka')
-    ) {
+    )) {
       const curCareer = stateRefs.current.careerState;
       const activeShiftMission =
         curCareer.activeMission ??
@@ -3810,7 +4708,23 @@ export default function App({
         const cleanedCareer = cancelMissionInCareer(curCareer, activeShiftMission);
         syncCareerAndSave(cleanedCareer, 'marshrutka_shift_cancelled', false);
       }
-    } else if (stateRefs.current.playerVehicleMode === 'on_foot') {
+    } else if (!keepTaxi && (
+      stateRefs.current.playerVehicleMode === 'taxi' ||
+      (stateRefs.current.playerVehicleMode === 'on_foot' &&
+        stateRefs.current.lastDrivenVehicleMode === 'taxi')
+    )) {
+      const curCareer = stateRefs.current.careerState;
+      const activeTaxiMission =
+        curCareer.activeMission ??
+        (curCareer.activeTaxiOrder
+          ? createMissionFromTaxiOrder(curCareer.activeTaxiOrder)
+          : null);
+      restoreBikeFromTaxi(false);
+      if (activeTaxiMission) {
+        const cleanedCareer = cancelMissionInCareer(curCareer, activeTaxiMission);
+        syncCareerAndSave(cleanedCareer, 'taxi_order_cancelled', false);
+      }
+    } else if (!keepTaxi && !keepMarsh && stateRefs.current.playerVehicleMode === 'on_foot') {
       sim.parkedVehicle = null;
       if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
       sim.superbikeRig?.setRiderMounted?.(true);
@@ -3849,13 +4763,35 @@ export default function App({
     });
 
     const mode = stateRefs.current.cameraMode;
-    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = mode === CameraMode.Cockpit;
+    const isBikeNow = !keepTaxi && !keepMarsh;
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = isBikeNow && mode === CameraMode.Cockpit;
     if (sim.superbikeRig) {
-      sim.superbikeRig.rootGroup.visible = mode === CameraMode.Chase;
+      sim.superbikeRig.rootGroup.visible = isBikeNow && mode === CameraMode.Chase;
       sim.superbikeRig.rootGroup.scale.setScalar(1.0);
     }
+    if (keepTaxi && stateRefs.current.careerState.activeTaxiOrder) {
+      const tOrd = stateRefs.current.careerState.activeTaxiOrder;
+      const tRig = sim.ensurePlayerTaxiRig?.(tOrd.tier);
+      if (tRig) {
+        tRig.setTier(tOrd.tier);
+        tRig.rootGroup.visible = true;
+      }
+      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    } else if (keepMarsh && stateRefs.current.careerState.activeTransitShift) {
+      const mRig = sim.ensurePlayerMarshrutkaRig?.(
+        stateRefs.current.careerState.activeTransitShift.routeId
+      );
+      if (mRig) {
+        mRig.setRoute(stateRefs.current.careerState.activeTransitShift.routeId);
+        mRig.rootGroup.visible = true;
+      }
+      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    } else {
+      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    }
 
-    resetHighwayEntities();
+    resetHighwayEntities(preserveActiveShift);
     syncMissionTargetToGps(stateRefs.current.missionState);
     const activeTarget = getActiveMissionTargetCoord(stateRefs.current.missionState);
     if (activeTarget) {
@@ -3878,17 +4814,21 @@ export default function App({
         d.selectedBike = activeBike;
         d.missionState = stateRefs.current.missionState;
         d.pizzaState = stateRefs.current.pizzaState;
+        d.careerState = stateRefs.current.careerState;
+        d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
       },
       true,
       'mode_switch_highway'
     );
   };
 
+  const launchHighwayRace = () => launchHighwayRaceInternal(false);
+
   const continueSavedRace = () => {
     const profile = saveManager.continueGame();
     handleProfileRestored(profile);
     if (stateRefs.current.screenMode === 'garage') {
-      launchHighwayRace();
+      launchHighwayRaceInternal(true);
     } else if (stateRefs.current.isPaused) {
       stateRefs.current.isPaused = false;
       setIsPaused(false);
@@ -3920,6 +4860,22 @@ export default function App({
         const cleanedCareer = cancelMissionInCareer(curCareer, activeShiftMission);
         syncCareerAndSave(cleanedCareer, 'marshrutka_shift_cancelled', false);
       }
+    } else if (
+      stateRefs.current.playerVehicleMode === 'taxi' ||
+      (stateRefs.current.playerVehicleMode === 'on_foot' &&
+        stateRefs.current.lastDrivenVehicleMode === 'taxi')
+    ) {
+      const curCareer = stateRefs.current.careerState;
+      const activeTaxiMission =
+        curCareer.activeMission ??
+        (curCareer.activeTaxiOrder
+          ? createMissionFromTaxiOrder(curCareer.activeTaxiOrder)
+          : null);
+      restoreBikeFromTaxi(true);
+      if (activeTaxiMission) {
+        const cleanedCareer = cancelMissionInCareer(curCareer, activeTaxiMission);
+        syncCareerAndSave(cleanedCareer, 'taxi_order_cancelled', false);
+      }
     } else if (stateRefs.current.playerVehicleMode === 'on_foot') {
       sim.parkedVehicle = null;
       stateRefs.current.playerVehicleMode = 'bike';
@@ -3938,6 +4894,9 @@ export default function App({
     stateRefs.current.isProfessionsHubOpen = false;
     stateRefs.current.isTransitModalOpen = false;
     stateRefs.current.isTransitResultOpen = false;
+    stateRefs.current.isTaxiDispatchOpen = false;
+    stateRefs.current.isTaxiResultOpen = false;
+    stateRefs.current.isUniversalResultOpen = false;
     stateRefs.current.isIntercomOpen = false;
     stateRefs.current.isCityMapOpen = false;
     stateRefs.current.isWardrobeOpen = false;
@@ -3959,10 +4918,15 @@ export default function App({
     sim.pizzaParkLockTimer = 0;
     if (sim.towPhase !== 'idle') {
       const nextL = Math.min(
-        sim.towVehicleKind === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS,
+        sim.towVehicleKind === 'taxi'
+          ? TAXI_FUEL_MAX_LITERS
+          : sim.towVehicleKind === 'marshrutka'
+            ? MARSHRUTKA_FUEL_MAX_LITERS
+            : BIKE_FUEL_MAX_LITERS,
         TOW_TRUCK_RESERVE_LITERS
       );
-      if (sim.towVehicleKind === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
+      if (sim.towVehicleKind === 'taxi') sim.taxiFuelLiters = nextL;
+      else if (sim.towVehicleKind === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
       else sim.bikeFuelLiters = nextL;
       sim.isFuelEmpty = false;
       sim.towPhase = 'idle';
@@ -3973,8 +4937,11 @@ export default function App({
     if (sim.towTruckRig) sim.towTruckRig.rootGroup.visible = false;
     sim.preparedStopKey = '';
     sim.startedStopExchangeKey = '';
+    sim.preparedTaxiPickupKey = '';
+    sim.prevTaxiDoorOpen = false;
     sim.envRig?.urbanLife.cancelPizzaScene();
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
+    sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
     lastInteractKeyRef.current = '';
     lastSpeechKeyRef.current = '';
     setScreenMode('garage');
@@ -3986,7 +4953,11 @@ export default function App({
     setIsProfessionsHubOpen(false);
     setTransitRouteModalAnchor(null);
     setTransitResultSummary(null);
+    setTaxiDispatchAnchor(null);
+    setTaxiResultSummary(null);
+    setUniversalMissionResult(null);
     setStopInteractPrompt(null);
+    setTaxiInteractPrompt(null);
     setPizzaInteractPrompt(null);
     setPizzaSpeechData(null);
     setIsGameOver(false);
@@ -4003,9 +4974,11 @@ export default function App({
     });
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
     if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
     if (sim.droppedBagRig) sim.droppedBagRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
+    if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
     if (sim.towTruckRig) sim.towTruckRig.rootGroup.visible = false;
 
     if (sim.superbikeRig) {
@@ -4022,6 +4995,9 @@ export default function App({
         d.missionState = stateRefs.current.missionState;
         d.pizzaState = stateRefs.current.pizzaState;
         d.careerState = stateRefs.current.careerState;
+        d.bikeFuelLiters = Number(sim.bikeFuelLiters.toFixed(2));
+        d.marshrutkaFuelLiters = Number(sim.marshrutkaFuelLiters.toFixed(2));
+        d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
       },
       true,
       'mode_switch_garage'
@@ -4044,6 +5020,20 @@ export default function App({
     if (stateRefs.current.isPizzaResultOpen) {
       stateRefs.current.isPizzaResultOpen = false;
       setPizzaResultSummary(null);
+      return;
+    }
+    if (stateRefs.current.isTaxiDispatchOpen) {
+      actionsRef.current.closeTaxiDispatch();
+      return;
+    }
+    if (stateRefs.current.isTaxiResultOpen) {
+      stateRefs.current.isTaxiResultOpen = false;
+      setTaxiResultSummary(null);
+      return;
+    }
+    if (stateRefs.current.isUniversalResultOpen) {
+      stateRefs.current.isUniversalResultOpen = false;
+      setUniversalMissionResult(null);
       return;
     }
     if (stateRefs.current.screenMode !== 'highway' || stateRefs.current.isGameOver) return;
@@ -4696,6 +5686,8 @@ export default function App({
     closeProfessionsHub,
     openTransitRoutePicker,
     closeTransitRoutePicker,
+    openTaxiDispatch,
+    closeTaxiDispatch,
   };
 
   /* ==========================================================================
@@ -4833,7 +5825,11 @@ export default function App({
       return cockpitRig;
     };
     scene.add(camera);
-    if (startInHighway && startCam === CameraMode.Cockpit) {
+    if (
+      startInHighway &&
+      startCam === CameraMode.Cockpit &&
+      stateRefs.current.playerVehicleMode === 'bike'
+    ) {
       ensureCockpitRig().cockpitGroup.visible = true;
     }
 
@@ -4869,6 +5865,20 @@ export default function App({
       }
       return playerMarshrutkaRig;
     };
+    simRef.current.ensurePlayerMarshrutkaRig = ensurePlayerMarshrutkaRig;
+    let playerTaxiRig: PlayerTaxiRig | null = null;
+    const ensurePlayerTaxiRig = (tier: TaxiTierId): PlayerTaxiRig => {
+      if (!playerTaxiRig) {
+        playerTaxiRig = createPlayerTaxiRig(tier);
+        playerTaxiRig.rootGroup.visible = false;
+        scene.add(playerTaxiRig.rootGroup);
+        simRef.current.playerTaxiRig = playerTaxiRig;
+      } else {
+        playerTaxiRig.setTier(tier);
+      }
+      return playerTaxiRig;
+    };
+    simRef.current.ensurePlayerTaxiRig = ensurePlayerTaxiRig;
     let playerCharacterRig: PlayerCharacterRig | null = null;
     const ensurePlayerCharacterRig = (): PlayerCharacterRig => {
       if (!playerCharacterRig) {
@@ -4921,6 +5931,24 @@ export default function App({
       }
       return transitBeaconRig;
     };
+    let taxiBeaconRig: TaxiBeaconRig | null = null;
+    const ensureTaxiBeaconRig = (): TaxiBeaconRig => {
+      if (!taxiBeaconRig) {
+        taxiBeaconRig = createTaxiBeaconRig();
+        scene.add(taxiBeaconRig.group);
+        simRef.current.taxiBeaconRig = taxiBeaconRig;
+      }
+      return taxiBeaconRig;
+    };
+    let pizzaBeaconRig: TransitStopBeaconRig | null = null;
+    const ensurePizzaBeaconRig = (): TransitStopBeaconRig => {
+      if (!pizzaBeaconRig) {
+        pizzaBeaconRig = createTransitStopBeaconRig();
+        scene.add(pizzaBeaconRig.group);
+        simRef.current.pizzaBeaconRig = pizzaBeaconRig;
+      }
+      return pizzaBeaconRig;
+    };
     const routeObstacleRig = createRouteObstacleRig(scene);
     simRef.current.routeObstacleRig = routeObstacleRig;
     let towTruckRig: TowTruckRig | null = null;
@@ -4932,7 +5960,48 @@ export default function App({
       }
       return towTruckRig;
     };
-    if (!startInHighway || startCam === CameraMode.Chase) {
+    if (startInHighway && stateRefs.current.playerVehicleMode === 'taxi' && stateRefs.current.careerState.activeTaxiOrder) {
+      const bootTaxi = stateRefs.current.careerState.activeTaxiOrder;
+      const tPose = computeTaxiRoadPose(
+        simRef.current.worldX === 5.5 && simRef.current.worldZ === -48
+          ? bootTaxi.pickupWorldX
+          : simRef.current.worldX,
+        simRef.current.worldX === 5.5 && simRef.current.worldZ === -48
+          ? bootTaxi.pickupWorldZ
+          : simRef.current.worldZ,
+        simRef.current.headingYaw,
+        38
+      );
+      simRef.current.worldX = tPose.worldX;
+      simRef.current.worldZ = tPose.worldZ;
+      simRef.current.headingYaw = tPose.headingYaw;
+      simRef.current.groundY = queryCitySurface(tPose.worldX, tPose.worldZ, tPose.headingYaw).groundY;
+      simRef.current.parkedVehicle = {
+        kind: 'bike',
+        worldX: tPose.worldX + 2.4,
+        worldZ: tPose.worldZ + 2.2,
+        headingYaw: tPose.headingYaw,
+        groundY: simRef.current.groundY,
+      };
+      const tRig = ensurePlayerTaxiRig(bootTaxi.tier);
+      tRig.rootGroup.visible = true;
+      tRig.rootGroup.position.set(tPose.worldX, simRef.current.groundY, tPose.worldZ);
+      tRig.rootGroup.rotation.set(0, tPose.headingYaw, 0);
+      const bFwdX = -Math.sin(tPose.headingYaw);
+      const bFwdZ = -Math.cos(tPose.headingYaw);
+      camera.position.set(tPose.worldX - bFwdX * 5.4, simRef.current.groundY + 2.35, tPose.worldZ - bFwdZ * 5.4);
+      camera.lookAt(tPose.worldX, simRef.current.groundY + 1.0, tPose.worldZ);
+      if (simRef.current.cockpitRig) simRef.current.cockpitRig.cockpitGroup.visible = false;
+      if (simRef.current.superbikeRig) simRef.current.superbikeRig.rootGroup.visible = false;
+      if (simRef.current.playerMarshrutkaRig) simRef.current.playerMarshrutkaRig.rootGroup.visible = false;
+    } else if (startInHighway && stateRefs.current.playerVehicleMode === 'marshrutka' && stateRefs.current.careerState.activeTransitShift) {
+      const mRig = ensurePlayerMarshrutkaRig(stateRefs.current.careerState.activeTransitShift.routeId);
+      mRig.rootGroup.visible = true;
+      mRig.rootGroup.position.set(simRef.current.worldX, simRef.current.groundY, simRef.current.worldZ);
+      mRig.rootGroup.rotation.set(0, simRef.current.headingYaw, 0);
+      if (simRef.current.cockpitRig) simRef.current.cockpitRig.cockpitGroup.visible = false;
+      if (simRef.current.superbikeRig) simRef.current.superbikeRig.rootGroup.visible = false;
+    } else if (!startInHighway || (startCam === CameraMode.Chase && stateRefs.current.playerVehicleMode === 'bike')) {
       const bike = ensureSuperbikeRig();
       bike.rootGroup.visible = true;
       if (startInHighway) {
@@ -5120,6 +6189,17 @@ export default function App({
         return;
       }
 
+      if (stateRefs.current.isTaxiDispatchOpen) {
+        if (code === 'Escape' && !e.repeat) {
+          actionsRef.current.closeTaxiDispatch();
+        }
+        return;
+      }
+
+      if (stateRefs.current.isTaxiResultOpen) {
+        return;
+      }
+
       if (code === 'KeyU' && !e.repeat) {
         actionsRef.current.openProfessionsHub();
         return;
@@ -5228,44 +6308,49 @@ export default function App({
               );
               if (res.action === 'exit_street') {
                 actionsRef.current.exitPlayerHomeBuilding();
-              } else if (res.action === 'elevator_panel') {
-                const elSt = apt.getElevatorState(simRef.current.worldX, simRef.current.worldZ);
-                const nextFloor = (elSt.currentFloor >= 4 ? 1 : elSt.currentFloor + 1) as
-                  | 1
-                  | 2
-                  | 3
-                  | 4;
-                actionsRef.current.selectElevatorFloor(nextFloor);
-              } else if (res.action === 'toggle_sit' && res.seatId) {
-                const sim = simRef.current;
-                if (curSeat) {
-                  const pose = apt.getSeatPose(curSeat);
-                  stateRefs.current.seatedFurnitureId = null;
-                  if (pose) {
-                    sim.worldX = pose.standX;
-                    sim.worldZ = pose.standZ;
-                    sim.groundY = 9.6;
-                  }
-                  sim.onFootSpeedMps = 0;
-                  sim.speed = 0;
-                  sim.interiorCamPos = null;
-                } else {
-                  const pose = apt.getSeatPose(res.seatId);
-                  if (pose) {
-                    stateRefs.current.seatedFurnitureId = res.seatId;
-                    sim.worldX = pose.seatX;
-                    sim.worldZ = pose.seatZ;
-                    sim.headingYaw = pose.seatYaw;
-                    sim.groundY = 9.6;
+              } else {
+                const shState = apt.getSmartHomeState();
+                setSmartHomeState(shState);
+                simRef.current.envRig?.setInteriorDarkMode(!shState.daylightOn);
+                if (res.action === 'elevator_panel') {
+                  const elSt = apt.getElevatorState(simRef.current.worldX, simRef.current.worldZ);
+                  const nextFloor = (elSt.currentFloor >= 4 ? 1 : elSt.currentFloor + 1) as
+                    | 1
+                    | 2
+                    | 3
+                    | 4;
+                  actionsRef.current.selectElevatorFloor(nextFloor);
+                } else if (res.action === 'toggle_sit' && res.seatId) {
+                  const sim = simRef.current;
+                  if (curSeat) {
+                    const pose = apt.getSeatPose(curSeat);
+                    stateRefs.current.seatedFurnitureId = null;
+                    if (pose) {
+                      sim.worldX = pose.standX;
+                      sim.worldZ = pose.standZ;
+                      sim.groundY = 9.6;
+                    }
                     sim.onFootSpeedMps = 0;
-                    sim.onFootTurnRateRad = 0;
-                    sim.onFootSprinting = false;
-                    sim.onFootJumpY = 0;
-                    sim.onFootJumpVelY = 0;
-                    sim.onFootGrounded = true;
-                    sim.onFootCrouch01 = 0;
                     sim.speed = 0;
                     sim.interiorCamPos = null;
+                  } else {
+                    const pose = apt.getSeatPose(res.seatId);
+                    if (pose) {
+                      stateRefs.current.seatedFurnitureId = res.seatId;
+                      sim.worldX = pose.seatX;
+                      sim.worldZ = pose.seatZ;
+                      sim.headingYaw = pose.seatYaw;
+                      sim.groundY = 9.6;
+                      sim.onFootSpeedMps = 0;
+                      sim.onFootTurnRateRad = 0;
+                      sim.onFootSprinting = false;
+                      sim.onFootJumpY = 0;
+                      sim.onFootJumpVelY = 0;
+                      sim.onFootGrounded = true;
+                      sim.onFootCrouch01 = 0;
+                      sim.speed = 0;
+                      sim.interiorCamPos = null;
+                    }
                   }
                 }
               }
@@ -5357,13 +6442,20 @@ export default function App({
           stateRefs.current.playerLocation === 'interior' &&
           stateRefs.current.playerVehicleMode === 'on_foot'
         ) {
-          simRef.current.playerApartmentRig?.toggleNearestRecliner(
-            simRef.current.worldX,
-            simRef.current.worldZ,
-            simRef.current.groundY,
-            stateRefs.current.seatedFurnitureId,
-            getInteriorAudioCallbacks()
-          );
+          const apt = simRef.current.playerApartmentRig;
+          if (
+            apt?.toggleNearestRecliner(
+              simRef.current.worldX,
+              simRef.current.worldZ,
+              simRef.current.groundY,
+              stateRefs.current.seatedFurnitureId,
+              getInteriorAudioCallbacks()
+            )
+          ) {
+            const shState = apt.getSmartHomeState();
+            setSmartHomeState(shState);
+            simRef.current.envRig?.setInteriorDarkMode(!shState.daylightOn);
+          }
         } else {
           actionsRef.current.toggleHighBeam();
         }
@@ -5668,16 +6760,20 @@ export default function App({
         !stateRefs.current.isProfessionsHubOpen &&
         !stateRefs.current.isTransitModalOpen &&
         !stateRefs.current.isTransitResultOpen &&
+        !stateRefs.current.isTaxiDispatchOpen &&
+        !stateRefs.current.isTaxiResultOpen &&
+        !stateRefs.current.isUniversalResultOpen &&
         !stateRefs.current.isIntercomOpen &&
         !stateRefs.current.isCityMapOpen &&
         !stateRefs.current.isWardrobeOpen &&
         !stateRefs.current.isSmartHomeOpen
       ) {
-        sim.hadCrashThisFrame = false;
         sim.curbSoundCooldown = Math.max(0, sim.curbSoundCooldown - dt);
         sim.wallBumpCooldown = Math.max(0, sim.wallBumpCooldown - dt);
         sim.octaneBoostTimer = Math.max(0, sim.octaneBoostTimer - dt);
         sim.pizzaImpactCooldown = Math.max(0, sim.pizzaImpactCooldown - dt);
+        let taxiFuelBurnedDelta = 0;
+        let taxiFuelCostDelta = 0;
         for (const mKey of Object.keys(sim.marketCooldowns)) {
           const nextCd = sim.marketCooldowns[mKey] - dt;
           if (nextCd <= 0) delete sim.marketCooldowns[mKey];
@@ -5896,9 +6992,12 @@ export default function App({
               const maxL =
                 sim.towVehicleKind === 'marshrutka'
                   ? MARSHRUTKA_FUEL_MAX_LITERS
-                  : BIKE_FUEL_MAX_LITERS;
+                  : sim.towVehicleKind === 'taxi'
+                    ? TAXI_FUEL_MAX_LITERS
+                    : BIKE_FUEL_MAX_LITERS;
               const nextL = Math.min(maxL, TOW_TRUCK_RESERVE_LITERS);
               if (sim.towVehicleKind === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
+              else if (sim.towVehicleKind === 'taxi') sim.taxiFuelLiters = nextL;
               else sim.bikeFuelLiters = nextL;
               sim.isFuelEmpty = false;
               sim.lowFuelWarnedVehicle = '';
@@ -5915,11 +7014,22 @@ export default function App({
                       Math.round(((s.shiftFuelCostUsd ?? 0) + sim.towCostPaid) * 100) / 100,
                   },
                 };
+              } else if (sim.towVehicleKind === 'taxi' && stateRefs.current.careerState.activeTaxiOrder) {
+                const tx = stateRefs.current.careerState.activeTaxiOrder;
+                stateRefs.current.careerState = {
+                  ...stateRefs.current.careerState,
+                  activeTaxiOrder: {
+                    ...tx,
+                    shiftFuelCostUsd:
+                      Math.round(((tx.shiftFuelCostUsd ?? 0) + sim.towCostPaid) * 100) / 100,
+                  },
+                };
               }
               const savedEnd = saveManager.update(
                 (d) => {
                   d.bikeFuelLiters = Number(sim.bikeFuelLiters.toFixed(2));
                   d.marshrutkaFuelLiters = Number(sim.marshrutkaFuelLiters.toFixed(2));
+                  d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
                   d.careerState = stateRefs.current.careerState;
                 },
                 true,
@@ -6076,16 +7186,30 @@ export default function App({
           }
         } else {
           // 1. REAL FUEL CONSUMPTION, EMPTY-TANK ENGINE STALL + 4 CRUISE MODES + MANUAL GEARBOX
-          const activeVehicleMode: 'bike' | 'marshrutka' =
-            stateRefs.current.playerVehicleMode === 'marshrutka' ? 'marshrutka' : 'bike';
+          const activeVehicleMode: 'bike' | 'marshrutka' | 'taxi' =
+            stateRefs.current.playerVehicleMode === 'marshrutka'
+              ? 'marshrutka'
+              : stateRefs.current.playerVehicleMode === 'taxi'
+                ? 'taxi'
+                : 'bike';
           const maxFuelForVeh =
-            activeVehicleMode === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS;
+            activeVehicleMode === 'marshrutka'
+              ? MARSHRUTKA_FUEL_MAX_LITERS
+              : activeVehicleMode === 'taxi'
+                ? TAXI_FUEL_MAX_LITERS
+                : BIKE_FUEL_MAX_LITERS;
           const lowFuelThreshold =
             activeVehicleMode === 'marshrutka'
               ? MARSHRUTKA_LOW_FUEL_THRESHOLD_LITERS
-              : BIKE_LOW_FUEL_THRESHOLD_LITERS;
+              : activeVehicleMode === 'taxi'
+                ? TAXI_LOW_FUEL_THRESHOLD_LITERS
+                : BIKE_LOW_FUEL_THRESHOLD_LITERS;
           const fuelBefore =
-            activeVehicleMode === 'marshrutka' ? sim.marshrutkaFuelLiters : sim.bikeFuelLiters;
+            activeVehicleMode === 'marshrutka'
+              ? sim.marshrutkaFuelLiters
+              : activeVehicleMode === 'taxi'
+                ? sim.taxiFuelLiters
+                : sim.bikeFuelLiters;
           const isMovingOrThrottle =
             gas || wantBoost || Math.abs(sim.speed) > 1.5 || (!sim.parkedLatch && !brake);
           const burnedLiters =
@@ -6110,6 +7234,12 @@ export default function App({
                   shiftFuelBurnedLiters: (curS.shiftFuelBurnedLiters ?? 0) + burnedLiters,
                 },
               };
+            }
+          } else if (activeVehicleMode === 'taxi') {
+            sim.taxiFuelLiters = fuelAfter;
+            if (burnedLiters > 0 && stateRefs.current.careerState.activeTaxiOrder) {
+              taxiFuelBurnedDelta = burnedLiters;
+              taxiFuelCostDelta = burnedLiters * 1.45;
             }
           } else {
             sim.bikeFuelLiters = fuelAfter;
@@ -6393,10 +7523,18 @@ export default function App({
           }
           sim.headingYaw += yawRate * dt;
 
-          // Marshrutka vehicle envelope: gentler top speed (~102 km/h), no wheelie or moto banking
+          // Marshrutka / Taxi vehicle envelopes: realistic street speeds, no wheelie or moto banking
           if (stateRefs.current.playerVehicleMode === 'marshrutka') {
             const marshCap = VEHICLE_CATALOG.gazelle_marshrutka.maxSpeedKmh;
             sim.speed = Math.max(-20, Math.min(marshCap, sim.speed));
+            sim.wheelieAngle = 0;
+            sim.leanAngle = 0;
+            sim.leanVel = 0;
+          } else if (stateRefs.current.playerVehicleMode === 'taxi') {
+            const taxiChassisId =
+              stateRefs.current.careerState.activeTaxiOrder?.chassisId ?? 'taxi_econ';
+            const taxiCap = VEHICLE_CATALOG[taxiChassisId]?.maxSpeedKmh ?? 142;
+            sim.speed = Math.max(-24, Math.min(taxiCap, sim.speed));
             sim.wheelieAngle = 0;
             sim.leanAngle = 0;
             sim.leanVel = 0;
@@ -6617,8 +7755,8 @@ export default function App({
             const lLong = pdx * pFwdX + pdz * pFwdZ;
             const aLat = Math.abs(lLat);
             const aLong = Math.abs(lLong);
-            const limLat = 1.08 + 0.36;
-            const limLong = 2.62 + 0.36;
+            const limLat = (pvOwn.kind === 'taxi' ? 0.96 : 1.08) + 0.36;
+            const limLong = (pvOwn.kind === 'taxi' ? 2.25 : 2.62) + 0.36;
             if (aLat < limLat && aLong < limLong) {
               const pushLat = limLat - aLat;
               const pushLong = limLong - aLong;
@@ -6759,6 +7897,15 @@ export default function App({
                 ) {
                   completeOrFailMarshrutkaShiftRef.current(
                     'Маршрутка получила критические повреждения'
+                  );
+                } else if (
+                  (stateRefs.current.playerVehicleMode === 'taxi' ||
+                    (isOnFootMode && stateRefs.current.lastDrivenVehicleMode === 'taxi')) &&
+                  stateRefs.current.careerState.activeTaxiOrder
+                ) {
+                  completeOrFailTaxiOrderRef.current(
+                    false,
+                    'Автомобиль такси получил критические повреждения'
                   );
                 } else {
                   stateRefs.current.isGameOver = true;
@@ -7185,14 +8332,34 @@ export default function App({
         const curPizza = stateRefs.current.pizzaState;
         const pizzaCutsceneRunning = envRig.urbanLife.isPizzaCutsceneActive() || sim.pizzaParkLock;
         if (curPizza.activeOrder && curPizza.activeOrder.phase === 'delivering' && !pizzaCutsceneRunning) {
-          const tickRes = tickActivePizzaOrder(curPizza, dt, activeWeather);
+          const pizzaSpeedKmh = isOnFootMode ? sim.onFootSpeedMps * 3.6 : Math.abs(sim.speed);
+          const tickRes = tickActivePizzaOrder(curPizza, dt, activeWeather, pizzaSpeedKmh);
           stateRefs.current.pizzaState = tickRes.nextState;
           if (tickRes.expired) {
             lastSyncedPizzaRef.current = tickRes.nextState;
             setPizzaState(tickRes.nextState);
+            const expiredPizzaMission =
+              stateRefs.current.careerState.activeMission ??
+              syncPizzaOrderToMission(curPizza.activeOrder, null);
+            const failedCareer = expiredPizzaMission
+              ? recordFailedMissionInCareer(
+                  stateRefs.current.careerState,
+                  expiredPizzaMission,
+                  'Таймер доставки истёк — клиент отменил заказ.'
+                )
+              : migratePizzaAndMissionsToCareer(
+                  stateRefs.current.careerState,
+                  tickRes.nextState,
+                  stateRefs.current.missionState,
+                  cloudSaveAdapter.getSession()
+                );
+            stateRefs.current.careerState = failedCareer;
+            lastSyncedCareerRef.current = failedCareer;
+            setCareerState(failedCareer);
             saveManager.update(
               (d) => {
                 d.pizzaState = tickRes.nextState;
+                d.careerState = failedCareer;
               },
               true,
               'pizza_order_failed'
@@ -7263,6 +8430,24 @@ export default function App({
           }
           const fastBoardLvl =
             stateRefs.current.careerState.skillLevels.transit_express_boarding || 0;
+          sim.transitHarshBrakeCooldown = Math.max(0, sim.transitHarshBrakeCooldown - dt);
+          let harshBrakePenalty = 0;
+          if (!isOnFootMode && curTransitShift.passengersOnboard > 0 && brake && sim.speed > 42) {
+            sim.transitHarshBrakeHoldSec += dt;
+            if (sim.transitHarshBrakeHoldSec >= 0.34 && sim.transitHarshBrakeCooldown <= 0) {
+              harshBrakePenalty = 3.5;
+              sim.transitHarshBrakeCooldown = 2.8;
+              sim.transitHarshBrakeHoldSec = 0;
+              audio.playCurbBump(0.28);
+              showPopup(
+                'РЕЗКОЕ ТОРМОЖЕНИЕ!',
+                'amber',
+                'Пассажиров качнуло в салоне (-4% плавности)'
+              );
+            }
+          } else if (!brake || sim.speed <= 32) {
+            sim.transitHarshBrakeHoldSec = 0;
+          }
           const tOutcome = updateActiveTransitShift(
             curTransitShift,
             sim.worldX,
@@ -7271,7 +8456,8 @@ export default function App({
             dt,
             sim.hadCrashThisFrame,
             fastBoardLvl,
-            stopExchangeStatus
+            stopExchangeStatus,
+            harshBrakePenalty
           );
           const nextDoorOpen = Boolean(tOutcome.nextShift.doorOpen);
           if (nextDoorOpen !== sim.prevTransitDoorOpen) {
@@ -7326,12 +8512,272 @@ export default function App({
           transitBeaconRig.group.visible = false;
         }
 
+        // Advance active Taxi Driver order, taximeter, comfort score & 3D NPC passenger pickup/dropoff
+        const curTaxiOrder = stateRefs.current.careerState.activeTaxiOrder;
+        if (curTaxiOrder && stateRefs.current.playerVehicleMode === 'taxi') {
+          if (curTaxiOrder.phase === 'to_pickup') {
+            const distToPick = Math.hypot(
+              curTaxiOrder.pickupWorldX - sim.worldX,
+              curTaxiOrder.pickupWorldZ - sim.worldZ
+            );
+            if (distToPick < 175 && sim.preparedTaxiPickupKey !== curTaxiOrder.orderId) {
+              sim.preparedTaxiPickupKey = curTaxiOrder.orderId;
+              envRig.urbanLife.prepareTaxiPickupPassenger({
+                pickupWorldX: curTaxiOrder.pickupWorldX,
+                pickupWorldZ: curTaxiOrder.pickupWorldZ,
+                pickupHeadingYaw: curTaxiOrder.pickupHeadingYaw,
+                charKind: curTaxiOrder.clientCharKind,
+                seed: curTaxiOrder.clientAppearanceSeed,
+              });
+            }
+          }
+          const doorWorldX = sim.worldX + rightX * 1.05 - fwdX * 0.28;
+          const doorWorldZ = sim.worldZ + rightZ * 1.05 - fwdZ * 0.28;
+          envRig.urbanLife.updateTaxiDoorTarget(doorWorldX, doorWorldZ);
+          const paxEx = envRig.urbanLife.getTaxiPassengerExchangeStatus();
+          const suspSkill = stateRefs.current.careerState.skillLevels.taxi_vip_comfort || 0;
+          const taxiRes = tickActiveTaxiOrder(curTaxiOrder, {
+            playerWorldX: sim.worldX,
+            playerWorldZ: sim.worldZ,
+            speedKmh: sim.speed,
+            prevSpeedKmh: sim.prevTaxiSpeedKmh,
+            isCollisionImpact: sim.hadCrashThisFrame,
+            fuelCostDeltaUsd: taxiFuelCostDelta,
+            fuelLitersDelta: taxiFuelBurnedDelta,
+            boardingAllDone: paxEx.allDone,
+            suspensionSkillLevel: suspSkill,
+            dt,
+          });
+          sim.prevTaxiSpeedKmh = sim.speed;
+          sim.taxiHarshBrakeCooldown = Math.max(0, sim.taxiHarshBrakeCooldown - dt);
+          if (
+            taxiRes.nextOrder.harshBrakeCount > curTaxiOrder.harshBrakeCount &&
+            sim.taxiHarshBrakeCooldown <= 0
+          ) {
+            sim.taxiHarshBrakeCooldown = 2.5;
+            audio.playCurbBump(0.28);
+            showPopup('РЕЗКОЕ ТОРМОЖЕНИЕ!', 'amber', 'Пассажиру некомфортно');
+          }
+          const nextTaxiDoorOpen = Boolean(taxiRes.nextOrder.doorOpen);
+          if (nextTaxiDoorOpen !== sim.prevTaxiDoorOpen) {
+            if (nextTaxiDoorOpen) audio.playTransitDoorOpen();
+            else audio.playTransitDoorClose();
+            sim.prevTaxiDoorOpen = nextTaxiDoorOpen;
+          }
+
+          stateRefs.current.careerState = {
+            ...stateRefs.current.careerState,
+            activeTaxiOrder: taxiRes.nextOrder,
+            activeMission: createMissionFromTaxiOrder(taxiRes.nextOrder),
+            updatedAt: Date.now(),
+          };
+
+          if (taxiRes.transition === 'start_boarding') {
+            envRig.urbanLife.beginTaxiPassengerExchange({
+              mode: 'boarding',
+              doorWorldX,
+              doorWorldZ,
+              headingYaw: sim.headingYaw,
+              charKind: curTaxiOrder.clientCharKind,
+              seed: curTaxiOrder.clientAppearanceSeed,
+            });
+            showPopup('ПОСАДКА ПАССАЖИРА', 'cyan', curTaxiOrder.clientName);
+          } else if (taxiRes.transition === 'picked_up') {
+            envRig.urbanLife.cancelTaxiPassengerExchange();
+            audio.playOrbPickup(true);
+            showPopup('ПАССАЖИР В САЛОНЕ', 'cyan', `Едем: ${taxiRes.nextOrder.dropoffLabel}`);
+            saveManager.update(
+              (d) => {
+                d.careerState = stateRefs.current.careerState;
+                d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
+              },
+              true,
+              'taxi_passenger_picked_up'
+            );
+          } else if (taxiRes.transition === 'start_alighting') {
+            envRig.urbanLife.beginTaxiPassengerExchange({
+              mode: 'alighting',
+              doorWorldX,
+              doorWorldZ,
+              headingYaw: sim.headingYaw,
+              charKind: curTaxiOrder.clientCharKind,
+              seed: curTaxiOrder.clientAppearanceSeed,
+            });
+          } else if (taxiRes.transition === 'completed') {
+            envRig.urbanLife.cancelTaxiPassengerExchange();
+            completeOrFailTaxiOrderRef.current(true);
+          } else if (taxiRes.transition === 'failed') {
+            envRig.urbanLife.cancelTaxiPassengerExchange();
+            completeOrFailTaxiOrderRef.current(false, taxiRes.failReason);
+          }
+
+          if (taxiRes.transition !== 'completed' && taxiRes.transition !== 'failed') {
+            const isPickupPhase =
+              taxiRes.nextOrder.phase === 'to_pickup' || taxiRes.nextOrder.phase === 'boarding';
+            ensureTaxiBeaconRig().update(
+              true,
+              isPickupPhase ? taxiRes.nextOrder.pickupWorldX : taxiRes.nextOrder.dropoffWorldX,
+              isPickupPhase ? taxiRes.nextOrder.pickupWorldZ : taxiRes.nextOrder.dropoffWorldZ,
+              taxiRes.nextOrder.accentHex,
+              taxiRes.nextOrder.phase === 'boarding' || taxiRes.nextOrder.phase === 'alighting',
+              elapsed
+            );
+          } else if (taxiBeaconRig) {
+            taxiBeaconRig.group.visible = false;
+          }
+        } else {
+          if (taxiBeaconRig) taxiBeaconRig.group.visible = false;
+          sim.prevTaxiSpeedKmh = 0;
+        }
+        sim.hadCrashThisFrame = false;
+
+        // Advance active config-driven Universal Profession Mission (future roles)
+        const activeUnivMission = stateRefs.current.careerState.activeMission;
+        if (
+          activeUnivMission &&
+          activeUnivMission.status === 'active' &&
+          activeUnivMission.professionId !== 'pizza_courier' &&
+          activeUnivMission.professionId !== 'taxi_driver' &&
+          !stateRefs.current.careerState.activeTransitShift &&
+          !stateRefs.current.careerState.activeTaxiOrder
+        ) {
+          const completionRadius =
+            PROFESSION_TEMPLATE_CONFIGS[activeUnivMission.professionId]?.completionRadiusM ?? 14;
+          const uTick = tickUniversalMission(
+            activeUnivMission,
+            sim.worldX,
+            sim.worldZ,
+            dt,
+            completionRadius
+          );
+          if (uTick.completed) {
+            const jobForReplay = buildJobFromMission(uTick.nextMission);
+            const nextCareer = recordCompletedMissionInCareer(
+              stateRefs.current.careerState,
+              uTick.nextMission,
+              uTick.nextMission.reward,
+              96
+            );
+            const saved = saveManager.update(
+              (d) => {
+                d.careerState = nextCareer;
+                d.tuningCredits = Math.max(
+                  0,
+                  Math.round((d.tuningCredits + uTick.nextMission.reward.moneyCredits) * 100) / 100
+                );
+              },
+              true,
+              'career_mission_completed'
+            );
+            saveManager.upsertMissionAutosaveSlot(
+              `${getProfessionById(uTick.nextMission.professionId).shortTitle}: ${uTick.nextMission.title}`,
+              saved
+            );
+            stateRefs.current.careerState = nextCareer;
+            lastSyncedCareerRef.current = nextCareer;
+            setCareerState(nextCareer);
+            setTuningCredits(saved.tuningCredits);
+            const profMeta = getProfessionById(uTick.nextMission.professionId);
+            stateRefs.current.isUniversalResultOpen = true;
+            setUniversalMissionResult({
+              success: true,
+              professionId: uTick.nextMission.professionId,
+              professionTitle: profMeta.title,
+              title: uTick.nextMission.title,
+              customerName: uTick.nextMission.customerNpc.name,
+              destinationLabel: uTick.nextMission.destinationLocation.label,
+              moneyCredits: uTick.nextMission.reward.moneyCredits,
+              professionXp: uTick.nextMission.reward.professionXp,
+              reputationDelta: uTick.nextMission.reward.reputationDelta,
+              newLevel: nextCareer.progressByProfession[uTick.nextMission.professionId].level,
+              jobForReplay,
+            });
+            audio.playUnlockFanfare();
+          } else if (uTick.failed) {
+            const jobForReplay = buildJobFromMission(uTick.nextMission);
+            const nextCareer = recordFailedMissionInCareer(
+              stateRefs.current.careerState,
+              uTick.nextMission,
+              uTick.failReason || 'Таймер задания истёк'
+            );
+            saveManager.update(
+              (d) => {
+                d.careerState = nextCareer;
+              },
+              true,
+              'career_mission_failed'
+            );
+            stateRefs.current.careerState = nextCareer;
+            lastSyncedCareerRef.current = nextCareer;
+            setCareerState(nextCareer);
+            const profMeta = getProfessionById(uTick.nextMission.professionId);
+            stateRefs.current.isUniversalResultOpen = true;
+            setUniversalMissionResult({
+              success: false,
+              professionId: uTick.nextMission.professionId,
+              professionTitle: profMeta.title,
+              title: uTick.nextMission.title,
+              customerName: uTick.nextMission.customerNpc.name,
+              destinationLabel: uTick.nextMission.destinationLocation.label,
+              failReason: uTick.failReason,
+              moneyCredits: 0,
+              professionXp: 0,
+              reputationDelta: -8,
+              newLevel: nextCareer.progressByProfession[uTick.nextMission.professionId].level,
+              jobForReplay,
+            });
+            audio.playCrash();
+          } else {
+            stateRefs.current.careerState = {
+              ...stateRefs.current.careerState,
+              activeMission: uTick.nextMission,
+              updatedAt: Date.now(),
+            };
+          }
+        }
+
         // Dynamic GPS Waypoint Arrival (+600 Bonus & Next District Route)
         const pizzaTarget = getActivePizzaTargetWorld(stateRefs.current.pizzaState);
+        if (
+          pizzaTarget &&
+          !pizzaCutsceneRunning &&
+          stateRefs.current.playerLocation === 'street'
+        ) {
+          const distToPizza = Math.hypot(
+            pizzaTarget.worldX - sim.worldX,
+            pizzaTarget.worldZ - sim.worldZ
+          );
+          ensurePizzaBeaconRig().update(
+            true,
+            pizzaTarget.worldX,
+            pizzaTarget.worldZ,
+            '#fb923c',
+            distToPizza <= 34,
+            elapsed
+          );
+        } else if (pizzaBeaconRig) {
+          pizzaBeaconRig.group.visible = false;
+        }
+        const univMissionForGps =
+          stateRefs.current.careerState.activeMission &&
+          stateRefs.current.careerState.activeMission.status === 'active' &&
+          stateRefs.current.careerState.activeMission.professionId !== 'pizza_courier' &&
+          stateRefs.current.careerState.activeMission.professionId !== 'taxi_driver' &&
+          !stateRefs.current.careerState.activeTransitShift &&
+          !stateRefs.current.careerState.activeTaxiOrder
+            ? stateRefs.current.careerState.activeMission
+            : null;
         const missionWaypointCoord = getActiveMissionTargetCoord(stateRefs.current.missionState);
         if (pizzaTarget) {
           sim.gpsTargetIx = Math.round(pizzaTarget.worldX / CITY_BLOCK_PITCH);
           sim.gpsTargetIz = Math.round(pizzaTarget.worldZ / CITY_BLOCK_PITCH);
+        } else if (univMissionForGps) {
+          sim.gpsTargetIx = Math.round(
+            univMissionForGps.destinationLocation.worldX / CITY_BLOCK_PITCH
+          );
+          sim.gpsTargetIz = Math.round(
+            univMissionForGps.destinationLocation.worldZ / CITY_BLOCK_PITCH
+          );
         } else if (missionWaypointCoord) {
           sim.gpsTargetIx = missionWaypointCoord.ix;
           sim.gpsTargetIz = missionWaypointCoord.iz;
@@ -8681,6 +10127,11 @@ export default function App({
                     stateRefs.current.careerState.activeTransitShift
                   ) {
                     completeOrFailMarshrutkaShiftRef.current('Водитель получил травму в пути');
+                  } else if (
+                    stateRefs.current.lastDrivenVehicleMode === 'taxi' &&
+                    stateRefs.current.careerState.activeTaxiOrder
+                  ) {
+                    completeOrFailTaxiOrderRef.current(false, 'Водитель такси получил травму в пути');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -8734,6 +10185,15 @@ export default function App({
                   ) {
                     completeOrFailMarshrutkaShiftRef.current(
                       'Маршрутка получила критические повреждения'
+                    );
+                  } else if (
+                    (stateRefs.current.playerVehicleMode === 'taxi' ||
+                      (isOnFootMode && stateRefs.current.lastDrivenVehicleMode === 'taxi')) &&
+                    stateRefs.current.careerState.activeTaxiOrder
+                  ) {
+                    completeOrFailTaxiOrderRef.current(
+                      false,
+                      'Автомобиль такси получил критические повреждения'
                     );
                   } else {
                     stateRefs.current.isGameOver = true;
@@ -8998,6 +10458,15 @@ export default function App({
                     completeOrFailMarshrutkaShiftRef.current(
                       'Маршрутка получила критические повреждения'
                     );
+                  } else if (
+                    (stateRefs.current.playerVehicleMode === 'taxi' ||
+                      (isOnFootMode && stateRefs.current.lastDrivenVehicleMode === 'taxi')) &&
+                    stateRefs.current.careerState.activeTaxiOrder
+                  ) {
+                    completeOrFailTaxiOrderRef.current(
+                      false,
+                      'Автомобиль такси получил критические повреждения'
+                    );
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -9103,6 +10572,11 @@ export default function App({
                     stateRefs.current.careerState.activeTransitShift
                   ) {
                     completeOrFailMarshrutkaShiftRef.current('Водитель получил травму в пути');
+                  } else if (
+                    stateRefs.current.lastDrivenVehicleMode === 'taxi' &&
+                    stateRefs.current.careerState.activeTaxiOrder
+                  ) {
+                    completeOrFailTaxiOrderRef.current(false, 'Водитель такси получил травму в пути');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -9140,6 +10614,15 @@ export default function App({
                   ) {
                     completeOrFailMarshrutkaShiftRef.current(
                       'Маршрутка получила критические повреждения'
+                    );
+                  } else if (
+                    (stateRefs.current.playerVehicleMode === 'taxi' ||
+                      (isOnFootMode && stateRefs.current.lastDrivenVehicleMode === 'taxi')) &&
+                    stateRefs.current.careerState.activeTaxiOrder
+                  ) {
+                    completeOrFailTaxiOrderRef.current(
+                      false,
+                      'Автомобиль такси получил критические повреждения'
                     );
                   } else {
                     stateRefs.current.isGameOver = true;
@@ -9280,6 +10763,7 @@ export default function App({
 
         if (sim.towVehicleKind === 'marshrutka') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
           const activeShift = stateRefs.current.careerState.activeTransitShift;
           const marsh = ensurePlayerMarshrutkaRig(activeShift?.routeId || 'marsh_7');
           marsh.rootGroup.visible = true;
@@ -9294,8 +10778,26 @@ export default function App({
             doorOpen: false,
             dt,
           });
+        } else if (sim.towVehicleKind === 'taxi') {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
+          const tRig = ensurePlayerTaxiRig(activeTaxi?.tier || 'economy');
+          tRig.rootGroup.visible = true;
+          tRig.rootGroup.position.set(vehX, vehY, vehZ);
+          tRig.rootGroup.rotation.set(vehPitch, vehYaw, 0);
+          tRig.updateVisuals({
+            speedKmh: 0,
+            steerAngle: 0,
+            pitchAngle: 0,
+            rollAngle: 0,
+            isBraking: false,
+            doorOpen: false,
+            dt,
+          });
         } else {
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
           const bike = ensureSuperbikeRig();
           bike.setRiderMounted?.(!sim.towWasOnFoot);
           bike.rootGroup.visible = true;
@@ -9338,10 +10840,11 @@ export default function App({
       } else if (isOnFootRender) {
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
 
-        // Render parked bike or marshrutka only when outdoors on the street
+        // Render parked bike, marshrutka, or taxi only when outdoors on the street
         const pv = !inInterior ? sim.parkedVehicle : null;
         if (pv?.kind === 'bike') {
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
           const parkedBike = ensureSuperbikeRig();
           parkedBike.setRiderMounted?.(false);
           parkedBike.rootGroup.visible = true;
@@ -9365,6 +10868,7 @@ export default function App({
           });
         } else if (pv?.kind === 'marshrutka') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
           const parkedMarsh = ensurePlayerMarshrutkaRig(pv.routeId || 'marsh_7');
           parkedMarsh.rootGroup.visible = true;
           parkedMarsh.rootGroup.position.set(pv.worldX, pv.groundY, pv.worldZ);
@@ -9378,9 +10882,26 @@ export default function App({
             doorOpen: false,
             dt,
           });
+        } else if (pv?.kind === 'taxi') {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          const parkedTaxi = ensurePlayerTaxiRig(pv.taxiTier || 'economy');
+          parkedTaxi.rootGroup.visible = true;
+          parkedTaxi.rootGroup.position.set(pv.worldX, pv.groundY, pv.worldZ);
+          parkedTaxi.rootGroup.rotation.set(0, pv.headingYaw, 0);
+          parkedTaxi.updateVisuals({
+            speedKmh: 0,
+            steerAngle: 0,
+            pitchAngle: 0,
+            rollAngle: 0,
+            isBraking: false,
+            doorOpen: false,
+            dt,
+          });
         } else {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
         }
 
         const charRig = ensurePlayerCharacterRig();
@@ -9446,23 +10967,32 @@ export default function App({
           camera.lookAt(-4.65, sim.groundY + 1.0, -1.28);
         } else if (is1stPersonFoot) {
           if (activeSeatPose) {
-            const sFwdX = -Math.sin(activeSeatPose.seatYaw);
-            const sFwdZ = -Math.cos(activeSeatPose.seatYaw);
-            const eyeH = activeSeatPose.onDesk
-              ? 1.18
-              : THREE.MathUtils.lerp(1.16, 0.94, activeSeatPose.recline01);
-            const fwdShift = activeSeatPose.onDesk
-              ? 0.14
-              : THREE.MathUtils.lerp(0.1, -0.06, activeSeatPose.recline01);
-            const eyePitch = activeSeatPose.onDesk
-              ? -0.1
-              : THREE.MathUtils.lerp(-0.04, 0.18, activeSeatPose.recline01);
-            camera.position.set(
-              activeSeatPose.seatX + sFwdX * fwdShift,
-              activeSeatPose.seatY + eyeH,
-              activeSeatPose.seatZ + sFwdZ * fwdShift
-            );
-            camera.rotation.set(eyePitch, activeSeatPose.seatYaw, 0);
+            if (activeSeatPose.isBed) {
+              camera.position.set(
+                activeSeatPose.seatX - 0.68,
+                activeSeatPose.seatY + 0.86,
+                activeSeatPose.seatZ
+              );
+              camera.rotation.set(0.24, activeSeatPose.seatYaw, 0);
+            } else {
+              const sFwdX = -Math.sin(activeSeatPose.seatYaw);
+              const sFwdZ = -Math.cos(activeSeatPose.seatYaw);
+              const eyeH = activeSeatPose.onDesk
+                ? 1.18
+                : THREE.MathUtils.lerp(1.16, 0.94, activeSeatPose.recline01);
+              const fwdShift = activeSeatPose.onDesk
+                ? 0.14
+                : THREE.MathUtils.lerp(0.1, -0.06, activeSeatPose.recline01);
+              const eyePitch = activeSeatPose.onDesk
+                ? -0.1
+                : THREE.MathUtils.lerp(-0.04, 0.18, activeSeatPose.recline01);
+              camera.position.set(
+                activeSeatPose.seatX + sFwdX * fwdShift,
+                activeSeatPose.seatY + eyeH,
+                activeSeatPose.seatZ + sFwdZ * fwdShift
+              );
+              camera.rotation.set(eyePitch, activeSeatPose.seatYaw, 0);
+            }
           } else {
             const walkAbs = Math.abs(sim.onFootSpeedMps);
             const bobAmp =
@@ -9480,13 +11010,22 @@ export default function App({
             camera.rotation.set(-0.02 + bobY * 0.32, sim.headingYaw, 0);
           }
         } else {
+          const isBedSeat = Boolean(activeSeatPose?.isBed);
           const followDist = activeSeatPose ? 2.55 : sim.onFootSprinting ? 3.25 : 2.95;
-          const desX = sim.worldX - fwdX * followDist + rightX * sx;
+          const desX = isBedSeat
+            ? activeSeatPose!.seatX + 1.85 + rightX * sx * 0.4
+            : sim.worldX - fwdX * followDist + rightX * sx;
           const desY =
             sim.groundY +
-            (activeSeatPose ? 1.48 : jumpEyeY + 1.72 - crouchEyeDrop * 0.65) +
+            (isBedSeat
+              ? 1.92
+              : activeSeatPose
+                ? 1.48
+                : jumpEyeY + 1.72 - crouchEyeDrop * 0.65) +
             sy;
-          const desZ = sim.worldZ - fwdZ * followDist + rightZ * sx;
+          const desZ = isBedSeat
+            ? activeSeatPose!.seatZ + 2.15
+            : sim.worldZ - fwdZ * followDist + rightZ * sx;
           if (inInterior && sim.playerApartmentRig) {
             const clamped = sim.playerApartmentRig.clampCameraPosition(
               sim.worldX,
@@ -9513,9 +11052,13 @@ export default function App({
             }
             camera.position.set(sim.interiorCamPos.x, sim.interiorCamPos.y, sim.interiorCamPos.z);
             camera.lookAt(
-              sim.worldX,
+              isBedSeat ? activeSeatPose!.seatX - 0.08 : sim.worldX,
               sim.groundY +
-                (activeSeatPose ? 1.05 : jumpEyeY + 1.38 - crouchEyeDrop * 0.5),
+                (isBedSeat
+                  ? 0.68
+                  : activeSeatPose
+                    ? 1.05
+                    : jumpEyeY + 1.38 - crouchEyeDrop * 0.5),
               sim.worldZ
             );
           } else {
@@ -9531,6 +11074,7 @@ export default function App({
         }
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         if (superbikeRig) superbikeRig.rootGroup.visible = false;
+        if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
         const activeShift = stateRefs.current.careerState.activeTransitShift;
         const marshRig = ensurePlayerMarshrutkaRig(activeShift?.routeId || 'marsh_7');
         marshRig.rootGroup.visible = true;
@@ -9552,12 +11096,42 @@ export default function App({
           sim.worldZ - fwdZ * 7.6 + rightZ * sx
         );
         camera.rotation.set(-0.145 + sim.pitchAngle * 0.25, sim.headingYaw, 0);
+      } else if (stateRefs.current.playerVehicleMode === 'taxi') {
+        if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
+        if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
+        if (superbikeRig) superbikeRig.rootGroup.visible = false;
+        if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
+        const tRig = ensurePlayerTaxiRig(activeTaxi?.tier || 'economy');
+        tRig.rootGroup.visible = true;
+        tRig.rootGroup.position.set(sim.worldX, sim.groundY + sim.hopY, sim.worldZ);
+        tRig.rootGroup.rotation.set(0, sim.headingYaw, 0);
+        tRig.updateVisuals({
+          speedKmh: sim.speed,
+          steerAngle: sim.steerFiltered * 0.42,
+          pitchAngle: sim.pitchAngle,
+          rollAngle: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 780),
+          isBraking: brake,
+          doorOpen: Boolean(activeTaxi?.doorOpen),
+          dt,
+        });
+
+        camera.position.set(
+          sim.worldX - fwdX * 5.4 + rightX * sx,
+          2.35 + sim.groundY + sim.hopY * 0.55 + sy,
+          sim.worldZ - fwdZ * 5.4 + rightZ * sx
+        );
+        camera.rotation.set(-0.14 + sim.pitchAngle * 0.22, sim.headingYaw, 0);
       } else if (camMode === CameraMode.Chase) {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
           droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
         }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         const bike = ensureSuperbikeRig();
         bike.setRiderMounted?.(true);
@@ -9597,6 +11171,7 @@ export default function App({
           droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
         }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
         if (camMode === CameraMode.Cockpit) {
           ensureCockpitRig().cockpitGroup.visible = true;
         } else if (cockpitRig) {
@@ -9723,9 +11298,36 @@ export default function App({
       const mapWorldX = inInterior ? PLAYER_HOME_ANCHOR.porchWorldX : sim.worldX;
       const mapWorldZ = inInterior ? PLAYER_HOME_ANCHOR.porchWorldZ : sim.worldZ;
 
-      const activePizzaTarget = activeTransitStop
-        ? null
-        : getActivePizzaTargetWorld(stateRefs.current.pizzaState);
+      const activeTaxiOrderForGps =
+        !activeTransitStop &&
+        stateRefs.current.careerState.activeTaxiOrder &&
+        (stateRefs.current.playerVehicleMode === 'taxi' || sim.parkedVehicle?.kind === 'taxi')
+          ? stateRefs.current.careerState.activeTaxiOrder
+          : null;
+      const activeTaxiTarget = activeTaxiOrderForGps
+        ? {
+            phase: activeTaxiOrderForGps.phase,
+            worldX:
+              activeTaxiOrderForGps.phase === 'to_pickup' ||
+              activeTaxiOrderForGps.phase === 'boarding'
+                ? activeTaxiOrderForGps.pickupWorldX
+                : activeTaxiOrderForGps.dropoffWorldX,
+            worldZ:
+              activeTaxiOrderForGps.phase === 'to_pickup' ||
+              activeTaxiOrderForGps.phase === 'boarding'
+                ? activeTaxiOrderForGps.pickupWorldZ
+                : activeTaxiOrderForGps.dropoffWorldZ,
+            label:
+              activeTaxiOrderForGps.phase === 'to_pickup' ||
+              activeTaxiOrderForGps.phase === 'boarding'
+                ? `Клиент: ${activeTaxiOrderForGps.pickupLabel}`
+                : `Высадка: ${activeTaxiOrderForGps.dropoffLabel}`,
+          }
+        : null;
+      const activePizzaTarget =
+        activeTransitStop || activeTaxiTarget
+          ? null
+          : getActivePizzaTargetWorld(stateRefs.current.pizzaState);
       const customTargetNow = stateRefs.current.customGpsTarget;
       if (
         customTargetNow &&
@@ -9736,11 +11338,26 @@ export default function App({
         setCustomGpsTarget(null);
         showPopup('ТОЧКА НА КАРТЕ ДОСТИГНУТА', 'cyan', customTargetNow.label);
       }
+      const activeUnivMissionGps =
+        !activeTransitStop &&
+        !activeTaxiTarget &&
+        !activePizzaTarget &&
+        stateRefs.current.careerState.activeMission &&
+        stateRefs.current.careerState.activeMission.status === 'active' &&
+        stateRefs.current.careerState.activeMission.professionId !== 'pizza_courier' &&
+        stateRefs.current.careerState.activeMission.professionId !== 'taxi_driver' &&
+        !stateRefs.current.careerState.activeTransitShift &&
+        !stateRefs.current.careerState.activeTaxiOrder
+          ? {
+              worldX: stateRefs.current.careerState.activeMission.destinationLocation.worldX,
+              worldZ: stateRefs.current.careerState.activeMission.destinationLocation.worldZ,
+            }
+          : null;
       const gpsOverrideTarget = activeTransitStop
         ? activeTransitWps && sim.transitWaypointIndex < activeTransitWps.length
           ? activeTransitWps[sim.transitWaypointIndex]
           : { worldX: activeTransitStop.worldX, worldZ: activeTransitStop.worldZ }
-        : activePizzaTarget ?? stateRefs.current.customGpsTarget;
+        : activeTaxiTarget ?? activePizzaTarget ?? activeUnivMissionGps ?? stateRefs.current.customGpsTarget;
 
       const guidance = gpsOverrideTarget
         ? computeDynamicGpsGuidanceToWorld(
@@ -9795,8 +11412,18 @@ export default function App({
       }
       gpsLiveRef.current.pois = radarPois;
       gpsLiveRef.current.pizzaTargetActive = Boolean(activePizzaTarget);
+      gpsLiveRef.current.pizzaTargetWorldX = activePizzaTarget?.worldX;
+      gpsLiveRef.current.pizzaTargetWorldZ = activePizzaTarget?.worldZ;
+      gpsLiveRef.current.pizzaTargetLabel = activePizzaTarget?.label ?? null;
+      gpsLiveRef.current.pizzaTargetPhase = activePizzaTarget?.phase ?? null;
+      gpsLiveRef.current.taxiTargetActive = Boolean(activeTaxiTarget);
+      gpsLiveRef.current.taxiTargetPhase = activeTaxiTarget?.phase ?? null;
+      gpsLiveRef.current.taxiTargetWorldX = activeTaxiTarget?.worldX;
+      gpsLiveRef.current.taxiTargetWorldZ = activeTaxiTarget?.worldZ;
+      gpsLiveRef.current.taxiTargetLabel = activeTaxiTarget?.label ?? null;
       gpsLiveRef.current.homeTargetActive = Boolean(
         !activeTransitStop &&
+          !activeTaxiTarget &&
           !activePizzaTarget &&
           customTargetNow &&
           (Math.hypot(
@@ -9810,8 +11437,10 @@ export default function App({
       );
       gpsLiveRef.current.missionTargetActive = Boolean(
         !activeTransitStop &&
+          !activeTaxiTarget &&
           !activePizzaTarget &&
-          (stateRefs.current.customGpsTarget ||
+          (activeUnivMissionGps ||
+            stateRefs.current.customGpsTarget ||
             getActiveMissionTargetCoord(stateRefs.current.missionState))
       );
       gpsLiveRef.current.transitRoute = activeShiftForGps
@@ -9957,7 +11586,10 @@ export default function App({
           !stateRefs.current.isPizzaResultOpen &&
           !stateRefs.current.isProfessionsHubOpen &&
           !stateRefs.current.isTransitModalOpen &&
-          !stateRefs.current.isTransitResultOpen,
+          !stateRefs.current.isTransitResultOpen &&
+          !stateRefs.current.isTaxiDispatchOpen &&
+          !stateRefs.current.isTaxiResultOpen &&
+          !stateRefs.current.isUniversalResultOpen,
         isOnFootRender ? 0 : sim.speed,
         effMaxBaseSpeed,
         !isOnFootRender && sim.isBoosting,
@@ -9998,9 +11630,17 @@ export default function App({
         const vModeFuelHud =
           vModeHud === 'on_foot' ? stateRefs.current.lastDrivenVehicleMode : vModeHud;
         const curFuelHud =
-          vModeFuelHud === 'marshrutka' ? sim.marshrutkaFuelLiters : sim.bikeFuelLiters;
+          vModeFuelHud === 'marshrutka'
+            ? sim.marshrutkaFuelLiters
+            : vModeFuelHud === 'taxi'
+              ? sim.taxiFuelLiters
+              : sim.bikeFuelLiters;
         const curMaxHud =
-          vModeFuelHud === 'marshrutka' ? MARSHRUTKA_FUEL_MAX_LITERS : BIKE_FUEL_MAX_LITERS;
+          vModeFuelHud === 'marshrutka'
+            ? MARSHRUTKA_FUEL_MAX_LITERS
+            : vModeFuelHud === 'taxi'
+              ? TAXI_FUEL_MAX_LITERS
+              : BIKE_FUEL_MAX_LITERS;
         const curEmptyHud = curFuelHud <= 0.01;
         const fKey = `${vModeHud}|${vModeFuelHud}|${curFuelHud.toFixed(1)}|${curMaxHud}|${curEmptyHud ? 1 : 0}`;
         if (fKey !== lastFuelUiKeyRef.current) {
@@ -10063,7 +11703,7 @@ export default function App({
           setElevatorUiState(nextElevUi);
         }
 
-        let nextParkedPrompt: { kind: 'bike' | 'marshrutka'; distanceM: number } | null = null;
+        let nextParkedPrompt: { kind: 'bike' | 'marshrutka' | 'taxi'; distanceM: number } | null = null;
         if (!inInterior && vModeHud === 'on_foot' && sim.parkedVehicle) {
           const dPv = Math.hypot(
             sim.parkedVehicle.worldX - sim.worldX,
@@ -10229,11 +11869,15 @@ export default function App({
           setCareerState(stateRefs.current.careerState);
         }
         if (
-          stateRefs.current.missionState.activeMission ||
-          stateRefs.current.pizzaState.activeOrder ||
-          stateRefs.current.careerState.activeTransitShift ||
-          sim.parkedVehicle
+          (stateRefs.current.missionState.activeMission ||
+            stateRefs.current.pizzaState.activeOrder ||
+            stateRefs.current.careerState.activeTransitShift ||
+            stateRefs.current.careerState.activeTaxiOrder ||
+            stateRefs.current.careerState.activeMission ||
+            sim.parkedVehicle) &&
+          Math.hypot(sim.worldX - lastHudPosRef.current.x, sim.worldZ - lastHudPosRef.current.z) >= 0.5
         ) {
+          lastHudPosRef.current = { x: sim.worldX, z: sim.worldZ };
           setHudPos({ x: sim.worldX, z: sim.worldZ });
         }
 
@@ -10327,6 +11971,37 @@ export default function App({
           lastStopPromptKeyRef.current = nextStopKey;
           setStopInteractPrompt(nextStopPrompt);
         }
+
+        // Sync interactive [E] Taxi Stand Dispatch prompt (deduplicated)
+        let nextTaxiPrompt: NearestTaxiStandAnchor | null = null;
+        if (
+          stateRefs.current.playerVehicleMode === 'bike' &&
+          !aoHud &&
+          !nextStopPrompt &&
+          !stateRefs.current.careerState.activeTransitShift &&
+          !stateRefs.current.careerState.activeTaxiOrder &&
+          !stateRefs.current.isGameOver &&
+          !stateRefs.current.isPaused &&
+          !stateRefs.current.isStoOpen &&
+          !stateRefs.current.isDealershipOpen &&
+          !stateRefs.current.isPizzaDispatchOpen &&
+          !stateRefs.current.isProfessionsHubOpen &&
+          !stateRefs.current.isTransitModalOpen &&
+          !stateRefs.current.isTaxiDispatchOpen &&
+          !stateRefs.current.isTaxiResultOpen
+        ) {
+          const tStand = findNearestTaxiDispatchAnchor(sim.worldX, sim.worldZ);
+          if (tStand.found) {
+            nextTaxiPrompt = tStand;
+          }
+        }
+        const nextTaxiKey = nextTaxiPrompt
+          ? `${nextTaxiPrompt.venueName}|${nextTaxiPrompt.dockWorldX}|${nextTaxiPrompt.dockWorldZ}`
+          : '';
+        if (nextTaxiKey !== lastTaxiPromptKeyRef.current) {
+          lastTaxiPromptKeyRef.current = nextTaxiKey;
+          setTaxiInteractPrompt(nextTaxiPrompt);
+        }
       }
 
       if (composer) composer.render();
@@ -10370,10 +12045,13 @@ export default function App({
       cockpitRig?.dispose();
       superbikeRig?.dispose();
       playerMarshrutkaRig?.dispose();
+      playerTaxiRig?.dispose();
       playerCharacterRig?.dispose();
       droppedBagRig?.dispose();
       playerApartmentRig?.dispose();
       transitBeaconRig?.dispose();
+      taxiBeaconRig?.dispose();
+      pizzaBeaconRig?.dispose();
       towTruckRig?.dispose();
       routeObstacleRig.dispose();
       envRig.dispose();
@@ -10519,6 +12197,8 @@ export default function App({
               className={`inline-flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                 isProfessionsHubOpen ||
                 playerVehicleMode === 'marshrutka' ||
+                playerVehicleMode === 'taxi' ||
+                Boolean(careerState.activeTaxiOrder) ||
                 Boolean(pizzaState.activeOrder)
                   ? 'text-amber-300 font-semibold'
                   : 'hover:text-white'
@@ -11004,7 +12684,7 @@ export default function App({
           <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
               {cameraMode !== CameraMode.Cockpit && (
-                <div className="inline-flex items-baseline gap-1 px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-white/15 shadow-lg">
+                <div className="inline-flex items-baseline gap-1 px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-white/15 shadow-lg">
                   <span className="font-display font-black text-base sm:text-lg tracking-wider font-mono-num tabular-nums leading-none text-white">
                     {speedKmh < 0 ? `R ${Math.abs(speedKmh)}` : speedKmh}
                   </span>
@@ -11019,7 +12699,7 @@ export default function App({
                 </div>
               )}
 
-              <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-amber-400/40 shadow-lg">
+              <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-amber-400/40 shadow-lg">
                 <span className="font-display font-black text-sm sm:text-base font-mono-num tabular-nums leading-none text-amber-300">
                   {formatUsd(tuningCredits)}
                 </span>
@@ -11139,10 +12819,38 @@ export default function App({
               />
             )}
 
+            {/* Active Taxi Order Tracker & Live Taximeter */}
+            {careerState.activeTaxiOrder &&
+              (playerVehicleMode === 'taxi' || parkedVehicleKind === 'taxi') && (
+              <TaxiHudOverlay
+                order={careerState.activeTaxiOrder}
+                playerWorldX={hudPos.x}
+                playerWorldZ={hudPos.z}
+                onCancelOrder={abandonTaxiOrder}
+              />
+            )}
+
+            {/* Active Config-Driven Universal Profession Mission Tracker */}
+            {careerState.activeMission &&
+              careerState.activeMission.status === 'active' &&
+              careerState.activeMission.professionId !== 'pizza_courier' &&
+              careerState.activeMission.professionId !== 'taxi_driver' &&
+              !careerState.activeTransitShift &&
+              !careerState.activeTaxiOrder && (
+              <UniversalMissionTracker
+                mission={careerState.activeMission}
+                playerWorldX={hudPos.x}
+                playerWorldZ={hudPos.z}
+                onCancelMission={abandonUniversalMission}
+              />
+            )}
+
             {/* Active Mission Compact Live Tracker */}
             {missionState.activeMission &&
               playerVehicleMode !== 'marshrutka' &&
-              parkedVehicleKind !== 'marshrutka' && (
+              parkedVehicleKind !== 'marshrutka' &&
+              playerVehicleMode !== 'taxi' &&
+              parkedVehicleKind !== 'taxi' && (
               <MissionHudTracker
                 missionState={missionState}
                 playerWorldX={hudPos.x}
@@ -11157,7 +12865,7 @@ export default function App({
             onPointerDown={(e) => e.stopPropagation()}
             className="pointer-events-auto absolute top-2.5 right-3 z-30 flex items-center gap-1.5"
           >
-            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#080a16]/88 backdrop-blur-sm border border-white/15 shadow-lg">
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-white/15 shadow-lg">
               <button
                 onClick={toggleMusic}
                 title={musicEnabled ? 'Выключить FM-радио' : 'Включить FM-радио'}
@@ -11190,7 +12898,7 @@ export default function App({
               className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-display font-bold tracking-wide transition-colors whitespace-nowrap shrink-0 cursor-pointer shadow-lg ${
                 isHudMenuOpen
                   ? 'bg-cyan-400 border-cyan-300 text-slate-950'
-                  : 'bg-[#080a16]/88 backdrop-blur-sm hover:bg-[#11152c] border-cyan-400/50 text-white'
+                  : 'bg-[#080a16]/94 hover:bg-[#11152c] border-cyan-400/50 text-white'
               }`}
             >
               {isHudMenuOpen ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5 text-cyan-400" />}
@@ -11496,7 +13204,13 @@ export default function App({
                       }}
                       className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold cursor-pointer"
                     >
-                      Сесть в {nearParkedVehiclePrompt.kind === 'marshrutka' ? 'маршрутку' : 'байк'} [E]
+                      Сесть в{' '}
+                      {nearParkedVehiclePrompt.kind === 'marshrutka'
+                        ? 'маршрутку'
+                        : nearParkedVehiclePrompt.kind === 'taxi'
+                          ? 'такси'
+                          : 'байк'}{' '}
+                      [E]
                     </button>
                   )}
                 </div>
@@ -11865,6 +13579,7 @@ export default function App({
             stopInteractPrompt &&
             !pizzaInteractPrompt &&
             !careerState.activeTransitShift &&
+            !careerState.activeTaxiOrder &&
             playerVehicleMode === 'bike' && (
               <div
                 onPointerDown={(e) => e.stopPropagation()}
@@ -11883,6 +13598,38 @@ export default function App({
                     </div>
                     <div className="text-[11px] text-amber-200 truncate mt-0.5">
                       {stopInteractPrompt.stopName} · Профессия «Маршрутчик»
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
+          {/* Interactive [E] Taxi Stand Dispatch Prompt */}
+          {!gasStationPumpInfo &&
+            !isFuelEmptyUi &&
+            taxiInteractPrompt &&
+            !stopInteractPrompt &&
+            !pizzaInteractPrompt &&
+            !careerState.activeTransitShift &&
+            !careerState.activeTaxiOrder &&
+            playerVehicleMode === 'bike' && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-30"
+              >
+                <button
+                  onClick={() => openTaxiDispatch(taxiInteractPrompt)}
+                  className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-yellow-400/75 bg-[#0b071c]/95 hover:bg-[#140e30] text-white text-left transition-all cursor-pointer shadow-xl"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-yellow-400 flex items-center justify-center font-display font-black text-sm text-slate-950 shrink-0">
+                    E
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-sm font-bold tracking-wide">
+                      [E] Взять смену такси · диспетчерская
+                    </div>
+                    <div className="text-[11px] text-yellow-200 truncate mt-0.5">
+                      {taxiInteractPrompt.venueName} · Профессия «Таксист»
                     </div>
                   </div>
                 </button>
@@ -11915,7 +13662,7 @@ export default function App({
               </div>
             )}
 
-          {/* Interactive [E] Mount Parked Vehicle Prompt (Bike / Marshrutka) */}
+          {/* Interactive [E] Mount Parked Vehicle Prompt (Bike / Marshrutka / Taxi) */}
           {!gasStationPumpInfo &&
             !isFuelEmptyUi &&
             !pizzaInteractPrompt &&
@@ -11936,7 +13683,9 @@ export default function App({
                     <div className="font-display text-xs sm:text-sm font-bold tracking-wide">
                       {nearParkedVehiclePrompt.kind === 'marshrutka'
                         ? '[E] Сесть за руль маршрутки'
-                        : '[E] Сесть на мотоцикл'}
+                        : nearParkedVehiclePrompt.kind === 'taxi'
+                          ? '[E] Сесть за руль такси'
+                          : '[E] Сесть на мотоцикл'}
                     </div>
                     <div className="text-[11px] text-cyan-200 truncate mt-0.5">
                       Транспорт рядом ({nearParkedVehiclePrompt.distanceM.toFixed(1)} м)
@@ -12018,44 +13767,49 @@ export default function App({
                     );
                     if (res.action === 'exit_street') {
                       actionsRef.current.exitPlayerHomeBuilding();
-                    } else if (res.action === 'elevator_panel') {
-                      const elSt = apt.getElevatorState(simRef.current.worldX, simRef.current.worldZ);
-                      const nextFloor = (elSt.currentFloor >= 4 ? 1 : elSt.currentFloor + 1) as
-                        | 1
-                        | 2
-                        | 3
-                        | 4;
-                      actionsRef.current.selectElevatorFloor(nextFloor);
-                    } else if (res.action === 'toggle_sit' && res.seatId) {
-                      const sim = simRef.current;
-                      if (curSeat) {
-                        const pose = apt.getSeatPose(curSeat);
-                        stateRefs.current.seatedFurnitureId = null;
-                        if (pose) {
-                          sim.worldX = pose.standX;
-                          sim.worldZ = pose.standZ;
-                          sim.groundY = 9.6;
-                        }
-                        sim.onFootSpeedMps = 0;
-                        sim.speed = 0;
-                        sim.interiorCamPos = null;
-                      } else {
-                        const pose = apt.getSeatPose(res.seatId);
-                        if (pose) {
-                          stateRefs.current.seatedFurnitureId = res.seatId;
-                          sim.worldX = pose.seatX;
-                          sim.worldZ = pose.seatZ;
-                          sim.headingYaw = pose.seatYaw;
-                          sim.groundY = 9.6;
+                    } else {
+                      const shState = apt.getSmartHomeState();
+                      setSmartHomeState(shState);
+                      simRef.current.envRig?.setInteriorDarkMode(!shState.daylightOn);
+                      if (res.action === 'elevator_panel') {
+                        const elSt = apt.getElevatorState(simRef.current.worldX, simRef.current.worldZ);
+                        const nextFloor = (elSt.currentFloor >= 4 ? 1 : elSt.currentFloor + 1) as
+                          | 1
+                          | 2
+                          | 3
+                          | 4;
+                        actionsRef.current.selectElevatorFloor(nextFloor);
+                      } else if (res.action === 'toggle_sit' && res.seatId) {
+                        const sim = simRef.current;
+                        if (curSeat) {
+                          const pose = apt.getSeatPose(curSeat);
+                          stateRefs.current.seatedFurnitureId = null;
+                          if (pose) {
+                            sim.worldX = pose.standX;
+                            sim.worldZ = pose.standZ;
+                            sim.groundY = 9.6;
+                          }
                           sim.onFootSpeedMps = 0;
-                          sim.onFootTurnRateRad = 0;
-                          sim.onFootSprinting = false;
-                          sim.onFootJumpY = 0;
-                          sim.onFootJumpVelY = 0;
-                          sim.onFootGrounded = true;
-                          sim.onFootCrouch01 = 0;
                           sim.speed = 0;
                           sim.interiorCamPos = null;
+                        } else {
+                          const pose = apt.getSeatPose(res.seatId);
+                          if (pose) {
+                            stateRefs.current.seatedFurnitureId = res.seatId;
+                            sim.worldX = pose.seatX;
+                            sim.worldZ = pose.seatZ;
+                            sim.headingYaw = pose.seatYaw;
+                            sim.groundY = 9.6;
+                            sim.onFootSpeedMps = 0;
+                            sim.onFootTurnRateRad = 0;
+                            sim.onFootSprinting = false;
+                            sim.onFootJumpY = 0;
+                            sim.onFootJumpVelY = 0;
+                            sim.onFootGrounded = true;
+                            sim.onFootCrouch01 = 0;
+                            sim.speed = 0;
+                            sim.interiorCamPos = null;
+                          }
                         }
                       }
                     }
@@ -12086,10 +13840,26 @@ export default function App({
                 nextTurnMeters={nextTurnMeters}
                 nextStreetName={nextStreetName}
                 pizzaTargetLabel={getActivePizzaTargetWorld(pizzaState)?.label ?? null}
+                taxiTargetLabel={
+                  (playerVehicleMode === 'taxi' || parkedVehicleKind === 'taxi') &&
+                  careerState.activeTaxiOrder
+                    ? careerState.activeTaxiOrder.phase === 'to_pickup' ||
+                      careerState.activeTaxiOrder.phase === 'boarding'
+                      ? `Клиент: ${careerState.activeTaxiOrder.pickupLabel}`
+                      : `Высадка: ${careerState.activeTaxiOrder.dropoffLabel}`
+                    : null
+                }
                 missionTargetLabel={
-                  customGpsTarget?.label ??
-                  getActiveMissionTargetCoord(missionState)?.districtLabel ??
-                  null
+                  careerState.activeMission &&
+                  careerState.activeMission.status === 'active' &&
+                  careerState.activeMission.professionId !== 'pizza_courier' &&
+                  careerState.activeMission.professionId !== 'taxi_driver' &&
+                  !careerState.activeTransitShift &&
+                  !careerState.activeTaxiOrder
+                    ? careerState.activeMission.destinationLocation.label
+                    : customGpsTarget?.label ??
+                      getActiveMissionTargetCoord(missionState)?.districtLabel ??
+                      null
                 }
                 transitTargetLabel={
                   (playerVehicleMode === 'marshrutka' || parkedVehicleKind === 'marshrutka') &&
@@ -13041,7 +14811,7 @@ export default function App({
         onProfileRestored={handleProfileRestored}
         onContinueGame={() => {
           if (stateRefs.current.screenMode === 'garage') {
-            launchHighwayRace();
+            launchHighwayRaceInternal(true);
           } else if (stateRefs.current.isPaused) {
             stateRefs.current.isPaused = false;
             setIsPaused(false);
@@ -13078,6 +14848,16 @@ export default function App({
           setPizzaResultSummary(null);
           openPizzaDispatch();
         }}
+        onRepeatOrder={
+          lastPizzaOfferRef.current
+            ? () => {
+                const offer = lastPizzaOfferRef.current;
+                stateRefs.current.isPizzaResultOpen = false;
+                setPizzaResultSummary(null);
+                if (offer) acceptPizzaOffer(offer);
+              }
+            : undefined
+        }
       />
 
       {/* Unified Professions Hub & Universal Job/Mission Center ([U]) */}
@@ -13095,6 +14875,17 @@ export default function App({
                 weatherPreset,
                 undefined,
                 pizzaOfferSeedRef.current
+              )
+            : []
+        }
+        taxiOffers={
+          isProfessionsHubOpen
+            ? generateTaxiOrderOffers(
+                careerState,
+                hudPos.x,
+                hudPos.z,
+                weatherPreset,
+                taxiOfferSeed
               )
             : []
         }
@@ -13118,12 +14909,22 @@ export default function App({
         }}
         onAcceptPizzaOffer={handleAcceptUniversalPizzaOffer}
         onStartMarshrutkaRoute={startMarshrutkaShift}
+        onAcceptTaxiOffer={handleAcceptUniversalTaxiOffer}
+        onOpenTaxiDispatch={() => {
+          closeProfessionsHub();
+          openTaxiDispatch();
+        }}
         onStartRandomJob={handleStartRandomProfessionJob}
+        onReplayHistoryItem={handleReplayCareerHistoryItem}
         onCancelActiveMission={() => {
-          if (stateRefs.current.careerState.activeTransitShift) {
+          if (stateRefs.current.careerState.activeTaxiOrder) {
+            abandonTaxiOrder();
+          } else if (stateRefs.current.careerState.activeTransitShift) {
             abandonMarshrutkaShift();
           } else if (stateRefs.current.pizzaState.activeOrder) {
             abandonActivePizzaOrder();
+          } else if (stateRefs.current.careerState.activeMission) {
+            abandonUniversalMission();
           }
         }}
         onUpgradeSkill={handleUpgradeProfessionSkill}
@@ -13151,6 +14952,62 @@ export default function App({
         onReturnToBike={() => {
           stateRefs.current.isTransitResultOpen = false;
           setTransitResultSummary(null);
+        }}
+      />
+
+      {/* Taxi Dispatch Modal (Stand [E] / Professions Hub) */}
+      <TaxiDispatchModal
+        isOpen={Boolean(taxiDispatchAnchor)}
+        standName={taxiDispatchAnchor?.venueName || 'Стоянка такси'}
+        careerState={careerState}
+        taxiOffers={
+          taxiDispatchAnchor
+            ? generateTaxiOrderOffers(
+                careerState,
+                hudPos.x,
+                hudPos.z,
+                weatherPreset,
+                taxiOfferSeed
+              )
+            : []
+        }
+        hasActiveJob={
+          Boolean(careerState.activeTaxiOrder) ||
+          Boolean(careerState.activeTransitShift) ||
+          Boolean(pizzaState.activeOrder)
+        }
+        onRefreshOffers={() => setTaxiOfferSeed((s) => s + 1)}
+        onAcceptOffer={startTaxiOrder}
+        onClose={closeTaxiDispatch}
+      />
+
+      {/* Taxi Order Result Scorecard Modal */}
+      <TaxiResultModal
+        summary={taxiResultSummary}
+        driverReputation={careerState.reputation.byProfession.taxi_driver ?? 0}
+        onRepeatTier={repeatTaxiTier}
+        onOpenDispatch={() => {
+          stateRefs.current.isTaxiResultOpen = false;
+          setTaxiResultSummary(null);
+          openTaxiDispatch();
+        }}
+        onClose={() => {
+          stateRefs.current.isTaxiResultOpen = false;
+          setTaxiResultSummary(null);
+        }}
+      />
+
+      {/* Universal Config-Driven Profession Result Modal */}
+      <UniversalMissionResultModal
+        summary={universalMissionResult}
+        onRepeat={(job) => {
+          stateRefs.current.isUniversalResultOpen = false;
+          setUniversalMissionResult(null);
+          handleStartRandomProfessionJob(job);
+        }}
+        onClose={() => {
+          stateRefs.current.isUniversalResultOpen = false;
+          setUniversalMissionResult(null);
         }}
       />
 

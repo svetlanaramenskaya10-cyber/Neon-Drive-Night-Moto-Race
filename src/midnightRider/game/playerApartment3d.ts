@@ -41,6 +41,7 @@ export interface SmartHomeState {
   recliner1Open: boolean;
   recliner2Open: boolean;
   plasmaMode: number;
+  bedBlanketOn: boolean;
 }
 
 export type SmartHomeToggleKey =
@@ -48,9 +49,10 @@ export type SmartHomeToggleKey =
   | 'neonGarlandOn'
   | 'curtainsOpen'
   | 'acOn'
-  | 'tvToggle';
+  | 'tvToggle'
+  | 'allLightsOff';
 
-export type ApartmentSeatId = 'pc_chair' | 'sofa' | 'recliner1' | 'recliner2';
+export type ApartmentSeatId = 'pc_chair' | 'sofa' | 'recliner1' | 'recliner2' | 'bed';
 
 export interface ApartmentSeatPose {
   seatId: ApartmentSeatId;
@@ -65,6 +67,8 @@ export interface ApartmentSeatPose {
   onDesk: boolean;
   isRecliner: boolean;
   isOpen: boolean;
+  isBed?: boolean;
+  blanketOn?: boolean;
 }
 
 export interface MirrorRenderCallbacks {
@@ -613,14 +617,16 @@ export function buildPlayerResidentialInteriorRig(
     floorLabel.rotation.y = Math.PI / 2;
     podGroup.add(floorLabel);
 
-    // Glass Balustrade + Chrome Top Rail around Staircase Void (Floors 2..4)
+    // Glass Balustrade + Chrome Top Rail around Staircase Void (leave stair entry at Z=8.38 open on Floors 2..3!)
     if (f > 0) {
       const g1 = addBox(podGroup, 0.03, 0.92, 4.6, 1.62, fy + 0.46, 6.1, architecturalGlassMat);
-      const g2 = addBox(podGroup, 1.85, 0.92, 0.03, 2.55, fy + 0.46, 8.38, architecturalGlassMat);
       g1.renderOrder = 2;
-      g2.renderOrder = 2;
       addBox(podGroup, 0.06, 0.05, 4.64, 1.62, fy + 0.94, 6.1, chromeMat);
-      addBox(podGroup, 1.88, 0.05, 0.06, 2.55, fy + 0.94, 8.38, chromeMat);
+      if (f === FLOOR_COUNT - 1) {
+        const g2 = addBox(podGroup, 1.85, 0.92, 0.03, 2.55, fy + 0.46, 8.38, architecturalGlassMat);
+        g2.renderOrder = 2;
+        addBox(podGroup, 1.88, 0.05, 0.06, 2.55, fy + 0.94, 8.38, chromeMat);
+      }
     }
 
     // Floating Marble Staircase Flights with Under-Step LED strips
@@ -1051,15 +1057,18 @@ export function buildPlayerResidentialInteriorRig(
   // Dressing soft white plush rug (clean margin away from -5.70 cabinets and -3.72 partition)
   addBox(aptGroup, 1.84, 0.02, 4.86, -4.68, TOP_FLOOR_Y + 0.012, -1.2, makeMat({ color: 0xf1f5f9, roughness: 0.92 }));
 
-  // Full-Length Real-Time Planar Reflector Mirror at West wall (-6.21, -1.1)
+  // Full-Length Real-Time Planar Reflector Mirror at West wall (-6.21, -1.1) — High-Res MSAA Reflection
   let mirrorCallbacks: MirrorRenderCallbacks | null = null;
   addBox(aptGroup, 0.036, 2.24, 1.38, -6.266, TOP_FLOOR_Y + 1.18, -1.1, darkTrimMat);
   const mirrorGeo = track(new THREE.PlaneGeometry(1.26, 2.16));
+  const mirrorW = maxAnisotropy >= 4 ? 1408 : 1024;
+  const mirrorH = maxAnisotropy >= 4 ? 2160 : 1536;
   const dressingMirror = new Reflector(mirrorGeo, {
     clipBias: 0.003,
-    textureWidth: 512,
-    textureHeight: 768,
-    color: 0xdbeafe,
+    textureWidth: mirrorW,
+    textureHeight: mirrorH,
+    color: 0x9fb0c4,
+    multisample: 4,
   });
   dressingMirror.position.set(-6.215, TOP_FLOOR_Y + 1.18, -1.1);
   dressingMirror.rotation.y = Math.PI / 2;
@@ -1116,11 +1125,15 @@ export function buildPlayerResidentialInteriorRig(
     return mat;
   };
   const setShowcaseAppearance = (appearance: PlayerAppearanceConfig) => {
+    const isDressTop = appearance.shirtId.startsWith('suit_');
+    const isDressBottom = appearance.pantsId.startsWith('trousers_');
     const resolvedShoeId =
       appearance.shoesId === 'auto'
         ? appearance.pantsId === 'moto'
           ? 'moto_gp'
-          : 'run_white_cyan'
+          : isDressTop || isDressBottom
+            ? 'chelsea_black'
+            : 'run_white_cyan'
         : appearance.shoesId;
     const activeKeys = new Set<string>([
       `shirt:${appearance.shirtId}`,
@@ -1298,37 +1311,48 @@ export function buildPlayerResidentialInteriorRig(
   addBox(aptGroup, 0.08, 0.022, 1.54, -5.95, TOP_FLOOR_Y + 2.248, -3.15, daylightPanelMat); // Cove light
   addBox(aptGroup, 0.03, 0.03, 1.6, -5.94, TOP_FLOOR_Y + 2.12, -3.15, chromeMat); // Hanging rod
 
-  // Volumetric T-Shirts & Armored MotoGP Leather Jacket on Contoured Coat Hangers
+  // Volumetric T-Shirts, Polos, Hoodies, Jackets, 3-Piece Suits & MotoGP Jacket on Contoured Coat Hangers
   for (let i = 0; i < PLAYER_SHIRTS.length; i++) {
     const spec = PLAYER_SHIRTS[i];
-    const sz = -3.81 + i * 0.22;
-    const isMoto = spec.id === 'moto';
+    const sz = -3.86 + i * 0.083;
+    const sKind = spec.kind ?? (spec.id === 'moto' ? 'moto' : 'tshirt');
+    const isMoto = sKind === 'moto';
+    const isHoodie = sKind === 'hoodie';
+    const isPolo = sKind === 'polo';
+    const isJacket = sKind === 'jacket';
+    const isSuit = sKind === 'suit';
+    const isLongSleeve = isMoto || isHoodie || isJacket || isSuit;
+
     const hiMat = registerHighlightMat(`shirt:${spec.id}`);
     const fabricMat = makePhysMat({
       color: spec.swatchHex,
-      roughness: isMoto ? 0.34 : 0.84,
-      metalness: isMoto ? 0.14 : 0.02,
-      clearcoat: isMoto ? 0.38 : 0.0,
+      roughness: isMoto || spec.id === 'jacket_leather' ? 0.34 : isSuit ? 0.52 : 0.84,
+      metalness: isMoto ? 0.14 : 0.03,
+      clearcoat: isMoto || spec.id === 'jacket_leather' ? 0.38 : 0.02,
+    });
+    const accentFabricMat = makeMat({
+      color: spec.accentHex || '#e2e8f0',
+      roughness: 0.48,
+      metalness: isSuit ? 0.12 : 0.04,
     });
 
     const shGrp = new THREE.Group();
     shGrp.position.set(-5.94, TOP_FLOOR_Y + 2.12, sz);
-    shGrp.rotation.y = 0.24;
+    shGrp.rotation.y = 0.64;
 
     // Chrome hook + contoured dark-walnut hanger arms + active LED collar tag
     const hook = new THREE.Mesh(
-      track(new THREE.TorusGeometry(0.021, 0.0042, 6, 12, Math.PI * 1.25)),
+      track(new THREE.TorusGeometry(0.021, 0.004, 6, 12, Math.PI * 1.25)),
       chromeMat
     );
-    hook.position.set(0, 0.0, 0);
     hook.rotation.y = Math.PI * 0.5;
-    const neckPin = new THREE.Mesh(track(new THREE.CylinderGeometry(0.011, 0.011, 0.036, 8)), chromeMat);
-    neckPin.position.y = -0.036;
-    const ledTag = new THREE.Mesh(track(new THREE.BoxGeometry(0.036, 0.016, 0.018)), hiMat);
-    ledTag.position.set(0, -0.056, 0.012);
+    const neckPin = new THREE.Mesh(track(new THREE.CylinderGeometry(0.01, 0.01, 0.034, 8)), chromeMat);
+    neckPin.position.y = -0.034;
+    const ledTag = new THREE.Mesh(track(new THREE.BoxGeometry(0.034, 0.016, 0.018)), hiMat);
+    ledTag.position.set(0, -0.056, 0.014);
     for (const s of [-1, 1]) {
-      const hArm = new THREE.Mesh(track(new THREE.BoxGeometry(0.165, 0.016, 0.02)), darkTrimMat);
-      hArm.position.set(s * 0.08, -0.072, 0);
+      const hArm = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.014, 0.018)), darkTrimMat);
+      hArm.position.set(s * 0.078, -0.072, 0);
       hArm.rotation.z = -s * 0.24;
       shGrp.add(hArm);
     }
@@ -1336,49 +1360,126 @@ export function buildPlayerResidentialInteriorRig(
 
     if (isMoto) {
       // Armored MotoGP Racing Leather Jacket on Hanger
-      const jTorso = new THREE.Mesh(track(new THREE.CylinderGeometry(0.152, 0.132, 0.56, 12)), fabricMat);
-      jTorso.scale.set(1.06, 1.0, 0.36);
+      const jTorso = new THREE.Mesh(track(new THREE.CylinderGeometry(0.148, 0.128, 0.55, 12)), fabricMat);
+      jTorso.scale.set(1.04, 1.0, 0.26);
       jTorso.position.y = -0.37;
-      const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.056, 0.06, 0.052, 12)), darkTrimMat);
+      const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.052, 0.056, 0.048, 12)), darkTrimMat);
       collar.position.set(0, -0.088, 0.0);
       const redArmorMat = makePhysMat({ color: spec.accentHex || '#e11d48', roughness: 0.28, clearcoat: 0.45 });
       const stripeMat = makeMat({ color: 0xf8fafc, roughness: 0.4 });
-      const zipper = new THREE.Mesh(track(new THREE.BoxGeometry(0.016, 0.52, 0.012)), chromeMat);
-      zipper.position.set(0, -0.37, 0.054);
-      const chestBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.036, 0.012)), stripeMat);
-      chestBar.position.set(0, -0.22, 0.052);
+      const zipper = new THREE.Mesh(track(new THREE.BoxGeometry(0.014, 0.5, 0.01)), chromeMat);
+      zipper.position.set(0, -0.37, 0.042);
+      const chestBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.22, 0.034, 0.01)), stripeMat);
+      chestBar.position.set(0, -0.22, 0.04);
       shGrp.add(jTorso, collar, zipper, chestBar);
 
       for (const s of [-1, 1]) {
-        const shPad = new THREE.Mesh(track(new THREE.SphereGeometry(0.06, 10, 8)), redArmorMat);
-        shPad.scale.set(1.0, 0.82, 0.72);
-        shPad.position.set(s * 0.152, -0.125, 0);
-        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.046, 0.034, 0.44, 10)), fabricMat);
-        sleeve.scale.set(1.0, 1.0, 0.78);
-        sleeve.position.set(s * 0.184, -0.35, 0);
+        const shPad = new THREE.Mesh(track(new THREE.SphereGeometry(0.052, 10, 8)), redArmorMat);
+        shPad.scale.set(1.0, 0.82, 0.68);
+        shPad.position.set(s * 0.146, -0.125, 0);
+        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.044, 0.032, 0.44, 10)), fabricMat);
+        sleeve.scale.set(1.0, 1.0, 0.66);
+        sleeve.position.set(s * 0.178, -0.35, 0);
         sleeve.rotation.z = s * 0.16;
-        const cuff = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.035, 0.04, 10)), redArmorMat);
-        cuff.position.set(s * 0.218, -0.555, 0);
+        const cuff = new THREE.Mesh(track(new THREE.CylinderGeometry(0.034, 0.033, 0.038, 10)), redArmorMat);
+        cuff.position.set(s * 0.212, -0.555, 0);
         cuff.rotation.z = s * 0.16;
         shGrp.add(shPad, sleeve, cuff);
       }
+    } else if (isSuit) {
+      // Classic 3-Piece Tailored Suit Blazer + Dress Shirt + Silk Tie + Waistcoat on Hanger
+      const jTorso = new THREE.Mesh(track(new THREE.CylinderGeometry(0.148, 0.132, 0.6, 12)), fabricMat);
+      jTorso.scale.set(1.04, 1.0, 0.28);
+      jTorso.position.y = -0.39;
+      const whiteShirt = new THREE.Mesh(track(new THREE.BoxGeometry(0.072, 0.24, 0.014)), snowWhiteCeilingMat);
+      whiteShirt.position.set(0, -0.21, 0.036);
+      const silkTie = new THREE.Mesh(track(new THREE.BoxGeometry(0.022, 0.19, 0.012)), accentFabricMat);
+      silkTie.position.set(0, -0.215, 0.043);
+      const vestV = new THREE.Mesh(track(new THREE.BoxGeometry(0.088, 0.16, 0.014)), fabricMat);
+      vestV.position.set(0, -0.38, 0.038);
+      const sq = new THREE.Mesh(track(new THREE.BoxGeometry(0.032, 0.014, 0.01)), snowWhiteCeilingMat);
+      sq.position.set(0.068, -0.24, 0.042);
+      shGrp.add(jTorso, whiteShirt, silkTie, vestV, sq);
+      for (const s of [-1, 1]) {
+        const lapel = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.26, 0.016)), fabricMat);
+        lapel.position.set(s * 0.048, -0.22, 0.041);
+        lapel.rotation.z = s * 0.14;
+        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.044, 0.035, 0.45, 10)), fabricMat);
+        sleeve.scale.set(1.0, 1.0, 0.68);
+        sleeve.position.set(s * 0.175, -0.355, 0);
+        sleeve.rotation.z = s * 0.15;
+        const shirtCuff = new THREE.Mesh(track(new THREE.CylinderGeometry(0.033, 0.033, 0.024, 10)), snowWhiteCeilingMat);
+        shirtCuff.position.set(s * 0.21, -0.575, 0);
+        shirtCuff.rotation.z = s * 0.15;
+        shGrp.add(lapel, sleeve, shirtCuff);
+      }
+    } else if (isHoodie) {
+      // Pullover Hoodie w/ Draped 3D Hood, Drawstrings, Kangaroo Pocket & Long Sleeves
+      const body = new THREE.Mesh(track(new THREE.CylinderGeometry(0.142, 0.136, 0.58, 12)), fabricMat);
+      body.scale.set(1.04, 1.0, 0.28);
+      body.position.y = -0.38;
+      const hood = new THREE.Mesh(track(new THREE.SphereGeometry(0.095, 14, 10)), fabricMat);
+      hood.scale.set(1.0, 0.85, 0.72);
+      hood.position.set(0, -0.095, -0.046);
+      const pocket = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.11, 0.018)), fabricMat);
+      pocket.position.set(0, -0.52, 0.038);
+      shGrp.add(body, hood, pocket);
+      for (const s of [-1, 1]) {
+        const cord = new THREE.Mesh(track(new THREE.BoxGeometry(0.008, 0.12, 0.008)), accentFabricMat);
+        cord.position.set(s * 0.022, -0.18, 0.044);
+        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.045, 0.034, 0.45, 10)), fabricMat);
+        sleeve.scale.set(1.0, 1.0, 0.68);
+        sleeve.position.set(s * 0.174, -0.35, 0);
+        sleeve.rotation.z = s * 0.16;
+        shGrp.add(cord, sleeve);
+      }
+    } else if (isJacket) {
+      // Bomber / Leather Jacket w/ Inner Tee, Zipper Seam & Long Sleeves
+      const body = new THREE.Mesh(track(new THREE.CylinderGeometry(0.146, 0.134, 0.56, 12)), fabricMat);
+      body.scale.set(1.04, 1.0, 0.28);
+      body.position.y = -0.37;
+      const innerTee = new THREE.Mesh(track(new THREE.BoxGeometry(0.056, 0.46, 0.014)), snowWhiteCeilingMat);
+      innerTee.position.set(0, -0.36, 0.038);
+      const collar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.052, 0.055, 0.042, 12)), darkTrimMat);
+      collar.position.set(0, -0.09, 0.0);
+      shGrp.add(body, innerTee, collar);
+      for (const s of [-1, 1]) {
+        const zipEdge = new THREE.Mesh(track(new THREE.BoxGeometry(0.008, 0.46, 0.01)), chromeMat);
+        zipEdge.position.set(s * 0.028, -0.36, 0.044);
+        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.045, 0.034, 0.44, 10)), fabricMat);
+        sleeve.scale.set(1.0, 1.0, 0.68);
+        sleeve.position.set(s * 0.174, -0.35, 0);
+        sleeve.rotation.z = s * 0.16;
+        shGrp.add(zipEdge, sleeve);
+      }
     } else {
-      // Contoured Crew-Neck T-Shirt with Yoke, Drape & Angled Short Sleeves
-      const upperYoke = new THREE.Mesh(track(new THREE.CylinderGeometry(0.145, 0.128, 0.24, 12)), fabricMat);
-      upperYoke.scale.set(1.04, 1.0, 0.34);
+      // Contoured Crew-Neck T-Shirt OR Collared Polo w/ Short Sleeves
+      const upperYoke = new THREE.Mesh(track(new THREE.CylinderGeometry(0.142, 0.125, 0.24, 12)), fabricMat);
+      upperYoke.scale.set(1.02, 1.0, 0.26);
       upperYoke.position.y = -0.21;
-      const lowerBody = new THREE.Mesh(track(new THREE.CylinderGeometry(0.128, 0.132, 0.36, 12)), fabricMat);
-      lowerBody.scale.set(1.04, 1.0, 0.33);
+      const lowerBody = new THREE.Mesh(track(new THREE.CylinderGeometry(0.125, 0.13, 0.36, 12)), fabricMat);
+      lowerBody.scale.set(1.02, 1.0, 0.25);
       lowerBody.position.y = -0.50;
-      const crewRib = new THREE.Mesh(track(new THREE.TorusGeometry(0.052, 0.011, 8, 16)), fabricMat);
-      crewRib.rotation.x = Math.PI * 0.5 + 0.16;
-      crewRib.position.set(0, -0.092, 0.008);
-      shGrp.add(upperYoke, lowerBody, crewRib);
+      const collar = new THREE.Mesh(
+        track(new THREE.TorusGeometry(0.05, isPolo ? 0.014 : 0.01, 8, 16)),
+        fabricMat
+      );
+      collar.rotation.x = Math.PI * 0.5 + 0.16;
+      collar.position.set(0, -0.092, 0.008);
+      shGrp.add(upperYoke, lowerBody, collar);
+      if (isPolo) {
+        const placket = new THREE.Mesh(track(new THREE.BoxGeometry(0.028, 0.1, 0.012)), accentFabricMat);
+        placket.position.set(0, -0.17, 0.035);
+        shGrp.add(placket);
+      }
 
       for (const s of [-1, 1]) {
-        const sleeve = new THREE.Mesh(track(new THREE.CylinderGeometry(0.046, 0.041, 0.16, 10)), fabricMat);
-        sleeve.scale.set(1.0, 1.0, 0.72);
-        sleeve.position.set(s * 0.165, -0.175, 0);
+        const sleeve = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.044, 0.039, isLongSleeve ? 0.44 : 0.16, 10)),
+          fabricMat
+        );
+        sleeve.scale.set(1.0, 1.0, 0.66);
+        sleeve.position.set(s * 0.162, -0.175, 0);
         sleeve.rotation.z = s * 0.56;
         shGrp.add(sleeve);
       }
@@ -1467,22 +1568,25 @@ export function buildPlayerResidentialInteriorRig(
   addBox(aptGroup, 0.44, 0.024, 0.54, -5.97, TOP_FLOOR_Y + 1.84, 1.25, snowWhiteLacquerMat); // Helmet/cap top shelf
   addBox(aptGroup, 0.028, 0.028, 0.9, -5.94, TOP_FLOOR_Y + 2.14, 0.49, chromeMat); // Hanging pants rod
 
-  // 1) 5 Real Hanging Pants on Clamp Hangers (Z: +0.14 .. +0.86, hem at y = +1.36 above +1.18 shelf)
+  // 1) Real Hanging Pants, Shorts & Suit Trousers on Clamp Hangers (Z: +0.09 .. +0.90)
   for (let p = 0; p < PLAYER_PANTS.length; p++) {
     const spec = PLAYER_PANTS[p];
-    const pz = 0.14 + p * 0.178;
-    const isMotoPants = spec.id === 'moto';
+    const pz = 0.09 + p * 0.073;
+    const pKind = spec.kind ?? (spec.id === 'moto' ? 'moto' : 'joggers');
+    const isMotoPants = pKind === 'moto';
+    const isShorts = pKind === 'shorts';
+    const isTrousers = pKind === 'trousers';
     const hiMat = registerHighlightMat(`pants:${spec.id}`);
     const pMat = makePhysMat({
       color: spec.swatchHex,
-      roughness: isMotoPants ? 0.36 : 0.84,
+      roughness: isMotoPants ? 0.36 : isTrousers ? 0.54 : 0.84,
       clearcoat: isMotoPants ? 0.32 : 0.0,
     });
     const stripeMat = makeMat({ color: spec.accentHex || '#f8fafc', roughness: 0.42 });
 
     const pantsGrp = new THREE.Group();
     pantsGrp.position.set(-5.94, TOP_FLOOR_Y + 2.14, pz);
-    pantsGrp.rotation.y = -0.22;
+    pantsGrp.rotation.y = -0.68;
 
     // Chrome clamp hanger hook, dark clamp bar, metallic trouser clips & glowing status tab
     const hook = new THREE.Mesh(
@@ -1490,43 +1594,57 @@ export function buildPlayerResidentialInteriorRig(
       chromeMat
     );
     hook.rotation.y = Math.PI * 0.5;
-    const clampBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.022, 0.018)), darkTrimMat);
+    const clampBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.26, 0.02, 0.016)), darkTrimMat);
     clampBar.position.y = -0.052;
-    const hiTab = new THREE.Mesh(track(new THREE.BoxGeometry(0.036, 0.014, 0.022)), hiMat);
+    const hiTab = new THREE.Mesh(track(new THREE.BoxGeometry(0.032, 0.014, 0.022)), hiMat);
     hiTab.position.set(0, -0.036, 0.012);
     for (const s of [-1, 1]) {
-      const clip = new THREE.Mesh(track(new THREE.BoxGeometry(0.024, 0.032, 0.024)), chromeMat);
-      clip.position.set(s * 0.11, -0.068, 0);
+      const clip = new THREE.Mesh(track(new THREE.BoxGeometry(0.022, 0.03, 0.022)), chromeMat);
+      clip.position.set(s * 0.105, -0.068, 0);
       pantsGrp.add(clip);
     }
 
-    // Tailored Waistband + Hips + Two Distinct Hanging Legs + Ankle Cuffs + Side Stripes
-    const waistband = new THREE.Mesh(track(new THREE.BoxGeometry(0.265, 0.042, 0.066)), pMat);
+    // Tailored Waistband + Hips + Distinct Legs (Shorts vs Trousers vs Joggers vs Moto)
+    const waistband = new THREE.Mesh(track(new THREE.BoxGeometry(0.255, 0.04, 0.054)), pMat);
     waistband.position.y = -0.095;
-    const pelvisSeat = new THREE.Mesh(track(new THREE.BoxGeometry(0.268, 0.125, 0.068)), pMat);
+    const pelvisSeat = new THREE.Mesh(track(new THREE.BoxGeometry(0.258, 0.12, 0.056)), pMat);
     pelvisSeat.position.y = -0.175;
     pantsGrp.add(hook, clampBar, hiTab, waistband, pelvisSeat);
 
+    const legLen = isShorts ? 0.25 : 0.56;
+    const legMidY = isShorts ? -0.34 : -0.49;
+
     for (const s of [-1, 1]) {
-      const leg = new THREE.Mesh(track(new THREE.CylinderGeometry(0.064, 0.044, 0.56, 12)), pMat);
-      leg.scale.set(1.0, 1.0, 0.68);
-      leg.position.set(s * 0.072, -0.49, 0);
-      leg.rotation.z = s * 0.018;
-      const cuff = new THREE.Mesh(
-        track(new THREE.CylinderGeometry(0.046, 0.042, 0.034, 12)),
-        isMotoPants ? darkTrimMat : pMat
+      const leg = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.06, isShorts ? 0.054 : 0.042, legLen, 12)),
+        pMat
       );
-      cuff.scale.set(1.0, 1.0, 0.68);
-      cuff.position.set(s * 0.076, -0.77, 0);
-      const lampas = new THREE.Mesh(track(new THREE.BoxGeometry(0.01, 0.56, 0.012)), stripeMat);
-      lampas.position.set(s * 0.126, -0.47, 0);
-      lampas.rotation.z = s * 0.018;
-      pantsGrp.add(leg, cuff, lampas);
+      leg.scale.set(1.0, 1.0, 0.56);
+      leg.position.set(s * 0.07, legMidY, 0);
+      leg.rotation.z = s * 0.018;
+      pantsGrp.add(leg);
+
+      if (!isShorts && !isTrousers) {
+        const cuff = new THREE.Mesh(
+          track(new THREE.CylinderGeometry(0.044, 0.04, 0.032, 12)),
+          isMotoPants ? darkTrimMat : pMat
+        );
+        cuff.scale.set(1.0, 1.0, 0.56);
+        cuff.position.set(s * 0.074, -0.77, 0);
+        const lampas = new THREE.Mesh(track(new THREE.BoxGeometry(0.009, 0.55, 0.01)), stripeMat);
+        lampas.position.set(s * 0.12, -0.47, 0);
+        lampas.rotation.z = s * 0.018;
+        pantsGrp.add(cuff, lampas);
+      } else if (isTrousers) {
+        const crease = new THREE.Mesh(track(new THREE.BoxGeometry(0.008, 0.54, 0.008)), stripeMat);
+        crease.position.set(s * 0.07, -0.47, 0.028);
+        pantsGrp.add(crease);
+      }
 
       if (isMotoPants) {
-        const slider = new THREE.Mesh(track(new THREE.SphereGeometry(0.022, 8, 8)), stripeMat);
+        const slider = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 8, 8)), stripeMat);
         slider.scale.set(0.65, 1.3, 0.85);
-        slider.position.set(s * 0.118, -0.45, 0.028);
+        slider.position.set(s * 0.114, -0.45, 0.024);
         pantsGrp.add(slider);
       }
     }
@@ -1707,11 +1825,19 @@ export function buildPlayerResidentialInteriorRig(
   addBox(aptGroup, 0.16, 1.24, 1.98, -6.18, TOP_FLOOR_Y + 0.62, -9.1, snowWhiteLacquerMat); // Headboard
   addBox(aptGroup, 0.04, 1.12, 1.92, -6.24, TOP_FLOOR_Y + 0.65, -9.1, glowWarmMat); // Headboard halo strip
   addBox(aptGroup, 2.2, 0.32, 1.9, -5.12, TOP_FLOOR_Y + 0.16, -9.1, snowWhiteLacquerMat); // Base platform
-  // Thick Hotel Mattress + Crisp White Duvet / Cover (`пододеяльник`) + Throw Blanket
+  // Thick Hotel Mattress + Animated Quilted Duvet / Blanket (`одеяло`)
   addBox(aptGroup, 2.1, 0.24, 1.82, -5.12, TOP_FLOOR_Y + 0.44, -9.1, snowWhiteCeilingMat);
-  addBox(aptGroup, 1.56, 0.12, 1.86, -4.85, TOP_FLOOR_Y + 0.58, -9.1, snowWhiteLacquerMat); // Plush white duvet
-  addBox(aptGroup, 0.36, 0.135, 1.86, -5.42, TOP_FLOOR_Y + 0.59, -9.1, makeMat({ color: 0xe2e8f0, roughness: 0.86 })); // Folded duvet cuff
-  addBox(aptGroup, 0.48, 0.13, 1.88, -4.32, TOP_FLOOR_Y + 0.59, -9.1, makeMat({ color: 0x334155, roughness: 0.85 })); // Tailored foot runner
+
+  let bedBlanketOn = false;
+  let bedBlanketFrac = 0;
+  const bedBlanketGroup = new THREE.Group();
+  bedBlanketGroup.position.set(-4.42, TOP_FLOOR_Y + 0.615, -9.1);
+  // Plush crisp white duvet body + slate-grey folded top cuff + quilted foot runner
+  addBox(bedBlanketGroup, 1.48, 0.11, 1.88, 0, 0, 0, snowWhiteLacquerMat);
+  addBox(bedBlanketGroup, 0.28, 0.125, 1.89, -0.64, 0.01, 0, makeMat({ color: 0xe2e8f0, roughness: 0.86 }));
+  addBox(bedBlanketGroup, 0.38, 0.12, 1.9, 0.55, 0.008, 0, makeMat({ color: 0x334155, roughness: 0.85 }));
+  aptGroup.add(bedBlanketGroup);
+
   // 4 Fluffy White Hotel Pillows (`подушки`)
   for (const pz of [-9.54, -8.66]) {
     const p1 = new THREE.Mesh(track(new THREE.BoxGeometry(0.42, 0.16, 0.72)), snowWhiteCeilingMat);
@@ -1722,13 +1848,16 @@ export function buildPlayerResidentialInteriorRig(
     p2.rotation.z = -0.35;
     aptGroup.add(p1, p2);
   }
-  // Floating White Nightstand + Sleek Alarm Clock (-5.92, -7.3)
+  // Floating White Nightstand + Sleek Alarm Clock + Bedside Touch Lamp (-5.92, -7.3)
   addBox(aptGroup, 0.54, 0.46, 0.58, -5.92, TOP_FLOOR_Y + 0.23, -7.3, snowWhiteLacquerMat);
   const alarmGroup = new THREE.Group();
-  alarmGroup.position.set(-5.92, TOP_FLOOR_Y + 0.54, -7.3);
+  alarmGroup.position.set(-5.92, TOP_FLOOR_Y + 0.54, -7.38);
   addBox(alarmGroup, 0.18, 0.12, 0.12, 0, 0, 0, darkTrimMat);
   addBox(alarmGroup, 0.02, 0.08, 0.14, 0.095, 0, 0, glowCyanMat);
   aptGroup.add(alarmGroup);
+  // Nightstand smart touch light switch pod
+  addBox(aptGroup, 0.12, 0.04, 0.12, -5.88, TOP_FLOOR_Y + 0.48, -7.14, darkTrimMat);
+  addBox(aptGroup, 0.08, 0.02, 0.08, -5.88, TOP_FLOOR_Y + 0.505, -7.14, glowWarmMat);
   let alarmShakeTimer = 0;
 
   // =========================================================================
@@ -2522,14 +2651,55 @@ export function buildPlayerResidentialInteriorRig(
   addBox(aptGroup, 0.42, 0.14, 0.54, 5.92, TOP_FLOOR_Y + 0.86, -0.45, snowWhiteCeilingMat);
   addBox(aptGroup, 0.05, 0.22, 0.05, 6.16, TOP_FLOOR_Y + 0.94, -0.45, chromeMat);
   addBox(aptGroup, 0.16, 0.04, 0.04, 6.08, TOP_FLOOR_Y + 1.04, -0.45, chromeMat);
-  // Soap dispenser, toothbrush cup & luxury bathroom perfume bottle
-  const soapDispenser = new THREE.Mesh(track(new THREE.CylinderGeometry(0.038, 0.042, 0.14, 12)), chromeMat);
-  soapDispenser.position.set(5.86, TOP_FLOOR_Y + 0.86, -0.82);
-  const brushCup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.04, 0.036, 0.1, 12)), snowWhiteCeilingMat);
-  brushCup.position.set(5.86, TOP_FLOOR_Y + 0.84, -0.08);
-  const bathPerfume = new THREE.Mesh(track(new THREE.BoxGeometry(0.07, 0.11, 0.07)), brushedGoldMat);
-  bathPerfume.position.set(5.98, TOP_FLOOR_Y + 0.85, -0.06);
+  // Soap dispenser, toothbrush cup w/ 2 toothbrushes, toothpaste, dental floss, razor, shaving foam & bathroom perfume
+  const soapDispenser = new THREE.Mesh(track(new THREE.CylinderGeometry(0.036, 0.04, 0.13, 12)), chromeMat);
+  soapDispenser.position.set(5.86, TOP_FLOOR_Y + 0.855, -0.84);
+  const brushCup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.038, 0.034, 0.095, 12)), snowWhiteCeilingMat);
+  brushCup.position.set(5.84, TOP_FLOOR_Y + 0.838, -0.09);
+  const bathPerfume = new THREE.Mesh(track(new THREE.BoxGeometry(0.065, 0.105, 0.065)), brushedGoldMat);
+  bathPerfume.position.set(6.02, TOP_FLOOR_Y + 0.845, -0.04);
   aptGroup.add(soapDispenser, brushCup, bathPerfume);
+
+  // Two Angled Toothbrushes inside Ceramic Cup (`зубная щётка`)
+  const tbColors = [0x0ea5e9, 0xf43f5e];
+  for (let bIdx = 0; bIdx < 2; bIdx++) {
+    const tb = new THREE.Group();
+    tb.position.set(5.83 + bIdx * 0.018, TOP_FLOOR_Y + 0.905, -0.105 + bIdx * 0.026);
+    tb.rotation.z = (bIdx === 0 ? 0.18 : -0.16);
+    tb.rotation.x = (bIdx === 0 ? -0.12 : 0.14);
+    addBox(tb, 0.01, 0.135, 0.012, 0, 0, 0, makeMat({ color: tbColors[bIdx], roughness: 0.3 }));
+    addBox(tb, 0.014, 0.026, 0.01, 0.008, 0.055, 0, snowWhiteCeilingMat); // Bristles
+    aptGroup.add(tb);
+  }
+  // Ceramic Toiletries Tray (Toothpaste Tube + Dental Floss + Shaving Foam + Safety Razor)
+  addBox(aptGroup, 0.24, 0.016, 0.34, 5.9, TOP_FLOOR_Y + 0.798, -0.78, darkTrimMat);
+  // Toothpaste tube (`зубная паста`)
+  const tpBody = new THREE.Mesh(track(new THREE.CylinderGeometry(0.018, 0.006, 0.125, 10)), snowWhiteCeilingMat);
+  tpBody.rotation.z = Math.PI * 0.5;
+  tpBody.rotation.y = 0.28;
+  tpBody.position.set(5.91, TOP_FLOOR_Y + 0.822, -0.68);
+  const tpStripe = addBox(aptGroup, 0.075, 0.018, 0.022, 5.9, TOP_FLOOR_Y + 0.822, -0.68, makeMat({ color: 0x0284c7 }));
+  tpStripe.rotation.y = 0.28;
+  // Dental Floss Case (`зубная нить`)
+  addBox(aptGroup, 0.044, 0.022, 0.048, 5.83, TOP_FLOOR_Y + 0.818, -0.64, makeMat({ color: 0x38bdf8, roughness: 0.25 }));
+  addBox(aptGroup, 0.036, 0.006, 0.038, 5.83, TOP_FLOOR_Y + 0.831, -0.64, snowWhiteCeilingMat);
+  // Shaving Foam Aerosol Can (`пена для бритвы`)
+  const foamCan = new THREE.Mesh(track(new THREE.CylinderGeometry(0.026, 0.026, 0.155, 14)), snowWhiteLacquerMat);
+  foamCan.position.set(5.96, TOP_FLOOR_Y + 0.882, -0.92);
+  const foamStripe = new THREE.Mesh(track(new THREE.CylinderGeometry(0.027, 0.027, 0.048, 14)), makeMat({ color: 0x1d4ed8, roughness: 0.35 }));
+  foamStripe.position.set(5.96, TOP_FLOOR_Y + 0.87, -0.92);
+  const foamNozzle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.016, 0.024, 0.03, 12)), chromeMat);
+  foamNozzle.position.set(5.96, TOP_FLOOR_Y + 0.972, -0.92);
+  aptGroup.add(tpBody, foamCan, foamStripe, foamNozzle);
+  // Men's Chrome & Obsidian Safety Razor (`бритва`) resting on tray
+  const razorGrp = new THREE.Group();
+  razorGrp.position.set(5.85, TOP_FLOOR_Y + 0.818, -0.9);
+  razorGrp.rotation.y = 0.55;
+  addBox(razorGrp, 0.012, 0.012, 0.105, 0, 0, 0, chromeMat);
+  addBox(razorGrp, 0.042, 0.016, 0.018, 0, 0.004, 0.056, darkTrimMat);
+  addBox(razorGrp, 0.038, 0.005, 0.006, 0, 0.006, 0.064, chromeMat);
+  aptGroup.add(razorGrp);
+
   // Backlit Round Halo Mirror
   const haloRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.46, 0.025, 10, 26)), daylightPanelMat);
   haloRing.rotation.y = Math.PI / 2;
@@ -2549,6 +2719,29 @@ export function buildPlayerResidentialInteriorRig(
   showerScreen.renderOrder = 2;
   addBox(aptGroup, 0.05, 1.6, 0.05, 6.18, TOP_FLOOR_Y + 1.28, -2.72, chromeMat);
   addBox(aptGroup, 0.28, 0.04, 0.22, 6.02, TOP_FLOOR_Y + 2.08, -2.72, chromeMat);
+
+  // Chrome Shower Wall Caddy with Shampoos (`шампуни`) & Shower Gels (`гели для душа`)
+  addBox(aptGroup, 0.14, 0.02, 0.46, 6.16, TOP_FLOOR_Y + 1.22, -2.52, chromeMat);
+  addBox(aptGroup, 0.015, 0.05, 0.46, 6.09, TOP_FLOOR_Y + 1.25, -2.52, chromeMat); // Guard rail
+  const bathBottleSpecs: Array<{ z: number; h: number; r: number; col: number; capCol: number }> = [
+    { z: -2.68, h: 0.17, r: 0.028, col: 0x0284c7, capCol: 0xf8fafc }, // Shampoo Blue
+    { z: -2.6, h: 0.19, r: 0.03, col: 0x0f172a, capCol: 0xd4af37 }, // Black Keratin Shampoo
+    { z: -2.5, h: 0.165, r: 0.028, col: 0x10b981, capCol: 0x0f172a }, // Mint Shower Gel
+    { z: -2.41, h: 0.155, r: 0.026, col: 0xe11d48, capCol: 0xf8fafc }, // Berry Shower Gel
+  ];
+  for (const bb of bathBottleSpecs) {
+    const bBody = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(bb.r, bb.r * 0.92, bb.h, 12)),
+      makePhysMat({ color: bb.col, roughness: 0.24, clearcoat: 0.6 })
+    );
+    bBody.position.set(6.16, TOP_FLOOR_Y + 1.23 + bb.h * 0.5, bb.z);
+    const bCap = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(bb.r * 0.45, bb.r * 0.55, 0.03, 10)),
+      makeMat({ color: bb.capCol, roughness: 0.3 })
+    );
+    bCap.position.set(6.16, TOP_FLOOR_Y + 1.245 + bb.h, bb.z);
+    aptGroup.add(bBody, bCap);
+  }
   const showerWaterGroup = new THREE.Group();
   for (let w = 0; w < 6; w++) {
     const drop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 1.45, 6)), waterMat);
@@ -2559,10 +2752,25 @@ export function buildPlayerResidentialInteriorRig(
   aptGroup.add(showerWaterGroup);
   let showerRunning = false;
 
-  // Heated Chrome Towel Rail + Crisp White & Slate Towels (3.65, -3.22)
+  // Heated Chrome Towel Rail + Crisp White & Slate Towels + Rolled Spa Towels Stack (`полотенца`)
   addBox(aptGroup, 0.92, 0.04, 0.08, 3.65, TOP_FLOOR_Y + 1.38, -3.22, chromeMat);
   addBox(aptGroup, 0.34, 0.56, 0.06, 3.42, TOP_FLOOR_Y + 1.12, -3.18, snowWhiteCeilingMat);
   addBox(aptGroup, 0.34, 0.56, 0.06, 3.88, TOP_FLOOR_Y + 1.12, -3.18, makeMat({ color: 0x334155, roughness: 0.9 }));
+  // Hand towel on chrome ring beside vanity sink
+  const ringTowelHolder = new THREE.Mesh(track(new THREE.TorusGeometry(0.075, 0.008, 6, 16)), chromeMat);
+  ringTowelHolder.position.set(5.84, TOP_FLOOR_Y + 0.72, 0.14);
+  aptGroup.add(ringTowelHolder);
+  addBox(aptGroup, 0.04, 0.34, 0.18, 5.8, TOP_FLOOR_Y + 0.54, 0.14, snowWhiteCeilingMat);
+  // 3 Rolled spa towels stacked neatly on tub corner
+  for (let rt = 0; rt < 3; rt++) {
+    const roll = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.055, 0.055, 0.36, 12)),
+      rt === 1 ? makeMat({ color: 0x475569, roughness: 0.9 }) : snowWhiteCeilingMat
+    );
+    roll.rotation.z = Math.PI * 0.5;
+    roll.position.set(4.18, TOP_FLOOR_Y + 0.59 + (rt === 2 ? 0.095 : 0), rt === 2 ? -2.42 : -2.35 - rt * 0.13);
+    aptGroup.add(roll);
+  }
 
   // Sleek White & Black Front-Load Washer (5.92, -1.65)
   addBox(aptGroup, 0.66, 0.88, 0.64, 5.92, TOP_FLOOR_Y + 0.44, -1.65, snowWhiteLacquerMat);
@@ -2583,15 +2791,30 @@ export function buildPlayerResidentialInteriorRig(
   let neonGarlandOn = true;
 
   const syncLightingState = () => {
-    aptLivingDayLight.intensity = daylightOn ? 3.6 : 0.25;
-    aptBedroomDayLight.intensity = daylightOn ? 2.5 : 0.2;
-    aptDressingDayLight.intensity = daylightOn ? 2.6 : 0.22;
-    aptKitchenDayLight.intensity = daylightOn ? 2.6 : 0.22;
-    aptBathDayLight.intensity = daylightOn ? 2.4 : 0.2;
+    aptLivingDayLight.intensity = daylightOn ? 3.6 : 0.0;
+    aptBedroomDayLight.intensity = daylightOn ? 2.5 : 0.0;
+    aptDressingDayLight.intensity = daylightOn ? 2.6 : 0.0;
+    aptKitchenDayLight.intensity = daylightOn ? 2.6 : 0.0;
+    aptBathDayLight.intensity = daylightOn ? 2.4 : 0.0;
+    if (daylightOn) {
+      interiorHemi.color.setHex(0xf8fafc);
+      interiorHemi.groundColor.setHex(0xcbd5e1);
+      interiorHemi.intensity = 1.05;
+    } else {
+      interiorHemi.color.setHex(0x3b4d7a);
+      interiorHemi.groundColor.setHex(0x0b1020);
+      interiorHemi.intensity = 0.14;
+    }
+    for (let i = 0; i < stairwellLights.length; i++) {
+      stairwellLights[i].intensity = daylightOn ? 2.3 : 0.3;
+    }
+    daylightPanelMat.color.setHex(daylightOn ? 0xf4f9ff : 0x0f172a);
+    glowWarmMat.color.setHex(daylightOn ? 0xfef3c7 : 0x161420);
     for (const f of daylightFixtures) f.visible = daylightOn;
     neonGarlandGroup.visible = neonGarlandOn;
-    neonGarlandLightA.intensity = neonGarlandOn ? 1.55 : 0;
-    neonGarlandLightB.intensity = neonGarlandOn ? 1.45 : 0;
+    neonGarlandLightA.intensity = neonGarlandOn ? (daylightOn ? 1.55 : 2.2) : 0;
+    neonGarlandLightB.intensity = neonGarlandOn ? (daylightOn ? 1.45 : 2.0) : 0;
+    plasmaGlowLight.intensity = daylightOn ? 1.1 : 1.75;
   };
 
   // =========================================================================
@@ -2651,9 +2874,9 @@ export function buildPlayerResidentialInteriorRig(
     { minX: 3.92, maxX: 6.2, minZ: -3.18, maxZ: -2.24, minY: 9.1, maxY: 11.4 },
     { minX: 5.56, maxX: 6.28, minZ: -2.0, maxZ: 0.08, minY: 9.1, maxY: 11.2 },
     { minX: 5.5, maxX: 6.24, minZ: 1.1, maxZ: 1.6, minY: 9.1, maxY: 11.0 },
-    // Stairwell void guardrails on upper landings
+    // Stairwell void guardrails on upper landings (leave Z=8.38 stairs open on Floors 2..3!)
     { minX: 1.52, maxX: 1.72, minZ: 2.1, maxZ: 8.42, minY: 2.9, maxY: 13.0 },
-    { minX: 1.52, maxX: 3.5, minZ: 8.28, maxZ: 8.48, minY: 2.9, maxY: 13.0 },
+    { minX: 1.52, maxX: 3.5, minZ: 8.28, maxZ: 8.48, minY: 9.2, maxY: 13.0 },
     { minX: 3.42, maxX: 3.58, minZ: 3.8, maxZ: 8.4, minY: 0, maxY: 9.5 },
   ];
 
@@ -2917,6 +3140,24 @@ export function buildPlayerResidentialInteriorRig(
         isOpen: recliner2.isOpen,
       };
     }
+    if (seatId === 'bed') {
+      return {
+        seatId: 'bed',
+        label: 'Люкс-кровать',
+        seatX: -5.02,
+        seatY: TOP_FLOOR_Y,
+        seatZ: -8.66,
+        seatYaw: -Math.PI / 2,
+        standX: -4.2,
+        standZ: -7.72,
+        recline01: 1.0,
+        onDesk: false,
+        isRecliner: false,
+        isOpen: bedBlanketOn,
+        isBed: true,
+        blanketOn: bedBlanketOn,
+      };
+    }
     return null;
   };
 
@@ -2928,6 +3169,18 @@ export function buildPlayerResidentialInteriorRig(
     audio: InteriorAudioCallbacks
   ): boolean => {
     if (currentY <= 8.8 || z >= 2.0) return false;
+    if (activeSeatId === 'bed' || (!activeSeatId && Math.hypot(x - -4.45, z - -8.8) < 1.85)) {
+      bedBlanketOn = !bedBlanketOn;
+      audio.onSmartHomeClick?.();
+      audio.onToast?.(
+        bedBlanketOn ? 'Вы укрылись тёплым одеялом' : 'Одеяло аккуратно сложено у ног'
+      );
+      return true;
+    }
+    if (!activeSeatId && Math.hypot(x - -5.4, z - -7.3) < 1.2) {
+      setSmartHomeSetting('allLightsOff', audio);
+      return true;
+    }
     if (activeSeatId === 'recliner1' || (!activeSeatId && Math.hypot(x - -0.68, z - -7.25) < 1.5)) {
       recliner1.isOpen = !recliner1.isOpen;
       audio.onSmartHomeClick?.();
@@ -2958,6 +3211,11 @@ export function buildPlayerResidentialInteriorRig(
     activeSeatId?: ApartmentSeatId | null
   ): string | null => {
     if (activeSeatId) {
+      if (activeSeatId === 'bed') {
+        return bedBlanketOn
+          ? '[E] Встать с кровати · [F] Откинуть одеяло'
+          : '[E] Встать с кровати · [F] Укрыться одеялом';
+      }
       if (activeSeatId === 'recliner1') {
         return recliner1.isOpen
           ? '[E] Встать с кресла · [F] Сложить обратно'
@@ -3009,12 +3267,16 @@ export function buildPlayerResidentialInteriorRig(
         if (x < -3.7 && z > -4.35 && z < 1.85) {
           return '[E] Гардероб и зеркало (кепки, одежда, смарт-часы, духи)';
         }
-        // 3. Bed + Nightstand Alarm
+        // 3. Bed + Nightstand Alarm & Night Light Switch
         if (Math.hypot(x - -5.4, z - -7.3) < 1.15) {
-          return '[E] Будильник у кровати';
+          return daylightOn
+            ? '[E] Будильник · [F] Выкл. весь свет (ночь)'
+            : '[E] Будильник · [F] Вкл. дневной свет';
         }
         if (Math.hypot(x - -4.3, z - -8.8) < 1.65) {
-          return '[E] Отдохнуть на люкс-кровати и сохранить (+25 HP)';
+          return bedBlanketOn
+            ? '[E] Лечь на кровать (+25 HP) · [F] Сложить одеяло'
+            : '[E] Лечь на кровать (+25 HP) · [F] Поправить одеяло';
         }
         // 4. Panoramic Window & Motorized Curtains
         if (Math.hypot(x - -2.4, z - -9.85) < 1.35) {
@@ -3103,12 +3365,34 @@ export function buildPlayerResidentialInteriorRig(
     recliner1Open: recliner1.isOpen,
     recliner2Open: recliner2.isOpen,
     plasmaMode,
+    bedBlanketOn,
   });
 
   const setSmartHomeSetting = (
     key: SmartHomeToggleKey,
     audio?: InteriorAudioCallbacks
   ): SmartHomeState => {
+    if (key === 'allLightsOff') {
+      const enterDarkNight = daylightOn;
+      daylightOn = !enterDarkNight;
+      if (enterDarkNight) {
+        neonGarlandOn = true;
+        setTvChannelDirect(0);
+        pcOn = false;
+        pcScreenMesh.visible = false;
+      } else {
+        pcOn = true;
+        pcScreenMesh.visible = true;
+      }
+      syncLightingState();
+      audio?.onSmartHomeClick?.();
+      audio?.onToast?.(
+        enterDarkNight
+          ? 'Ночной режим: свет выключен (остались гирлянды и плазменный шар)'
+          : 'Общий свет в пентхаусе включён'
+      );
+      return getSmartHomeState();
+    }
     if (key === 'daylightOn') {
       daylightOn = !daylightOn;
       syncLightingState();
@@ -3134,8 +3418,8 @@ export function buildPlayerResidentialInteriorRig(
     } else if (key === 'tvToggle') {
       tvChannel = (tvChannel + 1) % TV_CHANNEL_NAMES.length;
       tvBezelLedMat.color.setHex(tvChannel === 0 ? 0xef4444 : 0x38bdf8);
-      const tvColors = [0x000000, 0xec4899, 0x38bdf8, 0xfbbf24, 0xa855f7];
-      tvAmbientLight.color.setHex(tvColors[tvChannel]);
+      const tvColors = [0x000000, 0xec4899, 0x38bdf8, 0xfbbf24, 0xa855f7, 0x38bdf8];
+      tvAmbientLight.color.setHex(tvColors[tvChannel] ?? 0x38bdf8);
       tvAmbientLight.intensity = tvChannel === 0 ? 0 : 1.55;
       drawTvScreen(performance.now() * 0.001);
       audio?.onSmartHomeClick?.();
@@ -3234,9 +3518,9 @@ export function buildPlayerResidentialInteriorRig(
           return { action: 'handled' };
         }
         if (Math.hypot(x - -4.3, z - -8.8) < 1.65) {
-          audio.onHeal?.(25, 'Вы отдохнули в люкс-спальне (+25 HP)');
+          audio.onHeal?.(25, 'Вы прилегли отдохнуть в люкс-спальне (+25 HP)');
           audio.onSaveHomeProgress?.();
-          return { action: 'handled' };
+          return { action: 'toggle_sit', seatId: 'bed' };
         }
         if (Math.hypot(x - -2.4, z - -9.85) < 1.35) {
           setSmartHomeSetting('curtainsOpen', audio);
@@ -3394,7 +3678,19 @@ export function buildPlayerResidentialInteriorRig(
     curtainLeftGroup.scale.x = curtainScaleX;
     curtainRightGroup.scale.x = curtainScaleX;
 
-    // 3. Unfolding Rounded Italian Leather Recliners (Armchair <-> Lounger/Bed)
+    // 3. Unfolding Rounded Italian Leather Recliners & Animated Bed Blanket (`одеяло`)
+    bedBlanketFrac = THREE.MathUtils.damp(bedBlanketFrac, bedBlanketOn ? 1 : 0, 6.2, dt);
+    bedBlanketGroup.position.set(
+      THREE.MathUtils.lerp(-4.38, -4.88, bedBlanketFrac),
+      TOP_FLOOR_Y + THREE.MathUtils.lerp(0.615, 0.675, bedBlanketFrac),
+      -9.1
+    );
+    bedBlanketGroup.scale.set(
+      THREE.MathUtils.lerp(0.38, 1.06, bedBlanketFrac),
+      THREE.MathUtils.lerp(0.95, 1.18, bedBlanketFrac),
+      THREE.MathUtils.lerp(1.0, 1.02, bedBlanketFrac)
+    );
+
     for (const rec of [recliner1, recliner2]) {
       rec.openFrac = THREE.MathUtils.damp(rec.openFrac, rec.isOpen ? 1 : 0, 6.5, dt);
       rec.backPivot.rotation.x = THREE.MathUtils.lerp(-0.14, -1.02, rec.openFrac);

@@ -556,14 +556,32 @@ export type PlayerShirtId =
   | 'red'
   | 'blue'
   | 'green'
-  | 'yellow';
+  | 'yellow'
+  | 'hoodie_black'
+  | 'hoodie_gray'
+  | 'hoodie_red'
+  | 'polo_white'
+  | 'polo_navy'
+  | 'polo_black'
+  | 'jacket_bomber'
+  | 'jacket_leather'
+  | 'suit_black'
+  | 'suit_navy'
+  | 'suit_charcoal';
 
 export type PlayerPantsId =
   | 'moto'
   | 'sport_black'
   | 'sport_gray'
   | 'sport_white'
-  | 'sport_navy';
+  | 'sport_navy'
+  | 'shorts_black'
+  | 'shorts_gray'
+  | 'shorts_beige'
+  | 'shorts_navy'
+  | 'trousers_black'
+  | 'trousers_navy'
+  | 'trousers_charcoal';
 
 export type PlayerHatId =
   | 'moto_helmet'
@@ -714,9 +732,10 @@ export const PLAYER_SHIRTS: ReadonlyArray<WardrobeOptionSpec<PlayerShirtId>> = [
   {
     id: 'white',
     name: 'Белая футболка',
-    subtitle: 'Плотный люкс-хлопок · Snow White',
+    subtitle: 'Плотный хлопок · White',
     swatchHex: '#f8fafc',
     accentHex: '#cbd5e1',
+    kind: 'tshirt',
   },
   {
     id: 'black',
@@ -724,72 +743,226 @@ export const PLAYER_SHIRTS: ReadonlyArray<WardrobeOptionSpec<PlayerShirtId>> = [
     subtitle: 'Минимализм · Jet Black',
     swatchHex: '#111827',
     accentHex: '#475569',
+    kind: 'tshirt',
   },
   {
     id: 'red',
     name: 'Красная футболка',
-    subtitle: 'Спорт-крой · Crimson Red',
+    subtitle: 'Спорт-крой · Crimson',
     swatchHex: '#dc2626',
     accentHex: '#fca5a5',
+    kind: 'tshirt',
   },
   {
     id: 'blue',
     name: 'Синяя футболка',
-    subtitle: 'Океан Майами · Electric Blue',
+    subtitle: 'Океан · Electric Blue',
     swatchHex: '#2563eb',
     accentHex: '#93c5fd',
+    kind: 'tshirt',
   },
   {
     id: 'green',
     name: 'Зелёная футболка',
-    subtitle: 'Изумрудный кэжуал · Emerald',
+    subtitle: 'Кэжуал · Emerald',
     swatchHex: '#16a34a',
     accentHex: '#86efac',
+    kind: 'tshirt',
   },
   {
     id: 'yellow',
     name: 'Жёлтая футболка',
-    subtitle: 'Калифорния · Solar Yellow',
+    subtitle: 'Калифорния · Solar',
     swatchHex: '#eab308',
     accentHex: '#fef08a',
+    kind: 'tshirt',
+  },
+  {
+    id: 'polo_white',
+    name: 'Поло Classic White',
+    subtitle: 'Воротник · пуговицы',
+    swatchHex: '#f8fafc',
+    accentHex: '#1e3a8a',
+    kind: 'polo',
+  },
+  {
+    id: 'polo_navy',
+    name: 'Поло Yacht Navy',
+    subtitle: 'Воротник · Тёмно-синее',
+    swatchHex: '#1e3a8a',
+    accentHex: '#e2e8f0',
+    kind: 'polo',
+  },
+  {
+    id: 'polo_black',
+    name: 'Поло Onyx Gold',
+    subtitle: 'Воротник · золотой кант',
+    swatchHex: '#111827',
+    accentHex: '#d4af37',
+    kind: 'polo',
+  },
+  {
+    id: 'hoodie_black',
+    name: 'Худи Graphite Hood',
+    subtitle: 'С капюшоном · Чёрное',
+    swatchHex: '#18181b',
+    accentHex: '#38bdf8',
+    kind: 'hoodie',
+  },
+  {
+    id: 'hoodie_gray',
+    name: 'Худи Heather Gray',
+    subtitle: 'С капюшоном · Серое',
+    swatchHex: '#64748b',
+    accentHex: '#f8fafc',
+    kind: 'hoodie',
+  },
+  {
+    id: 'hoodie_red',
+    name: 'Худи Crimson Street',
+    subtitle: 'С капюшоном · Красное',
+    swatchHex: '#b91c1c',
+    accentHex: '#18181b',
+    kind: 'hoodie',
+  },
+  {
+    id: 'jacket_bomber',
+    name: 'Куртка Бомбер Olive',
+    subtitle: 'Молния · белая майка',
+    swatchHex: '#36453b',
+    accentHex: '#e2e8f0',
+    kind: 'jacket',
+  },
+  {
+    id: 'jacket_leather',
+    name: 'Кожаная куртка Noir',
+    subtitle: 'Классика · молния хром',
+    swatchHex: '#171717',
+    accentHex: '#94a3b8',
+    kind: 'jacket',
+  },
+  {
+    id: 'suit_black',
+    name: 'Костюм-тройка Noir',
+    subtitle: 'Пиджак · жилет · галстук',
+    swatchHex: '#0f172a',
+    accentHex: '#e11d48',
+    kind: 'suit',
+  },
+  {
+    id: 'suit_navy',
+    name: 'Костюм-тройка Royal Navy',
+    subtitle: 'Пиджак · жилет · галстук',
+    swatchHex: '#172554',
+    accentHex: '#38bdf8',
+    kind: 'suit',
+  },
+  {
+    id: 'suit_charcoal',
+    name: 'Костюм-тройка Milano Grey',
+    subtitle: 'Пиджак · жилет · галстук',
+    swatchHex: '#334155',
+    accentHex: '#d4af37',
+    kind: 'suit',
   },
   {
     id: 'moto',
     name: 'Мотокуртка GP',
-    subtitle: 'Карбон, титан и перфорированная кожа',
+    subtitle: 'Карбон, титан и кожа',
     swatchHex: '#1e293b',
     accentHex: '#e11d48',
+    kind: 'moto',
   },
 ];
 
 export const PLAYER_PANTS: ReadonlyArray<WardrobeOptionSpec<PlayerPantsId>> = [
   {
     id: 'sport_black',
-    name: 'Чёрные спортивные штаны',
-    subtitle: 'Джоггеры · белый лампас',
+    name: 'Чёрные джоггеры',
+    subtitle: 'Штаны · белый лампас',
     swatchHex: '#111827',
     accentHex: '#f8fafc',
+    kind: 'joggers',
   },
   {
     id: 'sport_gray',
-    name: 'Серые спортивные джоггеры',
-    subtitle: 'Мягкий трикотаж · Heather Slate',
+    name: 'Серые джоггеры',
+    subtitle: 'Трикотаж · Slate',
     swatchHex: '#64748b',
     accentHex: '#e2e8f0',
+    kind: 'joggers',
   },
   {
     id: 'sport_white',
-    name: 'Белоснежные спортивные штаны',
-    subtitle: 'Люкс-силуэт · Pure White',
+    name: 'Белые джоггеры',
+    subtitle: 'Люкс-силуэт · White',
     swatchHex: '#f1f5f9',
     accentHex: '#38bdf8',
+    kind: 'joggers',
   },
   {
     id: 'sport_navy',
-    name: 'Тёмно-синие спортивные штаны',
-    subtitle: 'Клубный фит · Deep Navy',
+    name: 'Синие джоггеры',
+    subtitle: 'Клубный фит · Navy',
     swatchHex: '#1e3a8a',
     accentHex: '#60a5fa',
+    kind: 'joggers',
+  },
+  {
+    id: 'shorts_black',
+    name: 'Чёрные шорты',
+    subtitle: 'Шорты · летний кэжуал',
+    swatchHex: '#111827',
+    accentHex: '#475569',
+    kind: 'shorts',
+  },
+  {
+    id: 'shorts_gray',
+    name: 'Серые шорты',
+    subtitle: 'Шорты · Heather Gray',
+    swatchHex: '#64748b',
+    accentHex: '#e2e8f0',
+    kind: 'shorts',
+  },
+  {
+    id: 'shorts_beige',
+    name: 'Бежевые чинос-шорты',
+    subtitle: 'Шорты · Sand Beige',
+    swatchHex: '#d6c3a5',
+    accentHex: '#78716c',
+    kind: 'shorts',
+  },
+  {
+    id: 'shorts_navy',
+    name: 'Тёмно-синие шорты',
+    subtitle: 'Шорты · Resort Navy',
+    swatchHex: '#1e3a8a',
+    accentHex: '#93c5fd',
+    kind: 'shorts',
+  },
+  {
+    id: 'trousers_black',
+    name: 'Брюки классик Noir',
+    subtitle: 'Под костюм-тройку · стрелки',
+    swatchHex: '#0f172a',
+    accentHex: '#334155',
+    kind: 'trousers',
+  },
+  {
+    id: 'trousers_navy',
+    name: 'Брюки классик Navy',
+    subtitle: 'Под костюм-тройку · Navy',
+    swatchHex: '#172554',
+    accentHex: '#3b82f6',
+    kind: 'trousers',
+  },
+  {
+    id: 'trousers_charcoal',
+    name: 'Брюки Milano Grey',
+    subtitle: 'Под костюм-тройку · Серые',
+    swatchHex: '#334155',
+    accentHex: '#94a3b8',
+    kind: 'trousers',
   },
   {
     id: 'moto',
@@ -797,6 +970,7 @@ export const PLAYER_PANTS: ReadonlyArray<WardrobeOptionSpec<PlayerPantsId>> = [
     subtitle: 'Защита коленей · спорт-крой',
     swatchHex: '#0f172a',
     accentHex: '#e11d48',
+    kind: 'moto',
   },
 ];
 

@@ -28,8 +28,10 @@ import type {
  * dynamic road obstacles, and runs the 8-step transit loop.
  * ============================================================================ */
 
+export type PublicTransitProfessionId = 'marshrutka_driver' | 'tram_driver' | 'trolleybus_driver';
+
 export interface PublicTransitRoleConfig {
-  professionId: 'marshrutka_driver' | 'tram_driver' | 'trolleybus_driver';
+  professionId: PublicTransitProfessionId;
   category: 'marshrutka' | 'tram' | 'trolley';
   vehicleId: string;
   title: string;
@@ -647,25 +649,35 @@ export function createActiveTransitShift(
   parkedBikeZ: number,
   parkedBikeYaw: number,
   spawnX: number,
-  spawnZ: number
+  spawnZ: number,
+  professionId: PublicTransitProfessionId = 'marshrutka_driver'
 ): ActiveTransitShiftState {
-  const route = getTransitRouteById(routeId) ?? TRANSIT_ROUTES.find((r) => r.category === 'marshrutka')!;
-  const cfg = PUBLIC_TRANSIT_CONFIGS.marshrutka_driver;
+  const cfg = PUBLIC_TRANSIT_CONFIGS[professionId] ?? PUBLIC_TRANSIT_CONFIGS.marshrutka_driver;
+  const targetCategory =
+    professionId === 'tram_driver'
+      ? 'tram'
+      : professionId === 'trolleybus_driver'
+        ? 'trolleybus'
+        : 'marshrutka';
+  const route =
+    getTransitRouteById(routeId) ??
+    TRANSIT_ROUTES.find((r) => r.category === targetCategory) ??
+    TRANSIT_ROUTES.find((r) => r.category === 'marshrutka')!;
   const stops = generateRouteStops(route, spawnX, spawnZ);
   const routePathPoints = generateRoutePathPoints(route, stops);
   const obstacles = generateRouteObstacles(route, stops);
   const now = Date.now();
   const baseRouteCredits = route.legs
     ? stops.length >= 8
-      ? 165
-      : 145
+      ? Math.round(cfg.baseRouteCredits * 1.9)
+      : Math.round(cfg.baseRouteCredits * 1.7)
     : route.spanBlocks === 6
-      ? 115
+      ? Math.round(cfg.baseRouteCredits * 1.35)
       : cfg.baseRouteCredits;
 
   return {
     shiftId: `shift_${route.id}_${now}`,
-    professionId: 'marshrutka_driver',
+    professionId: cfg.professionId,
     routeId: route.id,
     routeNumber: route.number,
     routeTitle: `${route.terminalA} — ${route.terminalB}`,
@@ -743,7 +755,8 @@ export function updateActiveTransitShift(
   dt: number,
   hadCrashThisFrame: boolean,
   fastBoardingSkillLevel = 0,
-  stopExchangeStatus?: StopExchangeProgressInput
+  stopExchangeStatus?: StopExchangeProgressInput,
+  harshBrakePenalty = 0
 ): TransitTickOutcome {
   const cfg = PUBLIC_TRANSIT_CONFIGS[shift.professionId];
   const curIdx = shift.currentStopIndex;
@@ -777,6 +790,8 @@ export function updateActiveTransitShift(
   if (hadCrashThisFrame) {
     nextSmoothness = Math.max(20, nextSmoothness - 9);
     nextCollisionCount += 1;
+  } else if (harshBrakePenalty > 0) {
+    nextSmoothness = Math.max(20, nextSmoothness - harshBrakePenalty);
   } else if (Math.abs(speedKmh) > 5 && nextSmoothness < 100) {
     nextSmoothness = Math.min(100, nextSmoothness + dt * 0.25);
   }

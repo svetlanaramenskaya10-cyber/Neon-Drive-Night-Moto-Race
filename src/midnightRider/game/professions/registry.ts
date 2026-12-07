@@ -87,6 +87,48 @@ export const VEHICLE_CATALOG: Record<string, Vehicle> = {
     collisionHalfLength: 5.5,
     description: 'Низкопольный городской троллейбус (следующий этап расширения).',
   },
+  taxi_econ: {
+    id: 'taxi_econ',
+    kind: 'car',
+    title: 'Такси «Эконом»',
+    chassisId: 'taxi_econ',
+    seats: 4,
+    passengerCapacity: 3,
+    maxSpeedKmh: 162,
+    accelFactor: 0.78,
+    steerFactor: 0.94,
+    collisionHalfWidth: 0.96,
+    collisionHalfLength: 2.38,
+    description: 'Юркий жёлтый городской седан с таксометром для быстрых заказов по районам.',
+  },
+  taxi_cab: {
+    id: 'taxi_cab',
+    kind: 'car',
+    title: 'Такси «Комфорт»',
+    chassisId: 'taxi_cab',
+    seats: 4,
+    passengerCapacity: 3,
+    maxSpeedKmh: 178,
+    accelFactor: 0.86,
+    steerFactor: 0.98,
+    collisionHalfWidth: 0.98,
+    collisionHalfLength: 2.45,
+    description: 'Белый комфортный седан класса «Комфорт» с мягкой подвеской и плавным ходом.',
+  },
+  taxi_biz: {
+    id: 'taxi_biz',
+    kind: 'car',
+    title: 'Такси «Бизнес VIP»',
+    chassisId: 'taxi_biz',
+    seats: 4,
+    passengerCapacity: 3,
+    maxSpeedKmh: 204,
+    accelFactor: 0.96,
+    steerFactor: 1.02,
+    collisionHalfWidth: 1.0,
+    collisionHalfLength: 2.54,
+    description: 'Чёрный представительский седан VIP-класса для ночных трансферов и деловых гостей.',
+  },
 };
 
 export const SKILL_CATALOG: ReadonlyArray<Skill> = [
@@ -126,6 +168,24 @@ export const SKILL_CATALOG: ReadonlyArray<Skill> = [
     xpCostPerLevel: 160,
     effectPerLevelPct: 12,
   },
+  {
+    id: 'taxi_city_tariff',
+    professionId: 'taxi_driver',
+    title: 'Городской навигатор',
+    description: 'Повышает тариф по счётчику и чаевые за поездки с высоким рейтингом.',
+    maxLevel: 5,
+    xpCostPerLevel: 135,
+    effectPerLevelPct: 8,
+  },
+  {
+    id: 'taxi_smooth_suspension',
+    professionId: 'taxi_driver',
+    title: 'Мягкая подвеска',
+    description: 'Снижает потерю комфорта пассажиров при резких торможениях и неровностях.',
+    maxLevel: 5,
+    xpCostPerLevel: 150,
+    effectPerLevelPct: 10,
+  },
 ];
 
 export const BUSINESS_CATALOG: ReadonlyArray<Business> = [
@@ -152,6 +212,18 @@ export const BUSINESS_CATALOG: ReadonlyArray<Business> = [
     unlocked: false,
     level: 1,
     passiveIncomePerMin: 16,
+  },
+  {
+    id: 'taxi_fleet_hq',
+    professionId: 'taxi_driver',
+    title: 'Таксопарк «Ночное Солнце»',
+    description: 'Диспетчерская премиального такси с приоритетом на Бизнес VIP и ночные трансферы.',
+    districtLabel: 'Центральный вокзал',
+    unlockCostCredits: 2100,
+    requiredProfessionLevel: 3,
+    unlocked: false,
+    level: 1,
+    passiveIncomePerMin: 18,
   },
   {
     id: 'cafe_network_city',
@@ -281,7 +353,22 @@ export const PROFESSION_REGISTRY: ReadonlyArray<Profession> = [
   ),
 
   // === ПЕРЕВОЗКИ, ОБУЧЕНИЕ И ГОНКИ ===
-  future('taxi_driver', 'Таксист', 'Таксист', 'transport', 'Перевозки', 'taxi_dispatch', 'Ночной развоз жителей города от клубов, ресторанов и вокзалов.', '#eab308', 'Стоянки такси у проспекта', 'plaza', 10, 280),
+  future(
+    'taxi_driver',
+    'Таксист',
+    'Таксист',
+    'transport',
+    'Перевозки',
+    'taxi_dispatch',
+    'Ночные заказы такси на 3D-седанах Эконом, Комфорт и Бизнес VIP: подача к клиенту, посадка NPC, таксометр и оценка комфорта.',
+    '#eab308',
+    'Служба такси, вокзал, аэропорт и отели',
+    'plaza',
+    0,
+    340,
+    ['taxi_econ', 'taxi_cab', 'taxi_biz'],
+    'active'
+  ),
   future('driving_instructor', 'Тренер по вождению', 'Автоинструктор', 'transport', 'Обучение', 'taxi_dispatch', 'Обучение курсантов городскому вождению, парковке и проезду перекрёстков.', '#38bdf8', 'Площадка автошколы', 'plaza', 15, 230),
   future('racer', 'Уличный гонщик', 'Гонщик', 'transport', 'Спорт и гонки', 'emergency_response', 'Официальные ночные спринты и тайм-триалы между районами мегаполиса.', '#c084fc', 'Стартовая арка на проспекте', 'venue', 30, 420),
 
@@ -390,11 +477,13 @@ export function createDefaultCareerSaveData(
     activeProfessionId: 'pizza_courier',
     activeMission: null,
     activeTransitShift: null,
+    activeTaxiOrder: null,
     progressByProfession: createDefaultProgressByProfession(),
     reputation: createDefaultReputation(),
     skillLevels,
     businesses,
     history: [],
+    claimedMissionIds: [],
     updatedAt: Date.now(),
   };
 }
@@ -493,11 +582,20 @@ export function sanitizeCareerSaveData(raw?: Partial<SaveData> | null): SaveData
     activeMission: raw.activeMission && typeof raw.activeMission === 'object' ? raw.activeMission : null,
     activeTransitShift:
       raw.activeTransitShift && typeof raw.activeTransitShift === 'object' ? raw.activeTransitShift : null,
+    activeTaxiOrder:
+      raw.activeTaxiOrder && typeof raw.activeTaxiOrder === 'object' ? raw.activeTaxiOrder : null,
     progressByProfession: progress,
     reputation,
     skillLevels,
     businesses,
     history: Array.isArray(raw.history) ? raw.history.slice(0, 40) : [],
+    claimedMissionIds: Array.isArray(raw.claimedMissionIds)
+      ? Array.from(
+          new Set(
+            raw.claimedMissionIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
+          )
+        ).slice(-120)
+      : [],
     legacyPizzaMirror: raw.legacyPizzaMirror ?? null,
     updatedAt: typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : Date.now(),
   };

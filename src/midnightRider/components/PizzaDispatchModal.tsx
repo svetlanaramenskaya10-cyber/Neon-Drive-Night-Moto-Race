@@ -111,7 +111,7 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/75 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/80">
       <div className="w-full max-w-2xl max-h-[88vh] flex flex-col rounded-xl bg-[#0b0e18] border border-orange-400/40 shadow-2xl text-slate-100 overflow-hidden">
         {/* Top Modal Header */}
         <div className="flex items-start justify-between gap-3 px-4 py-3.5 bg-[#121728] border-b border-white/10">
@@ -217,7 +217,7 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
                     onClick={onAbandonOrder}
                     className="px-2.5 py-1 rounded bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-xs text-rose-200 font-semibold whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Отменить текущий
+                    Отказаться
                   </button>
                 </div>
               )}
@@ -232,6 +232,7 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
                       { id: 'express', label: 'Срочные' },
                       { id: 'night', label: 'Ночные' },
                       { id: 'bad_weather', label: 'Непогода' },
+                      { id: 'far_district', label: 'Дальний район' },
                     ] as const
                   ).map((f) => (
                     <button
@@ -297,7 +298,9 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
                                       ? 'bg-sky-500/20 border border-sky-400/40 text-sky-200'
                                       : offer.type === 'night'
                                         ? 'bg-indigo-500/20 border border-indigo-400/40 text-indigo-200'
-                                        : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
+                                        : offer.type === 'far_district'
+                                          ? 'bg-purple-500/20 border border-purple-400/40 text-purple-200'
+                                          : 'bg-emerald-500/20 border border-emerald-400/40 text-emerald-200'
                               }`}
                             >
                               {offer.isAgencyVip ? 'VIP Службы' : meta.shortLabel}
@@ -376,6 +379,12 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
                           <span className="inline-flex items-center gap-1 text-rose-300">
                             <Zap className="w-3 h-3" />
                             Жёсткий таймер
+                          </span>
+                        )}
+                        {offer.type === 'far_district' && (
+                          <span className="inline-flex items-center gap-1 text-purple-300">
+                            <MapPin className="w-3 h-3" />
+                            Дальний район · ×1.75 ставка
                           </span>
                         )}
                         {offer.requiresWeather === 'rain' && (
@@ -574,9 +583,9 @@ export const PizzaDispatchModal: React.FC<PizzaDispatchModalProps> = ({
           {activeTab === 'points' && (
             <div className="space-y-3">
               {/* Breakdown by order type */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                 {(
-                  ['standard', 'express', 'night', 'bad_weather'] as PizzaOrderType[]
+                  ['standard', 'express', 'night', 'bad_weather', 'far_district'] as PizzaOrderType[]
                 ).map((t) => (
                   <div
                     key={t}

@@ -2,11 +2,14 @@ import React, { useMemo, useState } from 'react';
 import {
   Briefcase,
   Bus,
+  CarTaxiFront,
   CheckCircle2,
   Compass,
+  History,
   Lock,
   MapPin,
   Pizza,
+  RotateCcw,
   Shuffle,
   Sparkles,
   Star,
@@ -14,6 +17,7 @@ import {
   TrendingUp,
   UserCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import {
   BUSINESS_CATALOG,
@@ -26,16 +30,18 @@ import {
   VEHICLE_CATALOG,
 } from '../game/professions/registry';
 import {
-  generateMarshrutkaJobs,
-  generatePizzaJobsFromOffers,
   generateRandomProfessionJob,
+  getAvailableJobsForProfession,
+  PROFESSION_TEMPLATE_CONFIGS,
 } from '../game/professions/jobEngine';
 import type {
+  CompletedMissionHistoryItem,
   Job,
   Profession,
   ProfessionCategory,
   ProfessionId,
   SaveData,
+  TaxiOrderOffer,
 } from '../game/professions/types';
 import type { PizzaOrderOffer, PizzaProfessionState } from '../game/pizzaDelivery';
 import type { WeatherPreset } from '../game/types';
@@ -47,6 +53,7 @@ interface ProfessionsHubModalProps {
   careerState: SaveData;
   pizzaState: PizzaProfessionState;
   pizzaOffers: PizzaOrderOffer[];
+  taxiOffers?: TaxiOrderOffer[];
   playerCredits: number;
   playerWorldX: number;
   playerWorldZ: number;
@@ -57,7 +64,10 @@ interface ProfessionsHubModalProps {
   onSelectProfession: (id: ProfessionId) => void;
   onAcceptPizzaOffer: (offerId: string) => void;
   onStartMarshrutkaRoute: (routeId: string) => void;
+  onAcceptTaxiOffer: (offerId: string, job?: Job) => void;
+  onOpenTaxiDispatch?: () => void;
   onStartRandomJob: (job: Job) => void;
+  onReplayHistoryItem: (item: CompletedMissionHistoryItem) => void;
   onCancelActiveMission: () => void;
   onUpgradeSkill: (skillId: string) => void;
   onNavigateToStart: (professionId: ProfessionId) => void;
@@ -69,6 +79,7 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
   careerState,
   pizzaState,
   pizzaOffers,
+  taxiOffers,
   playerCredits,
   playerWorldX,
   playerWorldZ,
@@ -79,12 +90,16 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
   onSelectProfession,
   onAcceptPizzaOffer,
   onStartMarshrutkaRoute,
+  onAcceptTaxiOffer,
+  onOpenTaxiDispatch,
   onStartRandomJob,
+  onReplayHistoryItem,
   onCancelActiveMission,
   onUpgradeSkill,
   onNavigateToStart,
 }) => {
   const [category, setCategory] = useState<ProfessionCategory | 'all'>('all');
+  const [rightTab, setRightTab] = useState<'jobs' | 'history'>('jobs');
   const [selectedProfId, setSelectedProfId] = useState<ProfessionId>(
     initialProfessionId || careerState.activeProfessionId || 'pizza_courier'
   );
@@ -95,34 +110,52 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
     [selectedProfId]
   );
 
+  const isPlayableProf = (p: Profession): boolean =>
+    p.status === 'active' || Boolean(PROFESSION_TEMPLATE_CONFIGS[p.id]);
+
+  const playableCount = useMemo(
+    () => PROFESSION_REGISTRY.filter((p) => isPlayableProf(p)).length,
+    []
+  );
+  const plannedCount = PROFESSION_REGISTRY.length - playableCount;
+
   const filteredProfessions = useMemo(() => {
     const base =
       category === 'all'
         ? PROFESSION_REGISTRY
         : PROFESSION_REGISTRY.filter((p) => p.category === category);
     return [...base].sort((a, b) => {
-      if (a.status !== b.status) return a.status === 'active' ? -1 : 1;
+      const pa = isPlayableProf(a);
+      const pb = isPlayableProf(b);
+      if (pa !== pb) return pa ? -1 : 1;
       return a.minCityReputation - b.minCityReputation;
     });
   }, [category]);
 
-  const profJobs = useMemo<Job[]>(() => {
-    if (selectedProf.id === 'pizza_courier') {
-      return generatePizzaJobsFromOffers(pizzaOffers, playerWorldX, playerWorldZ);
-    }
-    if (selectedProf.id === 'marshrutka_driver') {
-      return generateMarshrutkaJobs(playerWorldX, playerWorldZ);
-    }
-    const preview = generateRandomProfessionJob(
+  const profJobs = useMemo<Job[]>(
+    () =>
+      getAvailableJobsForProfession(selectedProf.id, {
+        playerWorldX,
+        playerWorldZ,
+        pizzaOffers,
+        taxiOffers,
+        careerState,
+        pizzaState,
+        weather: weatherPreset,
+        seedOffset: randomSeed,
+      }),
+    [
       selectedProf.id,
+      pizzaOffers,
+      taxiOffers,
+      careerState,
       playerWorldX,
       playerWorldZ,
       pizzaState,
       weatherPreset,
-      randomSeed
-    );
-    return preview ? [preview] : [];
-  }, [selectedProf.id, pizzaOffers, playerWorldX, playerWorldZ, pizzaState, weatherPreset, randomSeed]);
+      randomSeed,
+    ]
+  );
 
   const randomJob = useMemo<Job | null>(
     () =>
@@ -146,7 +179,10 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
   const primaryVehicle = VEHICLE_CATALOG[selectedProf.vehicleIds[0] || 'player_superbike'];
   const activeMission = careerState.activeMission;
   const activeTransitShift = careerState.activeTransitShift;
-  const hasAnyActiveJob = Boolean(activeMission || activeTransitShift || pizzaState.activeOrder);
+  const activeTaxiOrder = careerState.activeTaxiOrder;
+  const hasAnyActiveJob = Boolean(
+    activeMission || activeTransitShift || activeTaxiOrder || pizzaState.activeOrder
+  );
 
   const handleChooseProf = (id: ProfessionId) => {
     setSelectedProfId(id);
@@ -224,9 +260,11 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                 Активное задание:{' '}
                 {activeTransitShift
                   ? `Маршрут ${activeTransitShift.routeNumber} (${activeTransitShift.routeTitle})`
-                  : pizzaState.activeOrder
-                    ? `${pizzaState.activeOrder.pizzaTitle} (${pizzaState.activeOrder.clientName})`
-                    : activeMission?.title}
+                  : activeTaxiOrder
+                    ? `Такси (${activeTaxiOrder.tierLabel}): ${activeTaxiOrder.pickupLabel} → ${activeTaxiOrder.dropoffLabel}`
+                    : pizzaState.activeOrder
+                      ? `${pizzaState.activeOrder.pizzaTitle} (${pizzaState.activeOrder.clientName})`
+                      : activeMission?.title}
               </span>
             </div>
             <button
@@ -245,12 +283,12 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
           <div className="lg:col-span-5 border-b lg:border-b-0 lg:border-r border-white/10 overflow-y-auto p-3 sm:p-4 space-y-2 bg-[#060913]">
             <div className="flex items-center justify-between text-[11px] uppercase tracking-wider text-slate-400 px-1 pb-1">
               <span>Профессии города ({filteredProfessions.length})</span>
-              <span>Доступно: 2 · В плане: 30</span>
+              <span>Доступно: {playableCount} · В плане: {plannedCount}</span>
             </div>
 
             {filteredProfessions.map((prof) => {
               const isSelected = prof.id === selectedProf.id;
-              const isActiveRole = prof.status === 'active';
+              const isActiveRole = isPlayableProf(prof);
               const prog = careerState.progressByProfession[prof.id];
               const rep = careerState.reputation.byProfession[prof.id] ?? 0;
 
@@ -313,6 +351,8 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                   <div className="flex items-center gap-2">
                     {selectedProf.id === 'pizza_courier' ? (
                       <Pizza className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
+                    ) : selectedProf.id === 'taxi_driver' ? (
+                      <CarTaxiFront className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
                     ) : selectedProf.category === 'transit' ? (
                       <Bus className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
                     ) : (
@@ -349,7 +389,7 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                   <div className="text-[10px] text-slate-400 uppercase">Репутация</div>
                   <div className="text-sm font-bold text-amber-300 mt-0.5">
                     {profRep}
-                    {selectedProf.id === 'marshrutka_driver' && (
+                    {(selectedProf.id === 'marshrutka_driver' || selectedProf.id === 'taxi_driver') && (
                       <span className="block text-[10px] font-sans font-normal text-amber-200/80">
                         {getDriverReputationTierLabel(profRep)}
                       </span>
@@ -381,8 +421,117 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
               </div>
             </div>
 
-            {/* Universal Job Board / Random Route */}
-            {selectedProf.status === 'active' ? (
+            {/* Right Pane Sub-Navigation: Jobs vs History & Replay */}
+            <div className="flex items-center gap-2 border-b border-white/10 pb-2.5">
+              <button
+                type="button"
+                onClick={() => setRightTab('jobs')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  rightTab === 'jobs'
+                    ? 'bg-cyan-500/20 border border-cyan-400 text-cyan-200'
+                    : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>Задания и маршруты</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRightTab('history')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                  rightTab === 'history'
+                    ? 'bg-amber-400/20 border border-amber-400 text-amber-200'
+                    : 'bg-white/5 border border-white/10 text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <History className="w-3.5 h-3.5" />
+                <span>История и повтор ({careerState.history.length})</span>
+              </button>
+            </div>
+
+            {rightTab === 'history' ? (
+              <div className="space-y-2.5">
+                {careerState.history.length === 0 ? (
+                  <div className="p-4 rounded-xl bg-[#0c1224] border border-white/10 text-xs text-slate-400">
+                    История пока пуста. Выполните или примите первое задание профессии — здесь появится журнал результатов с кнопкой «Повторить».
+                  </div>
+                ) : (
+                  careerState.history.map((item) => {
+                    const profMeta = getProfessionById(item.professionId);
+                    const statusLabel =
+                      item.status === 'completed'
+                        ? 'Задание выполнено'
+                        : item.status === 'failed'
+                          ? 'Задание провалено'
+                          : 'Отменено';
+                    const statusColor =
+                      item.status === 'completed'
+                        ? 'text-emerald-300'
+                        : item.status === 'failed'
+                          ? 'text-rose-300'
+                          : 'text-slate-400';
+
+                    return (
+                      <div
+                        key={item.missionId}
+                        className="p-3.5 rounded-xl bg-[#0c1224] border border-white/12 flex flex-wrap items-center justify-between gap-3"
+                      >
+                        <div className="min-w-0 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            {item.status === 'completed' ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            ) : (
+                              <XCircle
+                                className={`w-3.5 h-3.5 shrink-0 ${
+                                  item.status === 'failed' ? 'text-rose-400' : 'text-slate-400'
+                                }`}
+                              />
+                            )}
+                            <span className={`font-bold ${statusColor}`}>{statusLabel}</span>
+                            <span className="text-slate-500">·</span>
+                            <span className="font-semibold" style={{ color: profMeta.accentHex }}>
+                              {profMeta.shortTitle}
+                            </span>
+                          </div>
+                          <div className="text-sm font-bold text-white truncate">{item.title}</div>
+                          {item.failReason && (
+                            <div className="text-[11px] text-rose-300 truncate">{item.failReason}</div>
+                          )}
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num tabular-nums text-slate-300">
+                            <span className="text-amber-300">
+                              Награда: +{formatUsd(item.moneyCredits)}
+                            </span>
+                            <span className="text-cyan-300">
+                              Опыт профессии: +{item.professionXp} XP
+                            </span>
+                            <span
+                              className={
+                                item.reputationDelta >= 0 ? 'text-emerald-300' : 'text-rose-400'
+                              }
+                            >
+                              Репутация:{' '}
+                              {item.reputationDelta >= 0
+                                ? `+${item.reputationDelta}`
+                                : item.reputationDelta}
+                            </span>
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={hasAnyActiveJob}
+                          onClick={() => onReplayHistoryItem(item)}
+                          className="min-h-[38px] px-3.5 py-1.5 rounded-lg bg-amber-400 hover:bg-amber-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Повторить</span>
+                        </button>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            ) : isPlayableProf(selectedProf) ? (
               <div className="space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h4 className="text-sm font-display font-bold text-white flex items-center gap-2">
@@ -414,6 +563,23 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                   </div>
                 )}
 
+                {selectedProf.id === 'taxi_driver' && (
+                  <div className="p-3 rounded-xl bg-yellow-500/10 border border-yellow-400/30 text-xs text-yellow-100 flex flex-wrap items-center justify-between gap-2">
+                    <span>
+                      Откройте диспетчерскую такси или примите заказ прямо здесь — мотоцикл останется припаркованным.
+                    </span>
+                    {onOpenTaxiDispatch && (
+                      <button
+                        type="button"
+                        onClick={onOpenTaxiDispatch}
+                        className="px-3 py-1.5 rounded-lg bg-yellow-400 hover:bg-yellow-300 text-slate-950 font-bold text-xs whitespace-nowrap cursor-pointer"
+                      >
+                        Диспетчерская такси
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {randomJob && (
                   <div className="p-3.5 rounded-xl bg-[#0e1730] border border-cyan-400/40 space-y-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -429,6 +595,8 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                         onClick={() => {
                           if (selectedProf.id === 'marshrutka_driver' && randomJob.transitRouteId) {
                             onStartMarshrutkaRoute(randomJob.transitRouteId);
+                          } else if (selectedProf.id === 'taxi_driver') {
+                            onAcceptTaxiOffer(randomJob.sourceOrderId || '', randomJob);
                           } else {
                             onStartRandomJob(randomJob);
                           }
@@ -477,6 +645,8 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                               onAcceptPizzaOffer(job.sourceOrderId);
                             } else if (job.professionId === 'marshrutka_driver' && job.transitRouteId) {
                               onStartMarshrutkaRoute(job.transitRouteId);
+                            } else if (job.professionId === 'taxi_driver') {
+                              onAcceptTaxiOffer(job.sourceOrderId || '', job);
                             } else {
                               onStartRandomJob(job);
                             }
@@ -535,7 +705,7 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                   </span>
                 </div>
                 <p className="text-xs text-slate-300 leading-relaxed">
-                  Архитектура профессий уже хранит транспорт, точку старта ({selectedProf.startLocationLabel}), опыт, репутацию и сохранения для роли «{selectedProf.title}». Интерактивные смены откроются в следующих обновлениях города.
+                  Архитектура профессий уже хранит транспорт, точку старта ({selectedProf.startLocationLabel}), опыт, репутацию и сохранения для роли «{selectedProf.title}». Интерактивные смены подключаются через единую конфигурацию.
                 </p>
               </div>
             )}

@@ -517,7 +517,7 @@ export function buildCharacterBeltRig(): CharacterBeltRig {
 
 export interface FootShoeRig {
   group: THREE.Group;
-  setShoeStyle: (shoesId: PlayerShoesId, isMotoPants: boolean) => void;
+  setShoeStyle: (shoesId: PlayerShoesId, isMotoPants: boolean, isDressOutfit?: boolean) => void;
   dispose: () => void;
 }
 
@@ -722,9 +722,15 @@ export function buildCharacterShoeRig(side: -1 | 1, soleBaseY: number): FootShoe
   const badgeCache = new Map<string, THREE.CanvasTexture>();
   badgeCache.set('run_white_cyan', badgeTex);
 
-  const setShoeStyle = (shoesId: PlayerShoesId, isMotoPants: boolean) => {
+  const setShoeStyle = (shoesId: PlayerShoesId, isMotoPants: boolean, isDressOutfit = false) => {
     const resolvedId: Exclude<PlayerShoesId, 'auto'> =
-      shoesId === 'auto' ? (isMotoPants ? 'moto_gp' : 'run_white_cyan') : shoesId;
+      shoesId === 'auto'
+        ? isMotoPants
+          ? 'moto_gp'
+          : isDressOutfit
+            ? 'chelsea_black'
+            : 'run_white_cyan'
+        : shoesId;
 
     const spec = PLAYER_SHOES.find((s) => s.id === resolvedId) ?? PLAYER_SHOES[1];
     const kind = spec.kind ?? 'runner';

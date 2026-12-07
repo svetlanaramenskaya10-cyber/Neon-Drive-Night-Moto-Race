@@ -130,6 +130,7 @@ export interface NightMotoSaveState {
   tuningCredits: number;
   bikeFuelLiters?: number;
   marshrutkaFuelLiters?: number;
+  taxiFuelLiters?: number;
   totalFuelSpentUsd?: number;
   totalRoadsideSpentUsd?: number;
   ownedTires: TireCompoundId[];
