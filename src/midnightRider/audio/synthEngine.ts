@@ -643,7 +643,8 @@ export class CyberAudioEngine {
     dt: number,
     manualGear = 0,
     revLimiterActive = false,
-    engineRunning = true
+    engineRunning = true,
+    soundProfile: 'superbike' | 'moped_2stroke' | 'quad_atv' | 'escooter_ev' | 'skateboard_street' = 'superbike'
   ): void {
     this.isBoosting = isBoosting && engineRunning;
     this.isAirborne = isAirborne && engineRunning;
@@ -654,9 +655,9 @@ export class CyberAudioEngine {
     const absSpeed = Math.abs(speedKmh);
     const ratio = Math.min(1.3, Math.max(0, absSpeed / maxBaseSpeed));
 
-    if (active && engineRunning && isBoosting && !this.wasBoosting) {
+    if (soundProfile === 'superbike' && active && engineRunning && isBoosting && !this.wasBoosting) {
       this.playNitroIgnition();
-    } else if (active && engineRunning && !isBoosting && this.wasBoosting && absSpeed > 65) {
+    } else if (soundProfile === 'superbike' && active && engineRunning && !isBoosting && this.wasBoosting && absSpeed > 65) {
       this.playBlowOffValve();
     }
     this.wasBoosting = engineRunning && isBoosting;
@@ -673,7 +674,7 @@ export class CyberAudioEngine {
       for (let g = 1; g <= 6; g++) {
         if (absSpeed >= gearThresholds[g - 1]) gear = g;
       }
-      if (gear > this.lastGear && active && engineRunning && speedKmh > 30 && !isAirborne) {
+      if (soundProfile === 'superbike' && gear > this.lastGear && active && engineRunning && speedKmh > 30 && !isAirborne) {
         this.shiftDip = 0.28;
         this.playGearShift();
       }
@@ -716,22 +717,44 @@ export class CyberAudioEngine {
       this.engineFilter &&
       this.engineGain
     ) {
-      const baseHz =
+      let baseHz =
         absSpeed < 1.5
           ? 38 + Math.sin(now * 9) * 1.2
           : 42 + gear * 8.5 + rpmNormalized * 142 + limiterPitchJitter;
-      this.engineOsc1.frequency.setTargetAtTime(baseHz, now, 0.035);
-      this.engineOsc2.frequency.setTargetAtTime(baseHz * 1.498, now, 0.035);
-      this.engineOsc3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.035);
-      this.engineFilter.frequency.setTargetAtTime(
+      let filterHz =
         isBoosting || revLimiterActive
           ? 680 + rpmNormalized * 2450
-          : 280 + rpmNormalized * 1850,
-        now,
-        0.045
-      );
-      const baseEngGain =
+          : 280 + rpmNormalized * 1850;
+      let baseEngGain =
         absSpeed < 1.5 ? 0.015 : (0.022 + Math.min(1, ratio) * 0.066) * limiterChop;
+
+      if (soundProfile === 'moped_2stroke') {
+        baseHz = absSpeed < 1.5 ? 46 + Math.sin(now * 15) * 2.5 : 64 + Math.min(1, ratio) * 115;
+        filterHz = 520 + Math.min(1, ratio) * 1350;
+        baseEngGain = absSpeed < 1.5 ? 0.011 : 0.018 + Math.min(1, ratio) * 0.036;
+      } else if (soundProfile === 'quad_atv') {
+        baseHz = absSpeed < 1.5 ? 29 + Math.sin(now * 7) * 1.4 : 34 + Math.min(1, ratio) * 76;
+        filterHz = 220 + Math.min(1, ratio) * 980;
+        baseEngGain = absSpeed < 1.5 ? 0.018 : 0.026 + Math.min(1, ratio) * 0.055;
+      } else if (soundProfile === 'escooter_ev') {
+        baseHz = absSpeed < 1.5 ? 120 : 185 + Math.min(1, ratio) * 420;
+        filterHz = 450 + Math.min(1, ratio) * 900;
+        baseEngGain = absSpeed < 1.5 ? 0.0001 : 0.008 + Math.min(1, ratio) * 0.022;
+      } else if (soundProfile === 'skateboard_street') {
+        // Silent motor — urethane wheel vibration only when rolling on asphalt
+        baseHz = 68 + Math.min(1, ratio) * 58 + Math.sin(now * 44) * 3;
+        filterHz = isAirborne ? 140 : 280 + Math.min(1, ratio) * 480;
+        baseEngGain = !isAirborne && absSpeed > 2 ? 0.006 + Math.min(1, ratio) * 0.018 : 0.0001;
+      }
+
+      this.engineOsc1.frequency.setTargetAtTime(baseHz, now, 0.035);
+      this.engineOsc2.frequency.setTargetAtTime(
+        soundProfile === 'escooter_ev' ? baseHz * 2.0 : baseHz * 1.498,
+        now,
+        0.035
+      );
+      this.engineOsc3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.035);
+      this.engineFilter.frequency.setTargetAtTime(filterHz, now, 0.045);
       this.engineGain.gain.setTargetAtTime(
         active && engineRunning ? baseEngGain : 0.0001,
         now,
@@ -2859,6 +2882,76 @@ export class CyberAudioEngine {
       osc.start(now);
       osc.stop(now + 0.24);
     }
+  }
+
+  public playSkateTrickSound(type: 'ollie' | 'land' | 'grind'): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    if (type === 'ollie') {
+      // Wooden tail pop snap
+      const osc = this.actx.createOscillator();
+      const g = this.actx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(480, now);
+      osc.frequency.exponentialRampToValueAtTime(160, now + 0.075);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.18, now + 0.004);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.09);
+    } else if (type === 'land') {
+      const osc = this.actx.createOscillator();
+      const g = this.actx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(145, now);
+      osc.frequency.exponentialRampToValueAtTime(52, now + 0.09);
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.2, now + 0.005);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(now);
+      osc.stop(now + 0.12);
+    } else if (type === 'grind' && this.pinkNoiseBuffer) {
+      const src = this.actx.createBufferSource();
+      src.buffer = this.pinkNoiseBuffer;
+      const bp = this.actx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(2400, now);
+      bp.Q.value = 2.8;
+      const g = this.actx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.linearRampToValueAtTime(0.12, now + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.24);
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(this.sfxGain);
+      src.start(now);
+      src.stop(now + 0.26);
+    }
+  }
+
+  public playDealCompleteChime(): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    const freqs = [587.33, 739.99, 880.0, 1174.66];
+    freqs.forEach((f, idx) => {
+      if (!this.actx || !this.sfxGain) return;
+      const t0 = now + idx * 0.055;
+      const osc = this.actx.createOscillator();
+      const g = this.actx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(f, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.34);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.36);
+    });
   }
 
   public dispose(): void {

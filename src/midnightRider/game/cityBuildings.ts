@@ -12,7 +12,7 @@ import {
 import type { RoadAxis, TrafficKind } from './types';
 import { isCanalBlock } from './roadCurve';
 
-export const BUILDING_ARCHETYPE_COUNT = 64;
+export const BUILDING_ARCHETYPE_COUNT = 67;
 
 export interface BuildingArchetypeTemplate {
   id: number;
@@ -103,7 +103,9 @@ export function selectBuildingArchetypeIndex(
   if (blockX === 1 && blockZ === 0 && quadrant === 2) return 38; // ГОРОДСКОЙ АВТОВОКЗАЛ (с автобусами!)
   if (blockX === -2 && blockZ === -2 && quadrant === 1) return 36; // МЕЖДУНАРОДНЫЙ АЭРОПОРТ · ТЕРМИНАЛ A (с лайнером!)
   if (blockX === 1 && blockZ === -3 && quadrant === 2) return 36; // АЭРОПОРТ · СЕВЕРНЫЙ ТЕРМИНАЛ
-  if (blockX === 0 && blockZ === -2 && quadrant === 3) return 40; // СТОМАТОЛОГИЯ · DENTAL CLINIC 24
+  if (blockX === 0 && blockZ === -2 && quadrant === 3) return 64; // МОЙ МОТО- И АВТОГАРАЖ У ДОМА
+  if (blockX === 0 && blockZ === -5 && quadrant === 2) return 65; // ЗАГОРОДНАЯ ДАЧА НА ОКРАИНЕ (северный пр-т)
+  if (blockX === -1 && blockZ === -3 && quadrant === 3) return 66; // АВТОРЫНОК «НОЧНОЙ БАЗАР» (на Центр. пр-те!)
   if (blockX === 1 && blockZ === -1 && quadrant === 1) return 41; // ГОРОДСКАЯ БИБЛИОТЕКА · ДОМ КНИГИ
   if (blockX === -1 && blockZ === 0 && quadrant === 2) return 42; // GRAND STEAKHOUSE · РЕСТОРАН
   if (blockX === 1 && blockZ === -1 && quadrant === 3) return 43; // SAKURA RAMEN & SUSHI
@@ -168,6 +170,18 @@ export function isStoArchetype(archIdx: number): boolean {
 
 export function isCarDealershipArchetype(archIdx: number): boolean {
   return archIdx === 48 || archIdx === 49;
+}
+
+export function isPlayerGarageArchetype(archIdx: number): boolean {
+  return archIdx === 64;
+}
+
+export function isCountryDachaArchetype(archIdx: number): boolean {
+  return archIdx === 65;
+}
+
+export function isAutoMarketArchetype(archIdx: number): boolean {
+  return archIdx === 66;
 }
 
 export function isResidentialHouseArchetype(archIdx: number): boolean {
@@ -300,6 +314,12 @@ export function getVenueChainName(archIdx: number): string {
       return 'MILANO EXPRESS PIZZERIA';
     case 63:
       return 'TOKYO CYBER SLICE';
+    case 64:
+      return 'МОЙ МОТО- И АВТОГАРАЖ У ДОМА';
+    case 65:
+      return 'ЗАГОРОДНАЯ ДАЧА НА ОКРАИНЕ';
+    case 66:
+      return 'АВТОРЫНОК «НОЧНОЙ БАЗАР»';
     default:
       return 'ГОРОДСКОЙ ОБЪЕКТ';
   }
@@ -1086,6 +1106,66 @@ const VENUE_TILES: VenueTileSpec[] = [
     windowTone: '#fef08a',
     style: 'diner',
     pizzaBrandLogo: 'tokyo',
+  },
+  // 75: Домашний Мотогараж
+  {
+    bg: '#071324',
+    headerBg: '#0284c7',
+    accent: '#22d3ee',
+    title: 'МОТОГАРАЖ · БАЙКИ',
+    sub: 'МОТОЦИКЛЫ · КВАД · МОПЕД · САМОКАТ · СКЕЙТ',
+    windowTone: '#e0f2fe',
+    style: 'rooftop',
+  },
+  // 76: Домашний Автогараж
+  {
+    bg: '#171108',
+    headerBg: '#b45309',
+    accent: '#fbbf24',
+    title: 'АВТОГАРАЖ · АВТОПАРК',
+    sub: 'ЛИЧНЫЕ АВТО · ТАКСИ · РЕМОНТ И ТЮНИНГ',
+    windowTone: '#fef3c7',
+    style: 'rooftop',
+  },
+  // 77: Семейный Гаражный Комплекс
+  {
+    bg: '#081421',
+    headerBg: '#0369a1',
+    accent: '#34d399',
+    title: 'ГАРАЖНЫЙ КОМПЛЕКС №1',
+    sub: 'СВОИ БОКСЫ У ДОМА · ЧИСТЫЙ ВЫЕЗД 24/7',
+    windowTone: '#d1fae5',
+    style: 'rooftop',
+  },
+  // 78: Загородная Дача на Окраине
+  {
+    bg: '#16120c',
+    headerBg: '#15803d',
+    accent: '#fde047',
+    title: 'ЗАГОРОДНАЯ ДАЧА',
+    sub: 'УСАДЬБА НА ОКРАИНЕ · 2 БОКСА · САД И ОТДЫХ',
+    windowTone: '#fef08a',
+    style: 'rooftop',
+  },
+  // 79: Авторынок «Ночной Базар»
+  {
+    bg: '#190e0a',
+    headerBg: '#ea580c',
+    accent: '#38bdf8',
+    title: 'АВТОРЫНОК · БАЗАР',
+    sub: 'СКУПКА БИТЫХ АВТО · ПЕРЕПРОДАЖА · КОМИССИЯ',
+    windowTone: '#ffedd5',
+    style: 'rooftop',
+  },
+  // 80: Киоск оценки и выкупа авто
+  {
+    bg: '#0f172a',
+    headerBg: '#d97706',
+    accent: '#facc15',
+    title: 'БРОКЕР И ОЦЕНКА 24/7',
+    sub: 'ТОРГ С ПРОДАВЦАМИ · ВЫКУП · ПРОДАЖА НА РЫНКЕ',
+    windowTone: '#fef08a',
+    style: 'retail',
   },
 ];
 
@@ -4249,24 +4329,46 @@ export function buildSingleBuildingArchetype(
       // Marked forecourt asphalt apron + smooth VIP drive-in showroom approach
       asphParts.push(forecourtAsphaltPad(0, 0.03, 15.2, 34.4, 15.0, 3));
 
-      // 1. Left & Center 2-Story Panoramic Glass Showroom Gallery (lx in [-16.6..+3.2], lz in [-10.4..+4.4])
-      sParts.push(solidBox(-6.7, 5.4, -3.0, 19.8, 10.8, 14.8, darkFrameHex));
+      // 1. Left & Center 2-Story Open Walk-In Panoramic Showroom Gallery (lx in [-16.6..+3.2], lz in [-10.4..+4.4])
+      // Polished Marble Showroom Interior Floor
+      sParts.push(solidBox(-6.7, 0.03, -3.0, 19.6, 0.05, 14.6, '#111827'));
+      // Back & Left enclosing architectural walls (ground + 2nd level)
+      sParts.push(solidBox(-6.7, 5.4, -10.1, 19.8, 10.8, 0.7, darkFrameHex));
+      sParts.push(solidBox(-16.2, 5.4, -3.0, 0.85, 10.8, 14.8, darkFrameHex));
+      // Front ground-floor flank walls leaving WIDE 6.2m open double walk-in entrance (lx in [-9.6..-3.4])!
+      sParts.push(solidBox(-13.1, 2.3, 4.35, 6.8, 4.6, 0.42, darkFrameHex));
+      sParts.push(solidBox(-0.1, 2.3, 4.35, 6.5, 4.6, 0.42, darkFrameHex));
+      // Interior dividing rear wall segment leaving open walk-through corridor to VIP Bay (lz in [-2.8..+4.4])
+      sParts.push(solidBox(3.1, 2.3, -6.4, 0.65, 4.6, 7.2, darkFrameHex));
+      // Glowing open portal neon frame at front glass entrance
+      aParts.push(solidBox(-9.65, 2.3, 4.46, 0.16, 4.5, 0.16, primaryNeon));
+      aParts.push(solidBox(-3.35, 2.3, 4.46, 0.16, 4.5, 0.16, primaryNeon));
+      aParts.push(solidBox(-6.5, 4.58, 4.46, 6.45, 0.16, 0.16, secondaryNeon));
+      // Upper 2nd-story mezzanine glass gallery (above y=4.65m so ground floor hall is 100% open!)
+      sParts.push(solidBox(-6.7, 7.6, -2.9, 19.8, 5.8, 14.8, darkFrameHex));
       wParts.push(
         windowBox(
           -6.7,
-          5.3,
-          -2.9,
+          7.6,
+          -2.85,
           20.0,
-          9.4,
-          15.0,
+          5.0,
+          14.9,
           isHyper ? '#ffe4e6' : '#e0f2fe',
-          4.4
+          3.4
         )
       );
-      // Structural vertical glass mullions along the panoramic showroom facade
+      // Manager Reception Desk inside left rear showroom (Эдуард / Брокер)
+      sParts.push(solidBox(-13.6, 0.55, -7.2, 2.8, 1.1, 1.1, '#1e293b'));
+      aParts.push(solidBox(-13.6, 1.14, -6.68, 2.7, 0.08, 0.14, primaryNeon));
+      sParts.push(solidBox(-13.6, 1.38, -7.2, 0.72, 0.48, 0.08, '#0f172a'));
+      aParts.push(solidBox(-13.6, 1.38, -7.14, 0.64, 0.4, 0.04, primaryNeon));
+      // Structural glass mullions on mezzanine
       for (const mx of [-16.4, -11.5, -6.7, -1.9, 3.0]) {
-        sParts.push(solidBox(mx, 5.4, 4.48, 0.36, 10.6, 0.36, '#334155'));
+        sParts.push(solidBox(mx, 7.6, 4.48, 0.36, 5.8, 0.36, '#334155'));
       }
+      // Interior bright gallery ceiling lighting
+      aParts.push(solidBox(-6.7, 4.68, -3.0, 14.5, 0.08, 10.5, warmLight));
       // Upper 2nd-story cantilevered roof canopy spanning BOTH the gallery AND the Right VIP Drive-In Bay!
       sParts.push(solidBox(-0.6, 10.85, -2.6, 32.4, 0.95, 15.8, fasciaHex));
       aParts.push(solidBox(-0.6, 11.38, -2.6, 32.7, 0.18, 16.1, primaryNeon));
@@ -4276,7 +4378,7 @@ export function buildSingleBuildingArchetype(
       for (const podX of [-11.4, -2.2]) {
         sParts.push(solidCyl(podX, 0.28, -1.6, 2.75, 2.95, 0.54, 16, '#1e293b'));
         aParts.push(solidCyl(podX, 0.56, -1.6, 2.82, 2.82, 0.05, 16, primaryNeon));
-        aParts.push(solidCyl(podX, 4.85, -1.6, 2.4, 2.4, 0.08, 14, warmLight));
+        aParts.push(solidCyl(podX, 4.62, -1.6, 2.4, 2.4, 0.08, 14, warmLight));
       }
 
       // Outdoor Forecourt Spotlight Podium on Left (lx = -11.8, lz = 12.6) + Tall Dealership Feather Flags!
@@ -4904,6 +5006,150 @@ export function buildSingleBuildingArchetype(
       gParts.push(graffitiPanel(-13.28, 3.0, -3.2, 8.8, 4.0, 4, -Math.PI / 2));
       break;
     }
+
+    case 64: {
+      label = 'Мой Мото- и Автогараж у дома';
+      // Wide drive-in concrete/asphalt forecourt
+      asphParts.push(forecourtAsphaltPad(0, 0.03, 14.5, 34.8, 15.6, 3));
+      // Epoxy garage floor slab across both wings
+      sParts.push(solidBox(0, 0.035, -2.5, 33.4, 0.05, 16.4, '#0f172a'));
+      // Back wall, outer left/right walls, roof deck & center divider (with open doorway gap lz in [1.4..5.4]!)
+      sParts.push(solidBox(0, 3.0, -10.5, 33.4, 6.0, 0.9, '#1e293b'));
+      sParts.push(solidBox(-16.3, 3.0, -2.5, 0.85, 6.0, 16.4, '#1e293b'));
+      sParts.push(solidBox(16.3, 3.0, -2.5, 0.85, 6.0, 16.4, '#1e293b'));
+      sParts.push(solidBox(-0.6, 3.0, -4.5, 0.75, 6.0, 11.6, '#334155'));
+      // Roof fascia + neon strips
+      sParts.push(solidBox(0, 6.15, -2.2, 34.4, 0.75, 17.6, '#0b1324'));
+      aParts.push(solidBox(-8.6, 6.58, -2.2, 15.8, 0.16, 17.6, neonCyan));
+      aParts.push(solidBox(8.2, 6.58, -2.2, 16.2, 0.16, 17.6, neonAmber));
+
+      // Rolled-up sectional garage doors over portals (clear height Y = 0..4.55m!)
+      sParts.push(solidBox(-8.6, 5.1, 5.45, 14.2, 1.4, 0.55, '#0284c7'));
+      sParts.push(solidBox(8.2, 5.1, 5.45, 14.6, 1.4, 0.55, '#b45309'));
+      aParts.push(solidBox(-8.6, 4.35, 5.75, 14.0, 0.12, 0.12, neonCyan));
+      aParts.push(solidBox(8.2, 4.35, 5.75, 14.4, 0.12, 0.12, neonAmber));
+
+      // Interior LED ceiling lights & Left Moto-Garage glowing floor pads (rear bikes + front mobility rack!)
+      aParts.push(solidBox(-8.6, 5.7, -2.5, 11.2, 0.08, 12.2, warmLight));
+      aParts.push(solidBox(8.2, 5.7, -2.5, 11.6, 0.08, 12.2, warmLight));
+      for (const mx of [-13.6, -10.6, -7.6, -4.6]) {
+        aParts.push(solidCyl(mx, 0.068, -4.2, 1.15, 1.15, 0.025, 14, neonCyan));
+        sParts.push(solidCyl(mx, 0.075, -4.2, 0.98, 0.98, 0.025, 14, '#111827'));
+        // Front personal mobility floor markers (Moped, Quad, E-Scooter, Skateboard)
+        aParts.push(solidBox(mx, 0.068, 2.2, 1.6, 0.025, 2.1, neonEmerald));
+        sParts.push(solidBox(mx, 0.075, 2.2, 1.42, 0.025, 1.92, '#0f172a'));
+      }
+      // Moto workbench & tire shelf on back wall
+      sParts.push(solidBox(-8.6, 0.62, -9.4, 9.6, 1.1, 1.1, '#334155'));
+      aParts.push(solidBox(-8.6, 1.95, -9.92, 6.2, 0.9, 0.08, neonCyan));
+
+      // Right Auto-Garage 3 marked car bays + corner diagnostic console
+      for (const ax of [3.2, 8.4, 13.4]) {
+        sParts.push(solidBox(ax - 2.15, 0.068, -3.2, 0.12, 0.02, 6.6, '#facc15'));
+        sParts.push(solidBox(ax + 2.15, 0.068, -3.2, 0.12, 0.02, 6.6, '#facc15'));
+        aParts.push(solidBox(ax, 0.07, -7.4, 2.8, 0.02, 0.16, neonAmber));
+      }
+      sParts.push(solidBox(1.1, 0.75, -9.1, 1.6, 1.5, 1.1, '#0284c7'));
+      aParts.push(solidBox(1.1, 1.25, -8.52, 1.15, 0.55, 0.06, neonCyan));
+      // Garage Terminal Kiosk near center pier (lz = 6.2)
+      sParts.push(solidBox(-0.6, 0.95, 5.2, 0.95, 1.9, 0.65, '#0f172a'));
+      aParts.push(solidBox(-0.6, 1.25, 5.56, 0.72, 0.68, 0.06, neonCyan));
+
+      // Signage Panels
+      pParts.push(signPanel(-8.6, 5.15, 5.82, 12.6, 1.18, 75, 0));
+      pParts.push(signPanel(8.2, 5.15, 5.82, 12.8, 1.18, 76, 0));
+      addRooftopTrussSign(sParts, pParts, aParts, 0, 6.65, 1.4, 22.0, 2.8, 77, neonCyan);
+      break;
+    }
+
+    case 65: {
+      label = 'Загородная дача на окраине';
+      // Rural gravel & pine yard apron
+      asphParts.push(forecourtAsphaltPad(0, 0.025, 13.5, 34.4, 16.5, 0));
+      // Lush green grass lawn beneath house & garden side
+      sParts.push(solidBox(-7.8, 0.02, -0.5, 18.2, 0.04, 26.8, '#14532d'));
+      // Compacted gravel driveway + floor on garage side
+      sParts.push(solidBox(8.8, 0.03, 0.5, 16.2, 0.05, 25.0, '#3f3f46'));
+
+      // Cozy 2-Story Timber Log Country Cottage (lx in [-14.8..-2.8], lz in [-10.5..-0.5])
+      sParts.push(solidBox(-8.8, 3.6, -5.5, 12.0, 7.2, 10.0, '#7c2d12'));
+      wParts.push(windowBox(-8.8, 3.9, -5.5, 12.2, 5.2, 10.2, '#fef08a', 3.4));
+      sParts.push(solidBox(-8.8, 7.45, -5.5, 13.4, 0.45, 11.4, '#451a03'));
+      sParts.push(solidCyl(-8.8, 9.7, -5.5, 0.25, 9.6, 4.4, 4, '#1e293b', 0, 0, Math.PI / 4));
+      sParts.push(solidBox(-5.2, 9.8, -7.8, 1.1, 3.8, 1.1, '#991b1b'));
+
+      // Walkable Wooden Veranda Porch + 3 Steps in front of Cottage (lx in [-12.5..-5.0], lz in [0.0..3.6])
+      sParts.push(solidBox(-8.8, 0.29, 1.8, 7.5, 0.58, 3.6, '#78350f'));
+      sParts.push(solidBox(-8.8, 0.21, 3.95, 3.4, 0.42, 0.44, '#92400e'));
+      sParts.push(solidBox(-8.8, 0.14, 4.38, 3.4, 0.28, 0.44, '#78350f'));
+      sParts.push(solidBox(-8.8, 0.07, 4.81, 3.4, 0.14, 0.44, '#92400e'));
+      sParts.push(solidBox(-8.8, 3.4, 1.8, 7.8, 0.3, 3.8, '#451a03'));
+      sParts.push(solidCyl(-12.2, 1.9, 3.4, 0.1, 0.11, 3.0, 8, '#78350f'));
+      sParts.push(solidCyl(-5.4, 1.9, 3.4, 0.1, 0.11, 3.0, 8, '#78350f'));
+      aParts.push(solidSphere(-8.8, 3.05, 3.2, 0.22, 0.26, 0.22, warmLight));
+
+      // Birch & Spruce Country Garden + Split-Rail Wooden Fence (leaving open driveway gate + walkway!)
+      const dachaRng = mulberry32(6565);
+      appendTree3D(sParts, -13.8, 7.5, 'birch', 1.08, dachaRng, false);
+      appendTree3D(sParts, -5.2, 8.8, 'spruce', 1.1, dachaRng, false);
+      appendTree3D(sParts, -13.2, -11.5, 'spruce', 1.18, dachaRng, false);
+      for (let fx = -16.0; fx <= 16.0; fx += 1.6) {
+        if (fx > -10.6 && fx < -6.8) continue; // open walk path to porch
+        if (fx > 1.2 && fx < 15.6) continue; // wide open dacha garage driveway
+        sParts.push(solidBox(fx, 0.62, 12.6, 0.16, 1.24, 0.16, '#78350f'));
+      }
+      sParts.push(solidBox(-13.4, 0.72, 12.6, 5.2, 0.12, 0.08, '#92400e'));
+      sParts.push(solidBox(-2.8, 0.72, 12.6, 7.8, 0.12, 0.08, '#92400e'));
+
+      // Open 2-Bay Country Dacha Garage (lx in [+1.2..+16.2], lz in [-10.5..+2.2])
+      sParts.push(solidBox(8.7, 2.75, -10.1, 15.0, 5.5, 0.85, '#334155'));
+      sParts.push(solidBox(1.4, 2.75, -4.0, 0.8, 5.5, 13.0, '#475569'));
+      sParts.push(solidBox(16.0, 2.75, -4.0, 0.8, 5.5, 13.0, '#475569'));
+      sParts.push(solidBox(8.7, 5.65, -4.0, 15.6, 0.55, 13.6, '#1e293b'));
+      sParts.push(solidBox(8.7, 4.75, 2.45, 14.4, 1.3, 0.5, '#15803d'));
+      aParts.push(solidBox(8.7, 5.3, -4.0, 11.4, 0.08, 9.6, warmLight));
+      aParts.push(solidCyl(5.2, 0.065, -3.6, 1.8, 1.8, 0.02, 16, neonEmerald));
+      aParts.push(solidCyl(12.0, 0.065, -3.6, 1.8, 1.8, 0.02, 16, neonAmber));
+      pParts.push(signPanel(8.7, 4.78, 2.76, 12.4, 1.15, 78, 0));
+      pParts.push(signPanel(-8.8, 4.6, -0.45, 5.2, 1.25, 78, 0));
+      break;
+    }
+
+    case 66: {
+      label = 'Авторынок «Ночной Базар»';
+      // Wide open illuminated car market lot
+      asphParts.push(forecourtAsphaltPad(0, 0.032, 8.0, 35.4, 28.5, 3));
+      sParts.push(solidBox(0, 0.036, -1.5, 34.4, 0.05, 22.8, '#18181b'));
+      // Overhead market truss canopy covering back car bays (clear height 5.4m!)
+      for (const cx of [-15.8, -5.2, 5.2, 15.8]) {
+        sParts.push(solidCyl(cx, 2.8, -10.8, 0.24, 0.28, 5.6, 8, '#475569'));
+        sParts.push(solidCyl(cx, 2.8, 0.6, 0.24, 0.28, 5.6, 8, '#475569'));
+      }
+      sParts.push(solidBox(0, 5.85, -5.1, 33.4, 0.55, 12.6, '#7c2d12'));
+      aParts.push(solidBox(0, 6.18, -5.1, 33.6, 0.16, 12.8, neonAmber));
+      aParts.push(solidBox(0, 5.5, -5.1, 29.0, 0.08, 8.8, warmLight));
+
+      // Marked yellow bays for 5 market cars + 1 inspection bay
+      for (const bx of [-11.6, -4.2, 3.2]) {
+        sParts.push(solidBox(bx - 1.9, 0.065, -5.6, 0.1, 0.02, 5.6, '#facc15'));
+        sParts.push(solidBox(bx + 1.9, 0.065, -5.6, 0.1, 0.02, 5.6, '#facc15'));
+      }
+      for (const fx of [-10.8, -2.2, 10.6]) {
+        sParts.push(solidBox(fx - 1.9, 0.065, 6.4, 0.1, 0.02, 5.6, '#38bdf8'));
+        sParts.push(solidBox(fx + 1.9, 0.065, 6.4, 0.1, 0.02, 5.6, '#38bdf8'));
+      }
+
+      // Broker Appraisal & Deal Booth at back-right (lx = +13.3, lz = -7.6)
+      sParts.push(solidBox(13.3, 1.9, -7.6, 4.8, 3.8, 4.6, '#0f172a'));
+      aParts.push(solidBox(13.3, 2.1, -5.26, 3.6, 1.4, 0.08, warmLight));
+      aParts.push(solidBox(13.3, 3.9, -7.6, 5.0, 0.16, 4.8, neonCyan));
+      pParts.push(signPanel(13.3, 3.25, -5.22, 4.4, 0.95, 80, 0));
+
+      // Grand Neon Market Portal Sign
+      pParts.push(signPanel(0, 6.15, 1.24, 21.0, 1.85, 79, 0));
+      addRooftopTrussSign(sParts, pParts, aParts, 0, 6.5, -2.5, 23.0, 3.0, 79, neonAmber);
+      break;
+    }
   }
 
   const solidGeo = track(mergeGeometries(sParts, false));
@@ -5246,6 +5492,7 @@ export function getPlotParkedCarPlacements(
     return [makeSpec(8.8, 0.03, archIdx === 58 ? 10.6 : 11.4, 0, 0, 'АВТОМОБИЛЬ ХОЗЯЕВ ДОМА', carIdx)];
   }
 
+  // Player City Garages (64), Country Dacha (65), Auto Market (66): populated dynamically by GarageWorldSync!
   return [];
 }
 
@@ -6075,15 +6322,29 @@ const ARCHETYPE_BOX_BOUNDS: ReadonlyArray<ReadonlyArray<[number, number, number,
   ],
   // 47: Parisian Bakery & Patisserie
   [[0, -1.8, 13.2, 9.7]],
-  // 48: Prestige Auto Gallery Dealership (Right VIP Showroom Bay lx in [3.4..13.8] open for player!)
+  // 48: Prestige Auto Gallery Dealership (Walk-In Open Glass Gallery + Open Right VIP Bay!)
   [
-    [-6.7, -3.0, 9.95, 7.45],
+    [-6.7, -10.1, 9.9, 0.45],
+    [-16.2, -3.0, 0.5, 7.45],
+    [-13.1, 4.35, 3.45, 0.3],
+    [-0.1, 4.35, 3.3, 0.3],
+    [3.1, -6.4, 0.4, 3.6],
+    [-13.6, -7.2, 1.5, 0.65],
+    [-11.4, -1.6, 2.75, 2.75],
+    [-2.2, -1.6, 2.75, 2.75],
     [9.2, -7.6, 5.9, 2.75],
     [14.6, -0.4, 0.72, 5.15],
   ],
-  // 49: Hyper Motors Auto Store (Right VIP Showroom Bay lx in [3.4..13.8] open for player!)
+  // 49: Hyper Motors Auto Store (Walk-In Open Glass Gallery + Open Right VIP Bay!)
   [
-    [-6.7, -3.0, 9.95, 7.45],
+    [-6.7, -10.1, 9.9, 0.45],
+    [-16.2, -3.0, 0.5, 7.45],
+    [-13.1, 4.35, 3.45, 0.3],
+    [-0.1, 4.35, 3.3, 0.3],
+    [3.1, -6.4, 0.4, 3.6],
+    [-13.6, -7.2, 1.5, 0.65],
+    [-11.4, -1.6, 2.75, 2.75],
+    [-2.2, -1.6, 2.75, 2.75],
     [9.2, -7.6, 5.9, 2.75],
     [14.6, -0.4, 0.72, 5.15],
   ],
@@ -6179,6 +6440,37 @@ const ARCHETYPE_BOX_BOUNDS: ReadonlyArray<ReadonlyArray<[number, number, number,
   [[0, -3.2, 13.5, 8.6]],
   // 63: Tokyo Cyber Slice Pizzeria (front patio apron clear!)
   [[0, -3.2, 13.4, 8.6]],
+  // 64: Player City Garages Complex (Moto-Garage Left + Auto-Garage Right, 100% open portals!)
+  [
+    [0, -10.5, 16.7, 0.5],
+    [-16.3, -2.5, 0.48, 8.2],
+    [16.3, -2.5, 0.48, 8.2],
+    [-0.6, -4.5, 0.42, 5.8],
+    [-8.6, -9.4, 4.8, 0.6],
+    [1.1, -9.1, 0.85, 0.6],
+    [-0.6, 5.2, 0.52, 0.38],
+  ],
+  // 65: Country Dacha Estate (open garden walk + 2-bay garage open!)
+  [
+    [-8.8, -5.5, 6.1, 5.1],
+    [8.7, -10.1, 7.5, 0.48],
+    [1.4, -4.0, 0.45, 6.5],
+    [16.0, -4.0, 0.45, 6.5],
+    [-13.4, 12.6, 2.6, 0.22],
+    [-2.8, 12.6, 3.9, 0.22],
+  ],
+  // 66: Auto Market «Ночной Базар» (open browsing lot + canopy posts + broker booth)
+  [
+    [13.3, -7.6, 2.45, 2.35],
+    [-15.8, -10.8, 0.35, 0.35],
+    [-5.2, -10.8, 0.35, 0.35],
+    [5.2, -10.8, 0.35, 0.35],
+    [15.8, -10.8, 0.35, 0.35],
+    [-15.8, 0.6, 0.35, 0.35],
+    [-5.2, 0.6, 0.35, 0.35],
+    [5.2, 0.6, 0.35, 0.35],
+    [15.8, 0.6, 0.35, 0.35],
+  ],
 ];
 
 export interface VenueCollisionResult {
@@ -6623,6 +6915,15 @@ export function queryResidentialPorchElevation(
         else if (lz <= 13.52) pushBest(0.35);
         else pushBest(0.18);
       }
+    } else if (archIdx === 65) {
+      // Country Dacha Estate: walkable wooden veranda + 3 progressive steps
+      if (Math.abs(lx - -8.8) <= 3.75 && lz >= 0.0 && lz <= 3.65) {
+        pushBest(0.58);
+      } else if (Math.abs(lx - -8.8) <= 1.75 && lz > 3.65 && lz <= 5.05) {
+        if (lz <= 4.17) pushBest(0.42);
+        else if (lz <= 4.6) pushBest(0.28);
+        else pushBest(0.14);
+      }
     }
   }
 
@@ -6636,6 +6937,9 @@ export type InteractiveVenueKind =
   | 'car_wash'
   | 'sto'
   | 'car_dealership'
+  | 'player_garage'
+  | 'country_dacha'
+  | 'auto_market'
   | 'amusement_park'
   | 'casino'
   | 'cinema'
@@ -6862,6 +7166,48 @@ export function queryCityVenueZone(worldX: number, worldZ: number): CityVenueZon
           zoneKey,
           exitWorldX: worldX,
           exitWorldZ: worldZ,
+          exitHeadingYaw,
+        };
+      }
+    } else if (isPlayerGarageArchetype(archIdx)) {
+      if (lx >= -16.5 && lx <= 16.5 && lz >= -10.2 && lz <= 22.5) {
+        const inServiceZone = lx >= -15.6 && lx <= 15.6 && lz >= -9.5 && lz <= 11.5;
+        return {
+          kind: 'player_garage',
+          chainName,
+          inForecourt: true,
+          inServiceZone,
+          zoneKey,
+          exitWorldX: blockCenterX + qx + 8.2 * cosR + 13.2 * sinR,
+          exitWorldZ: blockCenterZ + qz - 8.2 * sinR + 13.2 * cosR,
+          exitHeadingYaw,
+        };
+      }
+    } else if (isCountryDachaArchetype(archIdx)) {
+      if (lx >= -16.5 && lx <= 16.5 && lz >= -10.5 && lz <= 22.0) {
+        const inServiceZone = lx >= -14.0 && lx <= 15.5 && lz >= -9.5 && lz <= 11.5;
+        return {
+          kind: 'country_dacha',
+          chainName,
+          inForecourt: true,
+          inServiceZone,
+          zoneKey,
+          exitWorldX: blockCenterX + qx + 8.5 * cosR + 12.8 * sinR,
+          exitWorldZ: blockCenterZ + qz - 8.5 * sinR + 12.8 * cosR,
+          exitHeadingYaw,
+        };
+      }
+    } else if (isAutoMarketArchetype(archIdx)) {
+      if (lx >= -17.5 && lx <= 17.5 && lz >= -11.5 && lz <= 22.5) {
+        const inServiceZone = lx >= -16.0 && lx <= 16.0 && lz >= -10.0 && lz <= 12.0;
+        return {
+          kind: 'auto_market',
+          chainName,
+          inForecourt: true,
+          inServiceZone,
+          zoneKey,
+          exitWorldX: blockCenterX + qx + 6.0 * cosR + 14.5 * sinR,
+          exitWorldZ: blockCenterZ + qz - 6.0 * sinR + 14.5 * cosR,
           exitHeadingYaw,
         };
       }
@@ -7227,7 +7573,10 @@ export function getNearbyRadarVenuePois(
         const isPizzeria = !isCathedral && isPizzeriaArchetype(archIdx);
         const isRestaurant = !isCathedral && !isPizzeria && isRestaurantDriveThruArchetype(archIdx);
         const isDealer =
-          !isCathedral && !isPizzeria && !isRestaurant && isCarDealershipArchetype(archIdx);
+          !isCathedral &&
+          !isPizzeria &&
+          !isRestaurant &&
+          (isCarDealershipArchetype(archIdx) || isAutoMarketArchetype(archIdx));
         const isService =
           !isCathedral &&
           !isPizzeria &&
@@ -7235,7 +7584,9 @@ export function getNearbyRadarVenuePois(
           !isDealer &&
           (isStoArchetype(archIdx) ||
             isGasStationArchetype(archIdx) ||
-            isCarWashArchetype(archIdx));
+            isCarWashArchetype(archIdx) ||
+            isPlayerGarageArchetype(archIdx) ||
+            isCountryDachaArchetype(archIdx));
         const isLeisure =
           !isCathedral &&
           !isPizzeria &&
@@ -7531,24 +7882,39 @@ export function getCityAtlasPlots(
         let shortTag = '';
         let isSearchable = false;
 
-        if (isResidentialHouseArchetype(archIdx) || archIdx === 57 || archIdx === 58) {
+        if (
+          isResidentialHouseArchetype(archIdx) ||
+          archIdx === 57 ||
+          archIdx === 58 ||
+          isCountryDachaArchetype(archIdx)
+        ) {
           category = 'residential';
-          shortTag = archIdx >= 57 ? 'Частный дом' : 'Жилой дом';
-          isSearchable = bx === 0 && bz === -2 && q === 0;
+          shortTag = isCountryDachaArchetype(archIdx)
+            ? 'Дача'
+            : archIdx >= 57
+              ? 'Частный дом'
+              : 'Жилой дом';
+          isSearchable = (bx === 0 && bz === -2 && q === 0) || isCountryDachaArchetype(archIdx);
         } else if (
           isGasStationArchetype(archIdx) ||
           isStoArchetype(archIdx) ||
           isCarWashArchetype(archIdx) ||
-          isCarDealershipArchetype(archIdx)
+          isCarDealershipArchetype(archIdx) ||
+          isPlayerGarageArchetype(archIdx) ||
+          isAutoMarketArchetype(archIdx)
         ) {
           category = 'service';
-          shortTag = isGasStationArchetype(archIdx)
-            ? 'АЗС'
-            : isStoArchetype(archIdx)
-              ? 'СТО'
-              : isCarWashArchetype(archIdx)
-                ? 'Мойка'
-                : 'Автосалон';
+          shortTag = isPlayerGarageArchetype(archIdx)
+            ? 'Мой гараж'
+            : isAutoMarketArchetype(archIdx)
+              ? 'Авторынок'
+              : isGasStationArchetype(archIdx)
+                ? 'АЗС'
+                : isStoArchetype(archIdx)
+                  ? 'СТО'
+                  : isCarWashArchetype(archIdx)
+                    ? 'Мойка'
+                    : 'Автосалон';
           isSearchable = true;
         } else if (
           isSupermarketArchetype(archIdx) ||
@@ -7730,3 +8096,246 @@ export function getNearbyBurgerVenueAnchors(
   out.sort((a, b) => a.distSq - b.distSq);
   return out;
 }
+
+/* ============================================================================
+   7. PLAYER GARAGES, COUNTRY DACHA & AUTO MARKET WORLD BAY COORDINATE REGISTRY
+   ============================================================================ */
+
+export const PLAYER_GARAGES_PLOT = { bx: 0, bz: -2, q: 3 } as const;
+export const COUNTRY_DACHA_PLOT = { bx: 0, bz: -5, q: 2 } as const;
+export const AUTO_MARKET_PLOT = { bx: -1, bz: -3, q: 3 } as const;
+
+function plotLocalToWorld(
+  bx: number,
+  bz: number,
+  q: number,
+  lx: number,
+  lz: number,
+  localYaw = 0
+): { worldX: number; worldZ: number; worldYaw: number } {
+  const blockCenterX = (bx + 0.5) * BLOCK_PITCH;
+  const blockCenterZ = (bz + 0.5) * BLOCK_PITCH;
+  const [qx, qz, qRot] = QUAD_OFFSETS[q];
+  const cosR = Math.cos(qRot);
+  const sinR = Math.sin(qRot);
+  return {
+    worldX: blockCenterX + qx + lx * cosR + lz * sinR,
+    worldZ: blockCenterZ + qz - lx * sinR + lz * cosR,
+    worldYaw: qRot + localYaw,
+  };
+}
+
+export interface PropertyAnchor {
+  key: string;
+  label: string;
+  worldX: number;
+  worldZ: number;
+  apronWorldX: number;
+  apronWorldZ: number;
+  facingYaw: number;
+}
+
+export function getPlayerGaragesAnchor(): PropertyAnchor {
+  const c = plotLocalToWorld(PLAYER_GARAGES_PLOT.bx, PLAYER_GARAGES_PLOT.bz, PLAYER_GARAGES_PLOT.q, -0.6, 5.8, 0);
+  const a = plotLocalToWorld(PLAYER_GARAGES_PLOT.bx, PLAYER_GARAGES_PLOT.bz, PLAYER_GARAGES_PLOT.q, 2.0, 14.5, 0);
+  return {
+    key: `${PLAYER_GARAGES_PLOT.bx},${PLAYER_GARAGES_PLOT.bz},${PLAYER_GARAGES_PLOT.q}`,
+    label: 'Мой Мото- и Автогараж у дома',
+    worldX: c.worldX,
+    worldZ: c.worldZ,
+    apronWorldX: a.worldX,
+    apronWorldZ: a.worldZ,
+    facingYaw: c.worldYaw,
+  };
+}
+
+export function getCountryDachaAnchor(): PropertyAnchor {
+  const c = plotLocalToWorld(COUNTRY_DACHA_PLOT.bx, COUNTRY_DACHA_PLOT.bz, COUNTRY_DACHA_PLOT.q, -8.8, 2.4, 0);
+  const a = plotLocalToWorld(COUNTRY_DACHA_PLOT.bx, COUNTRY_DACHA_PLOT.bz, COUNTRY_DACHA_PLOT.q, 8.5, 13.5, 0);
+  return {
+    key: `${COUNTRY_DACHA_PLOT.bx},${COUNTRY_DACHA_PLOT.bz},${COUNTRY_DACHA_PLOT.q}`,
+    label: 'Загородная дача на окраине',
+    worldX: c.worldX,
+    worldZ: c.worldZ,
+    apronWorldX: a.worldX,
+    apronWorldZ: a.worldZ,
+    facingYaw: c.worldYaw,
+  };
+}
+
+export function getAutoMarketAnchor(): PropertyAnchor {
+  const c = plotLocalToWorld(AUTO_MARKET_PLOT.bx, AUTO_MARKET_PLOT.bz, AUTO_MARKET_PLOT.q, 0, 1.5, 0);
+  const a = plotLocalToWorld(AUTO_MARKET_PLOT.bx, AUTO_MARKET_PLOT.bz, AUTO_MARKET_PLOT.q, 4.0, 15.5, 0);
+  return {
+    key: `${AUTO_MARKET_PLOT.bx},${AUTO_MARKET_PLOT.bz},${AUTO_MARKET_PLOT.q}`,
+    label: 'Авторынок «Ночной Базар»',
+    worldX: c.worldX,
+    worldZ: c.worldZ,
+    apronWorldX: a.worldX,
+    apronWorldZ: a.worldZ,
+    facingYaw: c.worldYaw,
+  };
+}
+
+export interface GarageBayWorldPose {
+  bayId: string;
+  zone: 'city_moto' | 'city_mobility' | 'city_auto' | 'dacha_auto' | 'auto_market' | 'dealership_vip';
+  slotIndex: number;
+  worldX: number;
+  worldY: number;
+  worldZ: number;
+  worldYaw: number;
+}
+
+export function getCityGarageBayPoses(): {
+  motoBays: GarageBayWorldPose[];
+  mobilityBays: GarageBayWorldPose[];
+  autoBays: GarageBayWorldPose[];
+  terminalPose: { worldX: number; worldZ: number; worldYaw: number };
+} {
+  const { bx, bz, q } = PLAYER_GARAGES_PLOT;
+  const bikeXs = [-13.6, -10.6, -7.6, -4.6];
+  const carXs = [3.2, 8.4, 13.4];
+  const motoBays: GarageBayWorldPose[] = bikeXs.map((lx, idx) => {
+    const p = plotLocalToWorld(bx, bz, q, lx, -4.2, 0.14);
+    return {
+      bayId: `city_moto_${idx}`,
+      zone: 'city_moto',
+      slotIndex: idx,
+      worldX: p.worldX,
+      worldY: 0.19,
+      worldZ: p.worldZ,
+      worldYaw: p.worldYaw,
+    };
+  });
+  const mobilityBays: GarageBayWorldPose[] = bikeXs.map((lx, idx) => {
+    const p = plotLocalToWorld(bx, bz, q, lx, 2.2, 0.1);
+    return {
+      bayId: `city_mobility_${idx}`,
+      zone: 'city_mobility',
+      slotIndex: idx,
+      worldX: p.worldX,
+      worldY: 0.19,
+      worldZ: p.worldZ,
+      worldYaw: p.worldYaw,
+    };
+  });
+  const autoBays: GarageBayWorldPose[] = carXs.map((lx, idx) => {
+    const p = plotLocalToWorld(bx, bz, q, lx, -3.4, 0);
+    return {
+      bayId: `city_auto_${idx}`,
+      zone: 'city_auto',
+      slotIndex: idx,
+      worldX: p.worldX,
+      worldY: 0.19,
+      worldZ: p.worldZ,
+      worldYaw: p.worldYaw,
+    };
+  });
+  const apronExtra = plotLocalToWorld(bx, bz, q, 11.4, 11.4, -0.2);
+  autoBays.push({
+    bayId: 'city_auto_3',
+    zone: 'city_auto',
+    slotIndex: 3,
+    worldX: apronExtra.worldX,
+    worldY: 0.15,
+    worldZ: apronExtra.worldZ,
+    worldYaw: apronExtra.worldYaw,
+  });
+  const t = plotLocalToWorld(bx, bz, q, -0.6, 5.8, 0);
+  return {
+    motoBays,
+    mobilityBays,
+    autoBays,
+    terminalPose: { worldX: t.worldX, worldZ: t.worldZ, worldYaw: t.worldYaw },
+  };
+}
+
+export function getDachaGarageBayPoses(): {
+  autoBays: GarageBayWorldPose[];
+  porchPose: { worldX: number; worldY: number; worldZ: number; worldYaw: number };
+} {
+  const { bx, bz, q } = COUNTRY_DACHA_PLOT;
+  const specs: Array<[number, number, number]> = [
+    [5.2, -3.6, 0],
+    [12.0, -3.6, 0],
+    [9.2, 10.2, -0.22],
+  ];
+  const autoBays: GarageBayWorldPose[] = specs.map(([lx, lz, yaw], idx) => {
+    const p = plotLocalToWorld(bx, bz, q, lx, lz, yaw);
+    return {
+      bayId: `dacha_auto_${idx}`,
+      zone: 'dacha_auto',
+      slotIndex: idx,
+      worldX: p.worldX,
+      worldY: 0.18,
+      worldZ: p.worldZ,
+      worldYaw: p.worldYaw,
+    };
+  });
+  const porch = plotLocalToWorld(bx, bz, q, -8.8, 2.2, 0);
+  return {
+    autoBays,
+    porchPose: { worldX: porch.worldX, worldY: 0.7, worldZ: porch.worldZ, worldYaw: porch.worldYaw },
+  };
+}
+
+export function getAutoMarketBayPoses(): {
+  lotBays: GarageBayWorldPose[];
+  appraisalBay: GarageBayWorldPose;
+  boothNpcPose: { worldX: number; worldZ: number; worldYaw: number };
+} {
+  const { bx, bz, q } = AUTO_MARKET_PLOT;
+  const coords: Array<[number, number, number]> = [
+    [-11.6, -5.6, 0.08],
+    [-4.2, -5.6, -0.06],
+    [3.2, -5.6, 0.05],
+    [-10.8, 6.4, 0.18],
+    [-2.2, 6.4, -0.15],
+  ];
+  const lotBays: GarageBayWorldPose[] = coords.map(([lx, lz, yaw], idx) => {
+    const p = plotLocalToWorld(bx, bz, q, lx, lz, yaw);
+    return {
+      bayId: `market_lot_${idx}`,
+      zone: 'auto_market',
+      slotIndex: idx,
+      worldX: p.worldX,
+      worldY: 0.16,
+      worldZ: p.worldZ,
+      worldYaw: p.worldYaw,
+    };
+  });
+  const app = plotLocalToWorld(bx, bz, q, 10.6, 6.4, -0.22);
+  const npc = plotLocalToWorld(bx, bz, q, 11.4, -3.8, -0.35);
+  return {
+    lotBays,
+    appraisalBay: {
+      bayId: 'market_appraisal',
+      zone: 'auto_market',
+      slotIndex: 5,
+      worldX: app.worldX,
+      worldY: 0.16,
+      worldZ: app.worldZ,
+      worldYaw: app.worldYaw,
+    },
+    boothNpcPose: { worldX: npc.worldX, worldZ: npc.worldZ, worldYaw: npc.worldYaw },
+  };
+}
+
+export function getDealershipInteriorPoses(bx: number, bz: number, q: number): {
+  receptionNpcPose: { worldX: number; worldZ: number; worldYaw: number };
+  vipTurntablePose: { worldX: number; worldY: number; worldZ: number; worldYaw: number };
+} {
+  const npc = plotLocalToWorld(bx, bz, q, -11.4, -5.6, 0.35);
+  const vip = plotLocalToWorld(bx, bz, q, 8.8, 1.2, 0.25);
+  return {
+    receptionNpcPose: { worldX: npc.worldX, worldZ: npc.worldZ, worldYaw: npc.worldYaw },
+    vipTurntablePose: {
+      worldX: vip.worldX,
+      worldY: 0.16,
+      worldZ: vip.worldZ,
+      worldYaw: vip.worldYaw,
+    },
+  };
+}
+

@@ -2,8 +2,12 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AtlasVenueCategory,
   CityAtlasPlot,
+  getAutoMarketAnchor,
   getCityAtlasPlots,
+  getCountryDachaAnchor,
+  getPlayerGaragesAnchor,
 } from '../game/cityBuildings';
+import { PERSONAL_MOBILITY_SPECS, PersonalMobilityId } from '../game/autoBusiness';
 import {
   CANAL_BLOCK_Z,
   CITY_BLOCK_PITCH,
@@ -41,11 +45,24 @@ export interface CityMapModalProps {
     porchNumber?: number;
   };
   parkedVehicle: {
-    kind: 'bike' | 'marshrutka' | 'taxi';
+    kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId;
     worldX: number;
     worldZ: number;
   } | null;
   onSetWaypoint: (worldX: number, worldZ: number) => void;
+}
+
+function formatParkedVehicleTitle(
+  kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId,
+  short = false
+): string {
+  if (kind === 'marshrutka') return short ? 'Маршрутка' : 'Припаркованная маршрутка';
+  if (kind === 'taxi') return short ? 'Такси' : 'Припаркованное такси';
+  if (kind === 'car') return short ? 'Моё авто' : 'Припаркованное авто';
+  if (kind === 'moped' || kind === 'quad' || kind === 'escooter' || kind === 'skateboard') {
+    return short ? PERSONAL_MOBILITY_SPECS[kind].name : `Припаркован: ${PERSONAL_MOBILITY_SPECS[kind].name}`;
+  }
+  return short ? 'Мотоцикл' : 'Припаркованный мотоцикл';
 }
 
 interface DirectoryPlaceEntry {
@@ -170,15 +187,56 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
       accentColor: '#22c55e',
     });
 
+    const garagesAnchor = getPlayerGaragesAnchor();
+    const dachaAnchor = getCountryDachaAnchor();
+    const marketAnchor = getAutoMarketAnchor();
+
+    items.push({
+      key: 'player_garages_pin',
+      title: 'Мои гаражи (Мото и Авто)',
+      kindLabel: 'Гаражи у дома',
+      district: getDistrictName(garagesAnchor.worldX, garagesAnchor.worldZ),
+      category: 'home_vehicle',
+      worldX: garagesAnchor.apronWorldX,
+      worldZ: garagesAnchor.apronWorldZ,
+      distMeters: Math.round(
+        Math.hypot(garagesAnchor.apronWorldX - playerSnap.x, garagesAnchor.apronWorldZ - playerSnap.z)
+      ),
+      accentColor: '#38bdf8',
+    });
+
+    items.push({
+      key: 'country_dacha_pin',
+      title: 'Загородная дача на окраине (+2 бокса)',
+      kindLabel: 'Дача и гараж',
+      district: getDistrictName(dachaAnchor.worldX, dachaAnchor.worldZ),
+      category: 'home_vehicle',
+      worldX: dachaAnchor.apronWorldX,
+      worldZ: dachaAnchor.apronWorldZ,
+      distMeters: Math.round(
+        Math.hypot(dachaAnchor.apronWorldX - playerSnap.x, dachaAnchor.apronWorldZ - playerSnap.z)
+      ),
+      accentColor: '#4ade80',
+    });
+
+    items.push({
+      key: 'auto_market_pin',
+      title: 'Авторынок «Ночной Базар» (выкуп и комиссия)',
+      kindLabel: 'Авторынок',
+      district: getDistrictName(marketAnchor.worldX, marketAnchor.worldZ),
+      category: 'home_vehicle',
+      worldX: marketAnchor.apronWorldX,
+      worldZ: marketAnchor.apronWorldZ,
+      distMeters: Math.round(
+        Math.hypot(marketAnchor.apronWorldX - playerSnap.x, marketAnchor.apronWorldZ - playerSnap.z)
+      ),
+      accentColor: '#f59e0b',
+    });
+
     if (parkedVehicle) {
       items.push({
         key: 'parked_vehicle_pin',
-        title:
-          parkedVehicle.kind === 'marshrutka'
-            ? 'Припаркованная маршрутка'
-            : parkedVehicle.kind === 'taxi'
-              ? 'Припаркованное такси'
-              : 'Припаркованный мотоцикл',
+        title: formatParkedVehicleTitle(parkedVehicle.kind, false),
         kindLabel: 'Ваш транспорт',
         district: getDistrictName(parkedVehicle.worldX, parkedVehicle.worldZ),
         category: 'home_vehicle',
@@ -242,6 +300,12 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
       if (b.key === 'parked_vehicle_pin') return 1;
       if (a.key === 'home_anchor') return -1;
       if (b.key === 'home_anchor') return 1;
+      if (a.key === 'player_garages_pin') return -1;
+      if (b.key === 'player_garages_pin') return 1;
+      if (a.key === 'country_dacha_pin') return -1;
+      if (b.key === 'country_dacha_pin') return 1;
+      if (a.key === 'auto_market_pin') return -1;
+      if (b.key === 'auto_market_pin') return 1;
       return a.distMeters - b.distMeters;
     });
     return items;
@@ -835,6 +899,47 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
         ctx.restore();
       }
 
+      // 8B. Persistent Property & Auto Market Badges (City Garages, Country Dacha, Night Bazaar)
+      if (activeCat === 'all' || activeCat === 'home_vehicle') {
+        const propBadges = [
+          { anchor: getPlayerGaragesAnchor(), code: 'G', title: 'Гаражи', bg: '#0284c7', border: '#38bdf8' },
+          { anchor: getCountryDachaAnchor(), code: 'Д', title: 'Дача', bg: '#15803d', border: '#4ade80' },
+          { anchor: getAutoMarketAnchor(), code: 'А', title: 'Авторынок', bg: '#b45309', border: '#f59e0b' },
+        ];
+        for (let i = 0; i < propBadges.length; i++) {
+          const b = propBadges[i];
+          const [bx, by] = toScreen(b.anchor.apronWorldX, b.anchor.apronWorldZ);
+          const distM = Math.round(
+            Math.hypot(b.anchor.apronWorldX - st.playerWorldX, b.anchor.apronWorldZ - st.playerWorldZ)
+          );
+          const dStr = distM >= 1000 ? `${(distM / 1000).toFixed(1)} км` : `${distM} м`;
+          ctx.save();
+          ctx.translate(bx, by);
+          ctx.fillStyle = b.bg;
+          ctx.strokeStyle = b.border;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, 10.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+
+          ctx.fillStyle = '#ffffff';
+          ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(b.code, 0, 0.5);
+
+          ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+          const lbl = `${b.title} · ${dStr}`;
+          const tw = ctx.measureText(lbl).width + 10;
+          ctx.fillStyle = 'rgba(7, 11, 22, 0.9)';
+          ctx.fillRect(-tw * 0.5, 13, tw, 15);
+          ctx.fillStyle = '#e2e8f0';
+          ctx.fillText(lbl, 0, 20.5);
+          ctx.restore();
+        }
+      }
+
       // 9. Pulsing Parked Vehicle Beacon (always visible if parked)
       if (parkedVehicle && (activeCat === 'all' || activeCat === 'home_vehicle')) {
         const [bx, by] = toScreen(parkedVehicle.worldX, parkedVehicle.worldZ);
@@ -867,17 +972,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
         ctx.fillStyle = '#fda4af';
         ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText(
-          `${
-            parkedVehicle.kind === 'marshrutka'
-              ? 'Маршрутка'
-              : parkedVehicle.kind === 'taxi'
-                ? 'Такси'
-                : 'Мотоцикл'
-          } · ${distM} м`,
-          0,
-          -15
-        );
+        ctx.fillText(`${formatParkedVehicleTitle(parkedVehicle.kind, true)} · ${distM} м`, 0, -15);
         ctx.restore();
       }
 
@@ -1077,6 +1172,39 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
           >
             🏠 Мой дом · Маршрут
           </button>
+          <button
+            type="button"
+            onClick={() => {
+              const g = getPlayerGaragesAnchor();
+              focusLocation(g.apronWorldX, g.apronWorldZ, 'player_garages_pin', 0.68);
+              onSetWaypoint(g.apronWorldX, g.apronWorldZ);
+            }}
+            className="px-3 py-1.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-xs font-semibold text-sky-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Гаражи
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const d = getCountryDachaAnchor();
+              focusLocation(d.apronWorldX, d.apronWorldZ, 'country_dacha_pin', 0.62);
+              onSetWaypoint(d.apronWorldX, d.apronWorldZ);
+            }}
+            className="px-3 py-1.5 rounded-md bg-lime-500/20 hover:bg-lime-500/35 border border-lime-400/40 text-xs font-semibold text-lime-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Дача
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = getAutoMarketAnchor();
+              focusLocation(m.apronWorldX, m.apronWorldZ, 'auto_market_pin', 0.65);
+              onSetWaypoint(m.apronWorldX, m.apronWorldZ);
+            }}
+            className="px-3 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            Авторынок
+          </button>
           {parkedVehicle && (
             <button
               type="button"
@@ -1086,12 +1214,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
               }}
               className="px-3 py-1.5 rounded-md bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/50 text-xs font-semibold text-pink-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              Найти{' '}
-              {parkedVehicle.kind === 'marshrutka'
-                ? 'маршрутку'
-                : parkedVehicle.kind === 'taxi'
-                  ? 'такси'
-                  : 'байк'}
+              Найти: {formatParkedVehicleTitle(parkedVehicle.kind, true)}
             </button>
           )}
           {gpsRef.current.taxiTargetActive &&

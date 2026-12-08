@@ -39,6 +39,11 @@ import {
   selectBlockLandscapeIndex,
 } from './streetProps';
 import { createAdaptivePbrMaterial, getPerfProfile } from '../../game/perfProfile';
+import {
+  buildGarageAndAutoWorldRig,
+  AutoWorldSyncPayload,
+  GarageAndAutoWorldRig,
+} from './garageWorldSync';
 import { GameScreenMode, ROAD_WIDTH, WeatherPreset } from './types';
 import { buildUrbanLifeRig, UrbanLifeRig, UrbanStaticCollisionResult } from './urbanLife';
 import {
@@ -56,6 +61,7 @@ const _dummy = new THREE.Object3D();
 
 export interface EnvironmentRig {
   urbanLife: UrbanLifeRig;
+  autoWorld: GarageAndAutoWorldRig;
   warmUpCityStep: () => boolean;
   getCityWarmupProgress: () => number;
   enableEnvReflections: () => void;
@@ -2858,6 +2864,55 @@ export function buildNightCityEnvironment(
     return realUrbanLife;
   };
 
+  let realAutoWorld: GarageAndAutoWorldRig | null = null;
+  let pendingAutoWorldPayload: AutoWorldSyncPayload | null = null;
+  const ensureAutoWorldReady = (): GarageAndAutoWorldRig => {
+    ensureRoadGrid();
+    if (!realAutoWorld) {
+      realAutoWorld = buildGarageAndAutoWorldRig(highwayGroup);
+      if (pendingAutoWorldPayload) {
+        realAutoWorld.syncState(pendingAutoWorldPayload);
+        pendingAutoWorldPayload = null;
+      }
+    }
+    return realAutoWorld;
+  };
+
+  const autoWorldProxy: GarageAndAutoWorldRig = {
+    syncState: (payload) => {
+      if (realAutoWorld) {
+        realAutoWorld.syncState(payload);
+      } else {
+        pendingAutoWorldPayload = payload;
+      }
+    },
+    update: (dt, elapsedSec, playerX, playerZ, talkingNpcId) => {
+      ensureAutoWorldReady().update(dt, elapsedSec, playerX, playerZ, talkingNpcId);
+    },
+    resolveCollisions: (worldX, worldZ, radius = 0.46) => {
+      if (!realAutoWorld) {
+        return {
+          hit: false,
+          resolvedX: worldX,
+          resolvedZ: worldZ,
+          normalX: 0,
+          normalZ: 0,
+          hitLabel: '',
+        };
+      }
+      return realAutoWorld.resolveCollisions(worldX, worldZ, radius);
+    },
+    queryNearestInteraction: (worldX, worldZ, isOnFoot) => {
+      if (!realAutoWorld) return null;
+      return realAutoWorld.queryNearestInteraction(worldX, worldZ, isOnFoot);
+    },
+    getNpcSpecs: () => ensureAutoWorldReady().getNpcSpecs(),
+    getNpcSnapshot: (npcId) => (realAutoWorld ? realAutoWorld.getNpcSnapshot(npcId) : null),
+    dispose: () => {
+      realAutoWorld?.dispose();
+    },
+  };
+
   const EMPTY_ARR: any[] = [];
   const urbanLifeProxy: UrbanLifeRig = {
     get parkedVehicles() {
@@ -4222,6 +4277,11 @@ export function buildNightCityEnvironment(
       }
     }
 
+    if (realAutoWorld) {
+      const awHit = realAutoWorld.resolveCollisions(worldX, worldZ, radius);
+      if (awHit.hit) return awHit;
+    }
+
     return {
       hit: false,
       resolvedX: worldX,
@@ -4234,6 +4294,7 @@ export function buildNightCityEnvironment(
 
   return {
     urbanLife: urbanLifeProxy,
+    autoWorld: autoWorldProxy,
     warmUpCityStep,
     getCityWarmupProgress,
     enableEnvReflections,
@@ -4251,6 +4312,7 @@ export function buildNightCityEnvironment(
     dispose: () => {
       envDisposed = true;
       urbanLifeProxy.dispose();
+      autoWorldProxy.dispose();
       for (const v of venueGarageCarPool) v.car3d.dispose();
       for (const d of disposables) d.dispose();
     },

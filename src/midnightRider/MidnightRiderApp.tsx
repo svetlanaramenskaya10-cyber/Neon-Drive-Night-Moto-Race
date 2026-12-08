@@ -57,8 +57,11 @@ import { WardrobeModal } from './components/WardrobeModal';
 import { SmartHomeModal } from './components/SmartHomeModal';
 import {
   findNearestGasStationAnchor,
+  getAutoMarketAnchor,
+  getCountryDachaAnchor,
   getNearbyRadarVenuePois,
   getNearbyServiceBayTargets,
+  getPlayerGaragesAnchor,
   getPlayerHomeAnchor,
   InteractiveVenueKind,
   queryCityVenueZone,
@@ -67,7 +70,37 @@ import {
   resolveCityVenueCollisions,
   ServiceBayTarget,
   SHOWROOM_VEHICLE_CATALOG,
+  ShowroomCarCatalogItem,
 } from './game/cityBuildings';
+import {
+  AutoBusinessState,
+  ConsignmentStrategyId,
+  CrewJobType,
+  GarageLocationId,
+  OwnedCarRecord,
+  PERSONAL_MOBILITY_ORDER,
+  PERSONAL_MOBILITY_SPECS,
+  PersonalMobilityId,
+  computeRandomConsignmentResolveTs,
+  createShowroomCarRecord,
+  evaluateCarMarketValuation,
+  generateAutoMarketLots,
+  getConsignmentOfferParameters,
+  sanitizeAutoBusinessState,
+} from './game/autoBusiness';
+import { createCar3D, Car3DInstance } from './game/neonDrift/car3d';
+import {
+  attachCarConditionOverlay,
+  CarConditionVisualHandle,
+} from './game/car3dCondition';
+import {
+  createPersonalMobilityRig,
+  PersonalMobilityRig,
+} from './game/personalMobility3d';
+import type { AutoNpcSpec, AutoWorldInteractTarget } from './game/garageWorldSync';
+import { AutoNpcDialogueModal } from './components/AutoNpcDialogueModal';
+import { GarageFleetModal } from './components/GarageFleetModal';
+import { PcAutoBrowserModal } from './components/PcAutoBrowserModal';
 import { buildTowTruck3D, TowTruckRig } from './game/towTruck3d';
 import {
   BIKE_FUEL_MAX_LITERS,
@@ -172,6 +205,9 @@ import { SaveToastNotification, formatSaveReasonLabel } from './components/SaveT
 import { NightMotoSavesModal } from './components/NightMotoSavesModal';
 
 const PLAYER_HOME_ANCHOR = getPlayerHomeAnchor();
+const PLAYER_GARAGES_ANCHOR = getPlayerGaragesAnchor();
+const COUNTRY_DACHA_ANCHOR = getCountryDachaAnchor();
+const AUTO_MARKET_ANCHOR = getAutoMarketAnchor();
 import { portalBridge } from '../save/portal-bridge';
 import { MissionGaragePanel } from './components/MissionGaragePanel';
 import { MissionHudTracker } from './components/MissionHudTracker';
@@ -618,7 +654,7 @@ export default function App({
   const [universalMissionResult, setUniversalMissionResult] =
     useState<UniversalMissionResultSummary | null>(null);
   const [playerVehicleMode, setPlayerVehicleMode] = useState<
-    'bike' | 'marshrutka' | 'taxi' | 'on_foot'
+    'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId | 'on_foot'
   >(() =>
     initialSave.current.careerState?.activeTaxiOrder
       ? 'taxi'
@@ -627,11 +663,41 @@ export default function App({
         : 'bike'
   );
   const [parkedVehicleKind, setParkedVehicleKind] = useState<
-    'bike' | 'marshrutka' | 'taxi' | null
+    'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId | null
   >(null);
   const [nearParkedVehiclePrompt, setNearParkedVehiclePrompt] = useState<{
-    kind: 'bike' | 'marshrutka' | 'taxi';
+    kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId;
     distanceM: number;
+  } | null>(null);
+  const [autoBusiness, setAutoBusiness] = useState<AutoBusinessState>(() =>
+    sanitizeAutoBusinessState(
+      initialSave.current.autoBusiness,
+      initialSave.current.ownedShowroomCars,
+      initialSave.current.careerState,
+      SHOWROOM_VEHICLE_CATALOG
+    )
+  );
+  const [activeOwnedCarId, setActiveOwnedCarId] = useState<string | null>(
+    () => initialSave.current.autoBusiness?.activePlayerCarId ?? null
+  );
+  const [autoNpcDialogue, setAutoNpcDialogue] = useState<{
+    npcSpec: AutoNpcSpec;
+    npcActivity: string;
+    lotId?: string | null;
+    carId?: string | null;
+  } | null>(null);
+  const [garageFleetModal, setGarageFleetModal] = useState<{
+    initialTab: 'city_garage' | 'dacha_garage' | 'moto_mobility' | 'market';
+    initialCarId?: string | null;
+  } | null>(null);
+  const [isPcBrowserOpen, setIsPcBrowserOpen] = useState(false);
+  const [worldInteractPrompt, setWorldInteractPrompt] =
+    useState<AutoWorldInteractTarget | null>(null);
+  const [skateTrickHud, setSkateTrickHud] = useState<{
+    trickName: string;
+    comboScore: number;
+    totalScore: number;
+    isGrinding: boolean;
   } | null>(null);
   const [isSprintingOnFoot, setIsSprintingOnFoot] = useState(false);
   const [isCrouchingOnFoot, setIsCrouchingOnFoot] = useState(false);
@@ -780,16 +846,27 @@ export default function App({
     isTaxiDispatchOpen: false,
     isTaxiResultOpen: false,
     isUniversalResultOpen: false,
+    autoBusiness: sanitizeAutoBusinessState(
+      initialSave.current.autoBusiness,
+      initialSave.current.ownedShowroomCars,
+      initialSave.current.careerState,
+      SHOWROOM_VEHICLE_CATALOG
+    ),
+    activeOwnedCarId: (initialSave.current.autoBusiness?.activePlayerCarId ?? null) as string | null,
+    isAutoNpcOpen: false,
+    isGarageFleetOpen: false,
+    isPcBrowserOpen: false,
+    talkingNpcId: null as string | null,
     playerVehicleMode: (initialSave.current.careerState?.activeTaxiOrder
       ? 'taxi'
       : initialSave.current.careerState?.activeTransitShift
         ? 'marshrutka'
-        : 'bike') as 'bike' | 'marshrutka' | 'taxi' | 'on_foot',
+        : 'bike') as 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId | 'on_foot',
     lastDrivenVehicleMode: (initialSave.current.careerState?.activeTaxiOrder
       ? 'taxi'
       : initialSave.current.careerState?.activeTransitShift
         ? 'marshrutka'
-        : 'bike') as 'bike' | 'marshrutka' | 'taxi',
+        : 'bike') as 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId,
     playerLocation: 'street' as 'street' | 'interior',
     isIntercomOpen: false,
     isCityMapOpen: false,
@@ -819,6 +896,8 @@ export default function App({
   const lastFuelUiKeyRef = useRef<string>('');
   const lastGasPumpKeyRef = useRef<string>('');
   const lastParkedPromptKeyRef = useRef<string>('');
+  const lastWorldPromptKeyRef = useRef<string>('');
+  const lastSkateHudKeyRef = useRef<string>('');
   const lastNearHomeKeyRef = useRef<boolean>(false);
   const lastInteriorPromptKeyRef = useRef<string>('');
   const lastElevatorKeyRef = useRef<string>('');
@@ -849,6 +928,13 @@ export default function App({
     ensurePlayerMarshrutkaRig: ((routeId: string) => PlayerMarshrutkaRig) | null;
     playerTaxiRig: PlayerTaxiRig | null;
     ensurePlayerTaxiRig: ((tier: TaxiTierId) => PlayerTaxiRig) | null;
+    playerCarRoot: THREE.Group | null;
+    playerCar3d: Car3DInstance | null;
+    playerCarCond: CarConditionVisualHandle | null;
+    playerCarKey: string;
+    ensurePlayerCarRig: ((car: OwnedCarRecord) => Car3DInstance | null) | null;
+    playerMobilityRigs: Partial<Record<PersonalMobilityId, PersonalMobilityRig>>;
+    ensurePlayerMobilityRig: ((mId: PersonalMobilityId) => PersonalMobilityRig) | null;
     playerCharacterRig: PlayerCharacterRig | null;
     ensurePlayerCharacterRig: (() => PlayerCharacterRig) | null;
     droppedBagRig: WearableBagRig | null;
@@ -871,7 +957,7 @@ export default function App({
     towTimer: number;
     towCostPaid: number;
     towIsEmergency: boolean;
-    towVehicleKind: 'bike' | 'marshrutka' | 'taxi';
+    towVehicleKind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId;
     towWasOnFoot: boolean;
     towPickupX: number;
     towPickupZ: number;
@@ -964,6 +1050,21 @@ export default function App({
     bikeFuelLiters: number;
     marshrutkaFuelLiters: number;
     taxiFuelLiters: number;
+    mopedFuelLiters: number;
+    quadFuelLiters: number;
+    ownedCarFuelMap: Record<string, number>;
+    skateSpinYaw: number;
+    skateFlipRoll: number;
+    skateOlliePitch: number;
+    skateGrab01: number;
+    skateAirTrickName: string;
+    skateAirTricksCount: number;
+    skateAirPoints: number;
+    skateComboScore: number;
+    skateComboTimer: number;
+    skateTotalScore: number;
+    skateGrinding: boolean;
+    skateGrindCooldown: number;
     isFuelEmpty: boolean;
     lowFuelWarnedVehicle: string;
     preparedStopKey: string;
@@ -979,13 +1080,14 @@ export default function App({
     taxiHarshBrakeCooldown: number;
 
     parkedVehicle: {
-      kind: 'bike' | 'marshrutka' | 'taxi';
+      kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId;
       worldX: number;
       worldZ: number;
       headingYaw: number;
       groundY: number;
       routeId?: string;
       taxiTier?: TaxiTierId;
+      ownedCarId?: string;
     } | null;
     onFootSpeedMps: number;
     onFootTurnRateRad: number;
@@ -1024,6 +1126,13 @@ export default function App({
     ensurePlayerMarshrutkaRig: null,
     playerTaxiRig: null,
     ensurePlayerTaxiRig: null,
+    playerCarRoot: null,
+    playerCar3d: null,
+    playerCarCond: null,
+    playerCarKey: '',
+    ensurePlayerCarRig: null,
+    playerMobilityRigs: {},
+    ensurePlayerMobilityRig: null,
     playerCharacterRig: null,
     ensurePlayerCharacterRig: null,
     droppedBagRig: null,
@@ -1135,6 +1244,21 @@ export default function App({
     bikeFuelLiters: initialSave.current.bikeFuelLiters,
     marshrutkaFuelLiters: initialSave.current.marshrutkaFuelLiters,
     taxiFuelLiters: initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS,
+    mopedFuelLiters: 12,
+    quadFuelLiters: 20,
+    ownedCarFuelMap: {},
+    skateSpinYaw: 0,
+    skateFlipRoll: 0,
+    skateOlliePitch: 0,
+    skateGrab01: 0,
+    skateAirTrickName: '',
+    skateAirTricksCount: 0,
+    skateAirPoints: 0,
+    skateComboScore: 0,
+    skateComboTimer: 0,
+    skateTotalScore: 0,
+    skateGrinding: false,
+    skateGrindCooldown: 0,
     isFuelEmpty:
       (initialSave.current.careerState?.activeTaxiOrder
         ? (initialSave.current.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS)
@@ -1212,6 +1336,10 @@ export default function App({
       d.missionState = stateRefs.current.missionState;
       d.pizzaState = stateRefs.current.pizzaState;
       d.careerState = stateRefs.current.careerState;
+      d.autoBusiness = {
+        ...stateRefs.current.autoBusiness,
+        activePlayerCarId: stateRefs.current.activeOwnedCarId,
+      };
       d.bikeFuelLiters = Number(simRef.current.bikeFuelLiters.toFixed(2));
       d.marshrutkaFuelLiters = Number(simRef.current.marshrutkaFuelLiters.toFixed(2));
       d.taxiFuelLiters = Number(simRef.current.taxiFuelLiters.toFixed(2));
@@ -1772,18 +1900,34 @@ export default function App({
       stateRefs.current.playerVehicleMode === 'on_foot'
         ? stateRefs.current.lastDrivenVehicleMode
         : stateRefs.current.playerVehicleMode;
+    if (vMode === 'escooter' || vMode === 'skateboard') {
+      return false;
+    }
+    const activeCarId = stateRefs.current.activeOwnedCarId;
     const maxL =
       vMode === 'marshrutka'
         ? MARSHRUTKA_FUEL_MAX_LITERS
         : vMode === 'taxi'
           ? TAXI_FUEL_MAX_LITERS
-          : BIKE_FUEL_MAX_LITERS;
+          : vMode === 'car'
+            ? 56
+            : vMode === 'quad'
+              ? 20
+              : vMode === 'moped'
+                ? 12
+                : BIKE_FUEL_MAX_LITERS;
     const curL =
       vMode === 'marshrutka'
         ? sim.marshrutkaFuelLiters
         : vMode === 'taxi'
           ? sim.taxiFuelLiters
-          : sim.bikeFuelLiters;
+          : vMode === 'car'
+            ? (activeCarId ? (sim.ownedCarFuelMap[activeCarId] ?? 48) : 48)
+            : vMode === 'quad'
+              ? sim.quadFuelLiters
+              : vMode === 'moped'
+                ? sim.mopedFuelLiters
+                : sim.bikeFuelLiters;
     const missingL = Math.max(0, maxL - curL);
     if (missingL < 0.15) {
       if (stateRefs.current.playerVehicleMode === 'on_foot') {
@@ -1808,6 +1952,12 @@ export default function App({
       sim.marshrutkaFuelLiters = nextFuel;
     } else if (vMode === 'taxi') {
       sim.taxiFuelLiters = nextFuel;
+    } else if (vMode === 'car' && activeCarId) {
+      sim.ownedCarFuelMap[activeCarId] = nextFuel;
+    } else if (vMode === 'quad') {
+      sim.quadFuelLiters = nextFuel;
+    } else if (vMode === 'moped') {
+      sim.mopedFuelLiters = nextFuel;
     } else {
       sim.bikeFuelLiters = nextFuel;
     }
@@ -1964,12 +2114,19 @@ export default function App({
       stateRefs.current.playerVehicleMode === 'on_foot'
         ? stateRefs.current.lastDrivenVehicleMode
         : stateRefs.current.playerVehicleMode;
+    const activeCarId = stateRefs.current.activeOwnedCarId;
     const maxL =
       vMode === 'marshrutka'
         ? MARSHRUTKA_FUEL_MAX_LITERS
         : vMode === 'taxi'
           ? TAXI_FUEL_MAX_LITERS
-          : BIKE_FUEL_MAX_LITERS;
+          : vMode === 'car'
+            ? 56
+            : vMode === 'quad'
+              ? 20
+              : vMode === 'moped'
+                ? 12
+                : BIKE_FUEL_MAX_LITERS;
 
     if (option === 'canister') {
       if (tuningCredits < CANISTER_DELIVERY_COST_USD) {
@@ -1985,10 +2142,19 @@ export default function App({
           ? sim.marshrutkaFuelLiters
           : vMode === 'taxi'
             ? sim.taxiFuelLiters
-            : sim.bikeFuelLiters;
+            : vMode === 'car'
+              ? (activeCarId ? (sim.ownedCarFuelMap[activeCarId] ?? 48) : 48)
+              : vMode === 'quad'
+                ? sim.quadFuelLiters
+                : vMode === 'moped'
+                  ? sim.mopedFuelLiters
+                  : sim.bikeFuelLiters;
       const nextL = Math.min(maxL, Math.round((curL + CANISTER_REFILL_LITERS) * 100) / 100);
       if (vMode === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
       else if (vMode === 'taxi') sim.taxiFuelLiters = nextL;
+      else if (vMode === 'car' && activeCarId) sim.ownedCarFuelMap[activeCarId] = nextL;
+      else if (vMode === 'quad') sim.quadFuelLiters = nextL;
+      else if (vMode === 'moped') sim.mopedFuelLiters = nextL;
       else sim.bikeFuelLiters = nextL;
       sim.isFuelEmpty = false;
       sim.lowFuelWarnedVehicle = '';
@@ -2101,7 +2267,17 @@ export default function App({
     sim.towCostPaid = cost;
     sim.towIsEmergency = isEmergency;
     sim.towVehicleKind =
-      vMode === 'marshrutka' ? 'marshrutka' : vMode === 'taxi' ? 'taxi' : 'bike';
+      vMode === 'marshrutka'
+        ? 'marshrutka'
+        : vMode === 'taxi'
+          ? 'taxi'
+          : vMode === 'car'
+            ? 'car'
+            : vMode === 'moped'
+              ? 'moped'
+              : vMode === 'quad'
+                ? 'quad'
+                : 'bike';
     sim.towWasOnFoot = wasOnFoot;
     sim.towPickupX = pickupX;
     sim.towPickupZ = pickupZ;
@@ -2561,6 +2737,9 @@ export default function App({
       stateRefs.current.isTransitResultOpen ||
       stateRefs.current.isTaxiDispatchOpen ||
       stateRefs.current.isTaxiResultOpen ||
+      stateRefs.current.isAutoNpcOpen ||
+      stateRefs.current.isGarageFleetOpen ||
+      stateRefs.current.isPcBrowserOpen ||
       sim.towPhase !== 'idle' ||
       sim.pizzaParkLock ||
       sim.envRig?.urbanLife.isPizzaCutsceneActive()
@@ -2578,6 +2757,12 @@ export default function App({
     sim.audio?.init();
     const isBus = curMode === 'marshrutka';
     const isTaxi = curMode === 'taxi';
+    const isOwnedCar = curMode === 'car';
+    const isMobility =
+      curMode === 'moped' ||
+      curMode === 'quad' ||
+      curMode === 'escooter' ||
+      curMode === 'skateboard';
     sim.parkedVehicle = {
       kind: curMode,
       worldX: sim.worldX,
@@ -2586,6 +2771,7 @@ export default function App({
       groundY: sim.groundY,
       routeId: isBus ? stateRefs.current.careerState.activeTransitShift?.routeId : undefined,
       taxiTier: isTaxi ? stateRefs.current.careerState.activeTaxiOrder?.tier : undefined,
+      ownedCarId: isOwnedCar ? stateRefs.current.activeOwnedCarId ?? undefined : undefined,
     };
 
     const rightX = Math.cos(sim.headingYaw);
@@ -2594,14 +2780,18 @@ export default function App({
     const fwdZ = -Math.cos(sim.headingYaw);
     let spawnX = isBus
       ? sim.worldX + rightX * 1.65 + fwdX * 0.25
-      : isTaxi
+      : isTaxi || isOwnedCar
         ? sim.worldX - rightX * 1.25 + fwdX * 0.15
-        : sim.worldX - rightX * 0.95;
+        : isMobility
+          ? sim.worldX - rightX * 0.85
+          : sim.worldX - rightX * 0.95;
     let spawnZ = isBus
       ? sim.worldZ + rightZ * 1.65 + fwdZ * 0.25
-      : isTaxi
+      : isTaxi || isOwnedCar
         ? sim.worldZ - rightZ * 1.25 + fwdZ * 0.15
-        : sim.worldZ - rightZ * 0.95;
+        : isMobility
+          ? sim.worldZ - rightZ * 0.85
+          : sim.worldZ - rightZ * 0.95;
 
     const wallRes = resolveCityVenueCollisions(spawnX, spawnZ, 0.42);
     if (wallRes.hit) {
@@ -2619,6 +2809,11 @@ export default function App({
         spawnX = urbRes.resolvedX;
         spawnZ = urbRes.resolvedZ;
       }
+      const autoRes = sim.envRig.autoWorld.resolveCollisions(spawnX, spawnZ, 0.42);
+      if (autoRes.hit) {
+        spawnX = autoRes.resolvedX;
+        spawnZ = autoRes.resolvedZ;
+      }
     }
 
     sim.worldX = spawnX;
@@ -2631,6 +2826,16 @@ export default function App({
     sim.leanAngle = 0;
     sim.leanVel = 0;
     sim.wheelieAngle = 0;
+    sim.skateSpinYaw = 0;
+    sim.skateFlipRoll = 0;
+    sim.skateOlliePitch = 0;
+    sim.skateGrab01 = 0;
+    sim.skateAirTrickName = '';
+    sim.skateAirTricksCount = 0;
+    sim.skateAirPoints = 0;
+    sim.skateGrinding = false;
+    setSkateTrickHud(null);
+    lastSkateHudKeyRef.current = '';
     sim.parkedLatch = true;
     sim.keys = {};
     sim.touchGas = false;
@@ -2639,8 +2844,10 @@ export default function App({
     sim.touchWheelie = false;
 
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
-    if (!isBus && !isTaxi) {
+    if (curMode === 'bike') {
       sim.superbikeRig?.setRiderMounted?.(false);
+    } else if (isMobility) {
+      sim.playerMobilityRigs[curMode]?.setRiderMounted(false);
     }
 
     const charRig = sim.ensurePlayerCharacterRig?.();
@@ -2665,13 +2872,25 @@ export default function App({
     stateRefs.current.playerVehicleMode = 'on_foot';
     setPlayerVehicleMode('on_foot');
     setParkedVehicleKind(curMode);
-    setNearParkedVehiclePrompt({ kind: curMode, distanceM: isBus ? 1.7 : isTaxi ? 1.3 : 1.0 });
+    setNearParkedVehiclePrompt({
+      kind: curMode,
+      distanceM: isBus ? 1.7 : isTaxi || isOwnedCar ? 1.3 : 1.0,
+    });
     setIsSprintingOnFoot(false);
-    sim.audio?.playVehicleDismount(isBus || isTaxi);
+    sim.audio?.playVehicleDismount(isBus || isTaxi || isOwnedCar);
+    const kindLabel = isBus
+      ? 'маршрутку'
+      : isTaxi
+        ? 'такси'
+        : isOwnedCar
+          ? 'автомобиль'
+          : isMobility
+            ? PERSONAL_MOBILITY_SPECS[curMode].name.toLowerCase()
+            : 'байк';
     showPopup(
       'ВЫ ВЫШЛИ ИЗ ТРАНСПОРТА',
       'cyan',
-      `WASD — ходьба · Shift — бег · [C] — 1-е/3-е лицо · [E] — сесть в ${isBus ? 'маршрутку' : isTaxi ? 'такси' : 'байк'}`
+      `WASD — ходьба · Shift — бег · [C] — 1-е/3-е лицо · [E] — сесть в ${kindLabel}`
     );
     return true;
   };
@@ -2687,6 +2906,12 @@ export default function App({
     const target = sim.parkedVehicle;
     const isBus = target.kind === 'marshrutka';
     const isTaxi = target.kind === 'taxi';
+    const isOwnedCar = target.kind === 'car';
+    const isMobility =
+      target.kind === 'moped' ||
+      target.kind === 'quad' ||
+      target.kind === 'escooter' ||
+      target.kind === 'skateboard';
 
     sim.worldX = target.worldX;
     sim.worldZ = target.worldZ;
@@ -2718,18 +2943,20 @@ export default function App({
     if (sim.playerCharacterRig) {
       sim.playerCharacterRig.rootGroup.visible = false;
     }
-    sim.superbikeRig?.setRiderMounted?.(true);
+    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+    for (const mKey of PERSONAL_MOBILITY_ORDER) {
+      const mRig = sim.playerMobilityRigs[mKey];
+      if (mRig) mRig.rootGroup.visible = false;
+    }
 
     const cam = stateRefs.current.cameraMode;
     if (isBus) {
-      if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
-      if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
-      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
       if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = true;
     } else if (isTaxi) {
-      if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
-      if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
-      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
       const taxiTier =
         target.taxiTier || stateRefs.current.careerState.activeTaxiOrder?.tier || 'economy';
       const taxiRig = sim.ensurePlayerTaxiRig?.(taxiTier);
@@ -2737,14 +2964,30 @@ export default function App({
         taxiRig.setTier(taxiTier);
         taxiRig.rootGroup.visible = true;
       }
+    } else if (isOwnedCar) {
+      const carObj =
+        stateRefs.current.autoBusiness.ownedCars.find(
+          (c) => c.id === (target.ownedCarId || stateRefs.current.activeOwnedCarId)
+        ) || stateRefs.current.autoBusiness.ownedCars[0];
+      if (carObj) {
+        stateRefs.current.activeOwnedCarId = carObj.id;
+        setActiveOwnedCarId(carObj.id);
+        sim.ensurePlayerCarRig?.(carObj);
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = true;
+      }
+    } else if (isMobility) {
+      const mRig = sim.ensurePlayerMobilityRig?.(target.kind as PersonalMobilityId);
+      if (mRig) {
+        mRig.setRiderMounted(true);
+        mRig.rootGroup.visible = true;
+      }
     } else {
-      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
-      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+      sim.superbikeRig?.setRiderMounted?.(true);
       if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = cam === CameraMode.Chase;
       if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = cam === CameraMode.Cockpit;
     }
 
-    if (!isBus && !isTaxi) {
+    if (target.kind === 'bike' || target.kind === 'moped' || target.kind === 'quad') {
       const curApp = stateRefs.current.playerAppearance;
       if (curApp.hatId !== 'moto_helmet') {
         if (curApp.hatId !== 'none') {
@@ -2758,13 +3001,34 @@ export default function App({
       ? sim.taxiFuelLiters
       : isBus
         ? sim.marshrutkaFuelLiters
-        : sim.bikeFuelLiters;
+        : isOwnedCar
+          ? (stateRefs.current.activeOwnedCarId
+              ? (sim.ownedCarFuelMap[stateRefs.current.activeOwnedCarId] ?? 48)
+              : 48)
+          : target.kind === 'quad'
+            ? sim.quadFuelLiters
+            : target.kind === 'moped'
+              ? sim.mopedFuelLiters
+              : target.kind === 'escooter' || target.kind === 'skateboard'
+                ? 100
+                : sim.bikeFuelLiters;
     const mountMaxFuel = isTaxi
       ? TAXI_FUEL_MAX_LITERS
       : isBus
         ? MARSHRUTKA_FUEL_MAX_LITERS
-        : BIKE_FUEL_MAX_LITERS;
-    sim.isFuelEmpty = mountFuel <= 0.01;
+        : isOwnedCar
+          ? 56
+          : target.kind === 'quad'
+            ? 20
+            : target.kind === 'moped'
+              ? 12
+              : target.kind === 'escooter' || target.kind === 'skateboard'
+                ? 100
+                : BIKE_FUEL_MAX_LITERS;
+    sim.isFuelEmpty =
+      target.kind !== 'escooter' &&
+      target.kind !== 'skateboard' &&
+      mountFuel <= 0.01;
     setFuelLitersUi(mountFuel);
     setFuelMaxUi(mountMaxFuel);
     setIsFuelEmptyUi(sim.isFuelEmpty);
@@ -2776,11 +3040,23 @@ export default function App({
     setNearParkedVehiclePrompt(null);
     setIsSprintingOnFoot(false);
     setIsCrouchingOnFoot(false);
-    sim.audio?.playVehicleMount(isBus || isTaxi);
+    sim.audio?.playVehicleMount(isBus || isTaxi || isOwnedCar);
     showPopup(
-      isBus ? 'ВЫ ВЕРНУЛИСЬ В МАРШРУТКУ' : isTaxi ? 'ВЫ ВЕРНУЛИСЬ В ТАКСИ' : 'ВЫ СЕЛИ НА МОТОЦИКЛ',
+      isBus
+        ? 'ВЫ ВЕРНУЛИСЬ В МАРШРУТКУ'
+        : isTaxi
+          ? 'ВЫ ВЕРНУЛИСЬ В ТАКСИ'
+          : isOwnedCar
+            ? 'ВЫ СЕЛИ В АВТОМОБИЛЬ'
+            : isMobility
+              ? `ВЫ ВСТАЛИ НА ${PERSONAL_MOBILITY_SPECS[target.kind as PersonalMobilityId].name.toUpperCase()}`
+              : 'ВЫ СЕЛИ НА МОТОЦИКЛ',
       'cyan',
-      isBus || isTaxi ? '[W] — движение · [E] — выйти' : '[W] — движение · [E] — выйти (шлем останется, [Y] снять)'
+      isBus || isTaxi || isOwnedCar
+        ? '[W] — движение · [E] — выйти'
+        : target.kind === 'skateboard'
+          ? '[W] разгон · [Space] Олли · [Q/R] флипы · [Shift] Грэб · [E] сойти'
+          : '[W] — движение · [E] — выйти (шлем останется, [Y] снять)'
     );
     return true;
   };
@@ -3147,6 +3423,10 @@ export default function App({
           d.missionState = stateRefs.current.missionState;
           d.pizzaState = stateRefs.current.pizzaState;
           d.careerState = stateRefs.current.careerState;
+          d.autoBusiness = {
+            ...stateRefs.current.autoBusiness,
+            activePlayerCarId: stateRefs.current.activeOwnedCarId,
+          };
           d.playerAppearance = stateRefs.current.playerAppearance;
           d.bikeFuelLiters = Number(simRef.current.bikeFuelLiters.toFixed(2));
           d.marshrutkaFuelLiters = Number(simRef.current.marshrutkaFuelLiters.toFixed(2));
@@ -4109,6 +4389,1313 @@ export default function App({
     }
   };
 
+  // ==========================================================================
+  // PHYSICAL GARAGES, DACHA, AUTO MARKET, LIVING NPCS, PC BROWSER & MOBILITY
+  // ==========================================================================
+  const syncAutoWorld = () => {
+    const sim = simRef.current;
+    if (!sim.envRig) return;
+    const unlockedBikes = BIKE_ORDER.filter(
+      (id) => stateRefs.current.bestDistance >= BIKE_SPECS[id].unlockDistance
+    );
+    sim.envRig.autoWorld.syncState({
+      autoBusiness: stateRefs.current.autoBusiness,
+      unlockedBikes,
+      selectedBikeId: stateRefs.current.bikeId,
+      bikePaints: stateRefs.current.bikePaints,
+      activeVehicleMode: stateRefs.current.playerVehicleMode,
+      activeOwnedCarId: stateRefs.current.activeOwnedCarId,
+      playerInInterior: stateRefs.current.playerLocation === 'interior',
+    });
+  };
+  const syncAutoWorldRef = useRef(syncAutoWorld);
+  syncAutoWorldRef.current = syncAutoWorld;
+
+  const commitAutoBusiness = (
+    updater: (prev: AutoBusinessState) => AutoBusinessState,
+    reason: string,
+    creditsDelta = 0,
+    extraMutate?: (d: SaveProfileV2) => void
+  ) => {
+    const nextAb = updater(stateRefs.current.autoBusiness);
+    stateRefs.current.autoBusiness = nextAb;
+    setAutoBusiness(nextAb);
+    const saved = saveManager.update(
+      (d) => {
+        d.autoBusiness = {
+          ...nextAb,
+          activePlayerCarId: stateRefs.current.activeOwnedCarId,
+        };
+        if (creditsDelta !== 0) {
+          d.tuningCredits = Math.max(0, Math.round((d.tuningCredits + creditsDelta) * 100) / 100);
+        }
+        extraMutate?.(d);
+      },
+      true,
+      reason
+    );
+    if (creditsDelta !== 0) {
+      setTuningCredits(saved.tuningCredits);
+    }
+    syncAutoWorldRef.current();
+    return { nextAb, saved };
+  };
+
+  // Background ticker (1Hz): crew repair/wash/tuning jobs, randomized consignment sales, PC online buyers
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const now = Date.now();
+      const cur = stateRefs.current.autoBusiness;
+      let changed = false;
+      let incomeUsd = 0;
+      let nextCars = [...cur.ownedCars];
+      let nextJobs = [...cur.crewJobs];
+      let nextMotos = [...cur.motoConsignments];
+      let nextDeals = [...cur.dealsHistory];
+      let flippedCount = cur.totalFlippedCarsCount;
+      let flipProfit = cur.totalFlipProfitUsd;
+      const notifications: Array<{ title: string; subtitle: string; sound: 'chime' | 'wrench' }> = [];
+
+      // 1. Crew Jobs Completion
+      const remainingJobs: typeof nextJobs = [];
+      for (const job of nextJobs) {
+        if (now >= job.completesAtTs) {
+          changed = true;
+          nextCars = nextCars.map((car) => {
+            if (car.id !== job.carId) return car;
+            const nextCond = { ...car.condition };
+            const nextUpg = { ...car.upgrades };
+            let nextLoc = car.storedLocationFallback;
+            let nextFallback = car.storedLocationFallback;
+            let nextOnlinePrice = car.onlineListingPriceUsd;
+            if (job.jobType === 'repair_body') nextCond.bodyHealth = 100;
+            else if (job.jobType === 'repair_engine') nextCond.engineHealth = 100;
+            else if (job.jobType === 'repair_suspension') nextCond.suspensionHealth = 100;
+            else if (job.jobType === 'full_restore') {
+              nextCond.bodyHealth = 100;
+              nextCond.engineHealth = 100;
+              nextCond.suspensionHealth = 100;
+            } else if (job.jobType === 'wash_detail') {
+              nextCond.cleanliness = 100;
+            } else if (job.jobType === 'upgrade_tune') {
+              if (nextUpg.engine < 3) nextUpg.engine += 1;
+              else if (nextUpg.brakes < 3) nextUpg.brakes += 1;
+              else if (nextUpg.suspension < 3) nextUpg.suspension += 1;
+            } else if (job.jobType === 'prep_and_list') {
+              nextCond.bodyHealth = Math.max(nextCond.bodyHealth, 92);
+              nextCond.cleanliness = 100;
+              const tmp = { ...car, condition: nextCond };
+              nextOnlinePrice =
+                job.targetListedPriceUsd ?? evaluateCarMarketValuation(tmp).maxMarkupUsd;
+            } else if (job.jobType === 'relocate' && job.targetLocation) {
+              nextLoc = job.targetLocation;
+              nextFallback = job.targetLocation;
+            }
+            return {
+              ...car,
+              location: nextLoc,
+              storedLocationFallback: nextFallback,
+              condition: nextCond,
+              upgrades: nextUpg,
+              onlineListingPriceUsd: nextOnlinePrice,
+            };
+          });
+          notifications.push({
+            title: `МАСТЕР ЗАВЕРШИЛ РАБОТУ`,
+            subtitle: `${job.npcName}: ${job.vehicleLabel}`,
+            sound: 'wrench',
+          });
+        } else {
+          remainingJobs.push(job);
+        }
+      }
+      nextJobs = remainingJobs;
+
+      // 2. Consignment Car Sales (randomized timestamps — silent background pickup)
+      const activeIdsAfterConsign: OwnedCarRecord[] = [];
+      for (const car of nextCars) {
+        if (car.location === 'on_consignment' && car.consignmentOrder && now >= car.consignmentOrder.resolvesAtTs) {
+          changed = true;
+          const co = car.consignmentOrder;
+          const netPayout = Math.round(co.listedPriceUsd * (1 - co.commissionPct / 100));
+          const profit = netPayout - car.purchasePriceUsd - car.investedRepairUsd;
+          incomeUsd += netPayout;
+          flippedCount += 1;
+          flipProfit += profit;
+          nextDeals = [
+            {
+              id: `deal_${now}_${car.id}`,
+              timestamp: now,
+              kind: 'sell_consignment' as const,
+              title: `Комиссия: ${car.brand} ${car.modelName}`,
+              amountUsd: netPayout,
+              detail: `${co.venueName} · брокер ${co.brokerName} (комиссия ${co.commissionPct}%)`,
+            },
+            ...nextDeals,
+          ].slice(0, 40);
+          notifications.push({
+            title: `ПРОДАНО ПО КОМИССИИ: +$${netPayout}`,
+            subtitle: `${car.brand} ${car.modelName} · Брокер ${co.brokerName}`,
+            sound: 'chime',
+          });
+        } else {
+          activeIdsAfterConsign.push(car);
+        }
+      }
+      nextCars = activeIdsAfterConsign;
+
+      // 3. Consignment Motorcycle Sales
+      const remainingMotos: typeof nextMotos = [];
+      for (const mc of nextMotos) {
+        if (now >= mc.resolvesAtTs) {
+          changed = true;
+          const netPayout = Math.round(mc.listedPriceUsd * (1 - mc.commissionPct / 100));
+          incomeUsd += netPayout;
+          flippedCount += 1;
+          flipProfit += Math.round(netPayout * 0.25);
+          nextDeals = [
+            {
+              id: `deal_moto_${now}_${mc.bikeId}`,
+              timestamp: now,
+              kind: 'sell_consignment' as const,
+              title: `Продажа мото: ${mc.bikeName}`,
+              amountUsd: netPayout,
+              detail: `${mc.venueName} · брокер ${mc.brokerName}`,
+            },
+            ...nextDeals,
+          ].slice(0, 40);
+          notifications.push({
+            title: `МОТОЦИКЛ ПРОДАН: +$${netPayout}`,
+            subtitle: `${mc.bikeName} · ${mc.brokerName}`,
+            sound: 'chime',
+          });
+        } else {
+          remainingMotos.push(mc);
+        }
+      }
+      nextMotos = remainingMotos;
+
+      // 4. Online Portal Listings (АвтоНочь.ру random chance every tick if competitively priced)
+      if (Math.floor(now / 1000) % 14 === 0) {
+        const carsAfterOnline: OwnedCarRecord[] = [];
+        for (const car of nextCars) {
+          if (
+            car.onlineListingPriceUsd &&
+            car.location !== 'on_consignment' &&
+            car.location !== 'crew_in_service' &&
+            car.id !== stateRefs.current.activeOwnedCarId
+          ) {
+            const val = evaluateCarMarketValuation(car);
+            const priceRatio = car.onlineListingPriceUsd / Math.max(200, val.fairMarketUsd);
+            const buyProb = priceRatio <= 0.96 ? 0.42 : priceRatio <= 1.12 ? 0.24 : priceRatio <= 1.26 ? 0.1 : 0;
+            if (Math.random() < buyProb) {
+              changed = true;
+              const soldPrice = car.onlineListingPriceUsd;
+              const profit = soldPrice - car.purchasePriceUsd - car.investedRepairUsd;
+              incomeUsd += soldPrice;
+              flippedCount += 1;
+              flipProfit += profit;
+              nextDeals = [
+                {
+                  id: `deal_web_${now}_${car.id}`,
+                  timestamp: now,
+                  kind: 'sell_direct' as const,
+                  title: `Онлайн-продажа: ${car.brand} ${car.modelName}`,
+                  amountUsd: soldPrice,
+                  detail: 'АвтоНочь.ру · Выкуп клиентом с сайта',
+                },
+                ...nextDeals,
+              ].slice(0, 40);
+              notifications.push({
+                title: `ПОКУПКА НА АВТОНОЧЬ.РУ: +$${soldPrice}`,
+                subtitle: `${car.brand} ${car.modelName} уехала к новому владельцу`,
+                sound: 'chime',
+              });
+              continue;
+            }
+          }
+          carsAfterOnline.push(car);
+        }
+        nextCars = carsAfterOnline;
+      }
+
+      if (changed) {
+        const nextAb: AutoBusinessState = {
+          ...cur,
+          ownedCars: nextCars,
+          crewJobs: nextJobs,
+          motoConsignments: nextMotos,
+          dealsHistory: nextDeals,
+          totalFlippedCarsCount: flippedCount,
+          totalFlipProfitUsd: flipProfit,
+        };
+        if (
+          stateRefs.current.activeOwnedCarId &&
+          !nextCars.some((c) => c.id === stateRefs.current.activeOwnedCarId)
+        ) {
+          stateRefs.current.activeOwnedCarId = null;
+          setActiveOwnedCarId(null);
+        }
+        stateRefs.current.autoBusiness = nextAb;
+        setAutoBusiness(nextAb);
+        const saved = saveManager.update(
+          (d) => {
+            d.autoBusiness = {
+              ...nextAb,
+              activePlayerCarId: stateRefs.current.activeOwnedCarId,
+            };
+            if (incomeUsd > 0) {
+              d.tuningCredits = Math.max(0, Math.round((d.tuningCredits + incomeUsd) * 100) / 100);
+            }
+          },
+          true,
+          incomeUsd > 0 ? 'consignment_sold' : 'crew_job_completed'
+        );
+        if (incomeUsd > 0) {
+          setTuningCredits(saved.tuningCredits);
+        }
+        syncAutoWorldRef.current();
+        const topNotice = notifications[0];
+        if (topNotice) {
+          if (topNotice.sound === 'chime') {
+            simRef.current.audio?.playDealCompleteChime();
+          } else {
+            simRef.current.audio?.playPneumaticWrench();
+          }
+          showPopupRef.current(topNotice.title, 'amber', topNotice.subtitle);
+        }
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const hideAllPlayerVehicleRigs = () => {
+    const sim = simRef.current;
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
+    if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+    if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+    for (const mId of PERSONAL_MOBILITY_ORDER) {
+      const mRig = sim.playerMobilityRigs[mId];
+      if (mRig) mRig.rootGroup.visible = false;
+    }
+  };
+
+  const ensureNoActiveShiftConflict = (): boolean => {
+    if (stateRefs.current.careerState.activeTransitShift || stateRefs.current.careerState.activeTaxiOrder) {
+      showPopup('ЗАВЕРШИТЕ СМЕНУ ПЕРЕД СМЕНОЙ ТРАНСПОРТА', 'amber', 'У вас активен рейс маршрутки или заказ такси');
+      return false;
+    }
+    return true;
+  };
+
+  const mountOwnedCar = (
+    carId: string,
+    spawnOverride?: { worldX: number; worldZ: number; headingYaw: number }
+  ) => {
+    if (!ensureNoActiveShiftConflict()) return;
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    if (car.location === 'on_consignment' || car.location === 'crew_in_service') {
+      showPopup('МАШИНА В РАБОТЕ', 'amber', car.location === 'on_consignment' ? 'Стоит на комиссии' : 'На обслуживании у мастеров');
+      return;
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (stateRefs.current.screenMode === 'garage') {
+      stateRefs.current.screenMode = 'highway';
+      setScreenMode('highway');
+      sim.envRig?.setSceneMode('highway');
+      sim.ensureAllTrafficReady();
+      sim.traffic.forEach((c) => (c.group.visible = true));
+      sim.orbs.forEach((o) => (o.group.visible = true));
+    }
+    if (stateRefs.current.playerLocation === 'interior') {
+      if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      sim.envRig?.setInteriorMode(false);
+      stateRefs.current.playerLocation = 'street';
+      setPlayerLocation('street');
+    }
+
+    const fallbackAnchor =
+      car.location === 'dacha_garage'
+        ? getCountryDachaAnchor()
+        : getPlayerGaragesAnchor();
+    const poseX = spawnOverride?.worldX ?? fallbackAnchor.apronWorldX;
+    const poseZ = spawnOverride?.worldZ ?? fallbackAnchor.apronWorldZ;
+    const poseYaw = spawnOverride?.headingYaw ?? fallbackAnchor.facingYaw;
+
+    hideAllPlayerVehicleRigs();
+    sim.parkedVehicle = null;
+    setParkedVehicleKind(null);
+    setNearParkedVehiclePrompt(null);
+
+    stateRefs.current.activeOwnedCarId = car.id;
+    setActiveOwnedCarId(car.id);
+    const carRig = sim.ensurePlayerCarRig?.(car);
+    if (carRig && sim.playerCarRoot) {
+      sim.playerCarRoot.visible = true;
+    }
+
+    sim.worldX = poseX;
+    sim.worldZ = poseZ;
+    sim.headingYaw = poseYaw;
+    sim.groundY = queryCitySurface(poseX, poseZ, poseYaw).groundY;
+    sim.speed = 0;
+    sim.lateralVel = 0;
+    sim.leanAngle = 0;
+    sim.leanVel = 0;
+    sim.wheelieAngle = 0;
+    sim.parkedLatch = true;
+    sim.keys = {};
+    sim.hp = 100;
+    setHp(100);
+
+    const fuelL = sim.ownedCarFuelMap[car.id] ?? 48;
+    sim.ownedCarFuelMap[car.id] = fuelL;
+    sim.isFuelEmpty = fuelL <= 0.01;
+    setFuelLitersUi(fuelL);
+    setFuelMaxUi(56);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+
+    stateRefs.current.playerVehicleMode = 'car';
+    stateRefs.current.lastDrivenVehicleMode = 'car';
+    setPlayerVehicleMode('car');
+
+    closeGarageFleetModal();
+    closePcBrowserModal();
+    closeAutoNpcDialogue();
+    sim.audio?.playVehicleMount(true);
+    commitAutoBusiness((prev) => ({ ...prev, activePlayerCarId: car.id }), 'car_mounted');
+    showPopup(`ВЫ СЕЛИ В ${car.brand}`, 'cyan', `${car.modelName} · Состояние ${evaluateCarMarketValuation(car).overallConditionPct}%`);
+  };
+
+  const mountPersonalMobility = (
+    mobilityId: PersonalMobilityId,
+    spawnOverride?: { worldX: number; worldZ: number; headingYaw: number }
+  ) => {
+    if (!ensureNoActiveShiftConflict()) return;
+    const unit = stateRefs.current.autoBusiness.ownedMobility[mobilityId];
+    if (!unit?.owned) {
+      showPopup('ТРАНСПОРТ НЕ КУПЛЕН', 'amber', 'Приобретите его на МотоСкейт Маркете или в меню гаража');
+      return;
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (stateRefs.current.screenMode === 'garage') {
+      stateRefs.current.screenMode = 'highway';
+      setScreenMode('highway');
+      sim.envRig?.setSceneMode('highway');
+      sim.ensureAllTrafficReady();
+      sim.traffic.forEach((c) => (c.group.visible = true));
+      sim.orbs.forEach((o) => (o.group.visible = true));
+    }
+    if (stateRefs.current.playerLocation === 'interior') {
+      if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      sim.envRig?.setInteriorMode(false);
+      stateRefs.current.playerLocation = 'street';
+      setPlayerLocation('street');
+    }
+
+    const fallbackAnchor =
+      unit.location === 'dacha_garage' ? getCountryDachaAnchor() : getPlayerGaragesAnchor();
+    const poseX = spawnOverride?.worldX ?? fallbackAnchor.apronWorldX;
+    const poseZ = spawnOverride?.worldZ ?? fallbackAnchor.apronWorldZ;
+    const poseYaw = spawnOverride?.headingYaw ?? fallbackAnchor.facingYaw;
+
+    hideAllPlayerVehicleRigs();
+    sim.parkedVehicle = null;
+    setParkedVehicleKind(null);
+    setNearParkedVehiclePrompt(null);
+
+    const mRig = sim.ensurePlayerMobilityRig?.(mobilityId);
+    if (mRig) {
+      mRig.applyPaint(unit.bodyHex, unit.neonHex);
+      mRig.setRiderMounted(true);
+      mRig.rootGroup.visible = true;
+    }
+
+    sim.worldX = poseX;
+    sim.worldZ = poseZ;
+    sim.headingYaw = poseYaw;
+    sim.groundY = queryCitySurface(poseX, poseZ, poseYaw).groundY;
+    sim.speed = 0;
+    sim.lateralVel = 0;
+    sim.leanAngle = 0;
+    sim.leanVel = 0;
+    sim.wheelieAngle = 0;
+    sim.skateSpinYaw = 0;
+    sim.skateFlipRoll = 0;
+    sim.skateOlliePitch = 0;
+    sim.skateGrab01 = 0;
+    sim.skateAirTrickName = '';
+    sim.skateAirTricksCount = 0;
+    sim.skateAirPoints = 0;
+    sim.skateComboScore = 0;
+    sim.skateComboTimer = 0;
+    sim.skateGrinding = false;
+    sim.parkedLatch = true;
+    sim.keys = {};
+    sim.hp = 100;
+    setHp(100);
+
+    const fVal =
+      mobilityId === 'quad' ? sim.quadFuelLiters : mobilityId === 'moped' ? sim.mopedFuelLiters : 100;
+    const fMax = mobilityId === 'quad' ? 20 : mobilityId === 'moped' ? 12 : 100;
+    sim.isFuelEmpty = mobilityId !== 'escooter' && mobilityId !== 'skateboard' && fVal <= 0.01;
+    setFuelLitersUi(fVal);
+    setFuelMaxUi(fMax);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+
+    stateRefs.current.playerVehicleMode = mobilityId;
+    stateRefs.current.lastDrivenVehicleMode = mobilityId;
+    setPlayerVehicleMode(mobilityId);
+
+    closeGarageFleetModal();
+    closePcBrowserModal();
+    closeAutoNpcDialogue();
+    sim.audio?.playVehicleMount(false);
+    syncAutoWorldRef.current();
+    const spec = PERSONAL_MOBILITY_SPECS[mobilityId];
+    showPopup(
+      spec.name.toUpperCase(),
+      'cyan',
+      mobilityId === 'skateboard'
+        ? '[W] разгон · [Space] Олли · [Q/R] флипы · [Shift] Грэб · [E] сойти'
+        : `${spec.tagline}`
+    );
+  };
+
+  const mountMotoBikeFromGarage = (
+    bikeIdTarget: BikeId,
+    spawnOverride?: { worldX: number; worldZ: number; headingYaw: number }
+  ) => {
+    if (!ensureNoActiveShiftConflict()) return;
+    const unlocked = stateRefs.current.bestDistance >= BIKE_SPECS[bikeIdTarget].unlockDistance;
+    if (!unlocked) {
+      showPopup('МОТОЦИКЛ ЕЩЁ ЗАБЛОКИРОВАН', 'amber', `Пробег ${BIKE_SPECS[bikeIdTarget].unlockDistance} м откроет его`);
+      return;
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    if (stateRefs.current.screenMode === 'garage') {
+      stateRefs.current.screenMode = 'highway';
+      setScreenMode('highway');
+      sim.envRig?.setSceneMode('highway');
+      sim.ensureAllTrafficReady();
+      sim.traffic.forEach((c) => (c.group.visible = true));
+      sim.orbs.forEach((o) => (o.group.visible = true));
+    }
+    if (stateRefs.current.playerLocation === 'interior') {
+      if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      sim.envRig?.setInteriorMode(false);
+      stateRefs.current.playerLocation = 'street';
+      setPlayerLocation('street');
+    }
+
+    stateRefs.current.bikeId = bikeIdTarget;
+    stateRefs.current.previewBikeId = bikeIdTarget;
+    setBikeId(bikeIdTarget);
+    setPreviewBikeId(bikeIdTarget);
+    applyBikeVisualPaint(bikeIdTarget);
+
+    hideAllPlayerVehicleRigs();
+    sim.parkedVehicle = null;
+    setParkedVehicleKind(null);
+    setNearParkedVehiclePrompt(null);
+
+    if (spawnOverride) {
+      sim.worldX = spawnOverride.worldX;
+      sim.worldZ = spawnOverride.worldZ;
+      sim.headingYaw = spawnOverride.headingYaw;
+      sim.groundY = queryCitySurface(sim.worldX, sim.worldZ, sim.headingYaw).groundY;
+    } else if (stateRefs.current.playerVehicleMode === 'car' || stateRefs.current.playerVehicleMode !== 'bike') {
+      const anchor = getPlayerGaragesAnchor();
+      sim.worldX = anchor.apronWorldX;
+      sim.worldZ = anchor.apronWorldZ;
+      sim.headingYaw = anchor.facingYaw;
+      sim.groundY = queryCitySurface(sim.worldX, sim.worldZ, sim.headingYaw).groundY;
+    }
+
+    const cam = stateRefs.current.cameraMode;
+    sim.superbikeRig?.setRiderMounted?.(true);
+    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = cam === CameraMode.Chase;
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = cam === CameraMode.Cockpit;
+
+    sim.speed = 0;
+    sim.parkedLatch = true;
+    sim.keys = {};
+    sim.isFuelEmpty = sim.bikeFuelLiters <= 0.01;
+    setFuelLitersUi(sim.bikeFuelLiters);
+    setFuelMaxUi(BIKE_FUEL_MAX_LITERS);
+    setIsFuelEmptyUi(sim.isFuelEmpty);
+
+    stateRefs.current.playerVehicleMode = 'bike';
+    stateRefs.current.lastDrivenVehicleMode = 'bike';
+    setPlayerVehicleMode('bike');
+
+    closeGarageFleetModal();
+    closePcBrowserModal();
+    saveManager.update(
+      (d) => {
+        d.selectedBike = bikeIdTarget;
+      },
+      true,
+      'bike_swapped_in_garage'
+    );
+    syncAutoWorldRef.current();
+    sim.audio?.playVehicleMount(false);
+    showPopup(`ВЫ СЕЛИ НА ${BIKE_SPECS[bikeIdTarget].name.toUpperCase()}`, 'cyan', 'Мотоцикл готов к выезду из гаража');
+  };
+
+  const openGarageFleetModal = (
+    tab: 'city_garage' | 'dacha_garage' | 'moto_mobility' | 'market' = 'city_garage',
+    initialCarId?: string | null
+  ) => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    sim.keys = {};
+    sim.touchGas = false;
+    sim.touchBrake = false;
+    stateRefs.current.isGarageFleetOpen = true;
+    stateRefs.current.isHudMenuOpen = false;
+    setIsHudMenuOpen(false);
+    setGarageFleetModal({ initialTab: tab, initialCarId });
+  };
+
+  const closeGarageFleetModal = () => {
+    stateRefs.current.isGarageFleetOpen = false;
+    setGarageFleetModal(null);
+  };
+
+  const openPcBrowserModal = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playSmartHomeClick();
+    sim.keys = {};
+    stateRefs.current.isPcBrowserOpen = true;
+    setIsPcBrowserOpen(true);
+  };
+
+  const closePcBrowserModal = () => {
+    stateRefs.current.isPcBrowserOpen = false;
+    setIsPcBrowserOpen(false);
+  };
+
+  const openAutoNpcById = (npcId: string, lotId?: string, carId?: string) => {
+    const env = simRef.current.envRig;
+    if (!env) return;
+    const spec = env.autoWorld.getNpcSpecs().find((n) => n.id === npcId);
+    if (!spec) return;
+    const snap = env.autoWorld.getNpcSnapshot(npcId);
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    simRef.current.keys = {};
+    stateRefs.current.talkingNpcId = npcId;
+    stateRefs.current.isAutoNpcOpen = true;
+    setAutoNpcDialogue({
+      npcSpec: spec,
+      npcActivity: snap?.activity || spec.waypoints[0]?.activity || 'На посту',
+      lotId: lotId ?? null,
+      carId: carId ?? null,
+    });
+  };
+
+  const closeAutoNpcDialogue = () => {
+    stateRefs.current.talkingNpcId = null;
+    stateRefs.current.isAutoNpcOpen = false;
+    setAutoNpcDialogue(null);
+  };
+
+  const handleBuyMobilityUnit = (mobilityId: PersonalMobilityId) => {
+    const spec = PERSONAL_MOBILITY_SPECS[mobilityId];
+    const curUnit = stateRefs.current.autoBusiness.ownedMobility[mobilityId];
+    if (curUnit?.owned) return;
+    const cash = saveManager.load().tuningCredits;
+    if (cash < spec.priceUsd) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(spec.priceUsd)}`);
+      return;
+    }
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUnlockFanfare();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedMobility: {
+          ...prev.ownedMobility,
+          [mobilityId]: {
+            ...prev.ownedMobility[mobilityId],
+            owned: true,
+          },
+        },
+        dealsHistory: [
+          {
+            id: `buy_mob_${Date.now()}_${mobilityId}`,
+            timestamp: Date.now(),
+            kind: 'buy' as const,
+            title: `Покупка: ${spec.name}`,
+            amountUsd: -spec.priceUsd,
+            detail: `Доставлен в ваш гараж (${spec.maker})`,
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'mobility_purchased',
+      -spec.priceUsd
+    );
+    showPopup(`КУПЛЕНО: ${spec.name.toUpperCase()}`, 'amber', 'Уже припарковано в гараже');
+  };
+
+  const handleBuyMarketLot = (
+    lotId: string,
+    negotiatedPriceUsd: number,
+    targetGarage: GarageLocationId
+  ) => {
+    const lot = stateRefs.current.autoBusiness.marketLots.find((l) => l.lotId === lotId);
+    if (!lot) return;
+    const price = Math.max(250, Math.round(negotiatedPriceUsd));
+    const cash = saveManager.load().tuningCredits;
+    if (cash < price) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(price)}`);
+      return;
+    }
+    const newCar: OwnedCarRecord = {
+      id: `car_${Date.now()}_${Math.floor(Math.random() * 1000)}`,
+      catalogKey: lot.catalogKey,
+      brand: lot.brand,
+      modelName: lot.modelName,
+      categoryLabel: lot.categoryLabel,
+      chassisId: lot.chassisId,
+      sourceType: lot.isWrecked ? 'wrecked' : 'used',
+      location: targetGarage,
+      storedLocationFallback: targetGarage,
+      condition: { ...lot.condition },
+      upgrades: {
+        engine: 0,
+        brakes: 0,
+        suspension: 0,
+        paintHex: lot.paintHex,
+        neonHex: lot.neonHex,
+      },
+      purchasePriceUsd: price,
+      investedRepairUsd: 0,
+      baseMarketValueUsd: lot.baseMarketValueUsd,
+      acquiredAt: Date.now(),
+    };
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUnlockFanfare();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: [...prev.ownedCars, newCar],
+        marketLots: prev.marketLots.filter((l) => l.lotId !== lotId),
+        dealsHistory: [
+          {
+            id: `buy_lot_${Date.now()}_${newCar.id}`,
+            timestamp: Date.now(),
+            kind: 'buy' as const,
+            title: `Куплен лот: ${newCar.brand} ${newCar.modelName}`,
+            amountUsd: -price,
+            detail: `${targetGarage === 'dacha_garage' ? 'Гараж на даче' : 'Городской гараж'} · ${lot.isWrecked ? 'Битый' : 'Б/У'}`,
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'market_lot_purchased',
+      -price
+    );
+    showPopup(
+      `АВТО ДОСТАВЛЕНО: ${newCar.modelName.toUpperCase()}`,
+      'amber',
+      `Припарковано в ${targetGarage === 'dacha_garage' ? 'гараже на даче' : 'городском гараже'}`
+    );
+  };
+
+  const handleBuyShowroomCarOnline = (
+    item: ShowroomCarCatalogItem,
+    targetGarage: GarageLocationId
+  ) => {
+    const cash = saveManager.load().tuningCredits;
+    if (cash < item.cost) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(item.cost)}`);
+      return;
+    }
+    const newCar = createShowroomCarRecord(item, targetGarage);
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUnlockFanfare();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: [...prev.ownedCars, newCar],
+        dealsHistory: [
+          {
+            id: `buy_show_${Date.now()}_${newCar.id}`,
+            timestamp: Date.now(),
+            kind: 'buy' as const,
+            title: `Автосалон онлайн: ${item.brand} ${item.modelName}`,
+            amountUsd: -item.cost,
+            detail: targetGarage === 'dacha_garage' ? 'Доставка на дачу' : 'Доставка в гараж у дома',
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'showroom_car_online_purchased',
+      -item.cost,
+      (d) => {
+        if (!d.ownedShowroomCars.includes(item.index)) {
+          d.ownedShowroomCars = [...d.ownedShowroomCars, item.index];
+        }
+      }
+    );
+    setOwnedShowroomCars(saveManager.load().ownedShowroomCars);
+    stateRefs.current.ownedShowroomCars = saveManager.load().ownedShowroomCars;
+    showPopup(`ПОКУПКА ОФОРМЛЕНА: ${item.modelName.toUpperCase()}`, 'amber');
+  };
+
+  const handleRefreshMarketLots = () => {
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    const now = Date.now();
+    const fresh = generateAutoMarketLots(now);
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        marketLots: fresh,
+        marketLotsRefreshedAtTs: now,
+      }),
+      'market_lots_refreshed'
+    );
+    showPopup('АВТОРЫНОК ОБНОВЛЁН', 'cyan', `Привезены ${fresh.length} свежих лотов`);
+  };
+
+  const handleTransferCarGarage = (carId: string, target: GarageLocationId) => {
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId ? { ...c, location: target, storedLocationFallback: target } : c
+        ),
+      }),
+      'car_garage_transferred'
+    );
+    showPopup('ПЕРЕПАРКОВКА ВЫПОЛНЕНА', 'cyan', target === 'dacha_garage' ? 'Перенесено на дачу' : 'Перенесено в гараж у дома');
+  };
+
+  const handleInstantRepairCar = (
+    carId: string,
+    part: 'body' | 'engine' | 'suspension' | 'all'
+  ) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    const val = evaluateCarMarketValuation(car);
+    const cost =
+      part === 'all'
+        ? Math.max(40, val.estimatedFullRepairCostUsd)
+        : Math.max(30, Math.round(val.estimatedFullRepairCostUsd * 0.42));
+    const cash = saveManager.load().tuningCredits;
+    if (cash < cost) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(cost)}`);
+      return;
+    }
+    simRef.current.audio?.init();
+    simRef.current.audio?.playPneumaticWrench();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) => {
+          if (c.id !== carId) return c;
+          return {
+            ...c,
+            investedRepairUsd: c.investedRepairUsd + cost,
+            condition: {
+              ...c.condition,
+              bodyHealth: part === 'body' || part === 'all' ? 100 : c.condition.bodyHealth,
+              engineHealth: part === 'engine' || part === 'all' ? 100 : c.condition.engineHealth,
+              suspensionHealth:
+                part === 'suspension' || part === 'all' ? 100 : c.condition.suspensionHealth,
+            },
+          };
+        }),
+        dealsHistory: [
+          {
+            id: `rep_${Date.now()}_${carId}`,
+            timestamp: Date.now(),
+            kind: 'repair' as const,
+            title: `Ремонт: ${car.modelName}`,
+            amountUsd: -cost,
+            detail: part === 'all' ? 'Полное восстановление узлов' : `Ремонт (${part})`,
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'car_repaired',
+      -cost
+    );
+    if (stateRefs.current.activeOwnedCarId === carId) {
+      simRef.current.hp = 100;
+      setHp(100);
+      simRef.current.playerCarCond?.applyCondition({
+        bodyHealth: 100,
+        engineHealth: 100,
+        cleanliness: car.condition.cleanliness,
+      });
+    }
+  };
+
+  const handleInstantWashCar = (carId: string) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    const val = evaluateCarMarketValuation(car);
+    const cost = Math.max(25, val.washCostUsd);
+    const cash = saveManager.load().tuningCredits;
+    if (cash < cost) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(cost)}`);
+      return;
+    }
+    simRef.current.audio?.init();
+    simRef.current.audio?.playCarWashSpray();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId
+            ? {
+                ...c,
+                investedRepairUsd: c.investedRepairUsd + cost,
+                condition: { ...c.condition, cleanliness: 100 },
+              }
+            : c
+        ),
+        dealsHistory: [
+          {
+            id: `wash_${Date.now()}_${carId}`,
+            timestamp: Date.now(),
+            kind: 'wash' as const,
+            title: `Детейлинг-мойка: ${car.modelName}`,
+            amountUsd: -cost,
+            detail: 'Кузов и салон отполированы до 100%',
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'car_washed',
+      -cost
+    );
+    if (stateRefs.current.activeOwnedCarId === carId) {
+      simRef.current.playerCarCond?.applyCondition({
+        ...car.condition,
+        cleanliness: 100,
+      });
+    }
+  };
+
+  const handleUpgradeCarPart = (
+    carId: string,
+    part: 'engine' | 'brakes' | 'suspension'
+  ) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    const curLvl = car.upgrades[part] || 0;
+    if (curLvl >= 3) return;
+    const cost = Math.round(320 * (curLvl + 1) * Math.max(0.75, car.baseMarketValueUsd / 3500));
+    const cash = saveManager.load().tuningCredits;
+    if (cash < cost) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(cost)}`);
+      return;
+    }
+    simRef.current.audio?.init();
+    simRef.current.audio?.playPneumaticWrench();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId
+            ? {
+                ...c,
+                investedRepairUsd: c.investedRepairUsd + cost,
+                upgrades: { ...c.upgrades, [part]: curLvl + 1 },
+              }
+            : c
+        ),
+      }),
+      'car_upgraded',
+      -cost
+    );
+    showPopup(`ТЮНИНГ УРОВЕНЬ ${curLvl + 1}`, 'amber', `${car.modelName} · ${part.toUpperCase()}`);
+  };
+
+  const handlePaintCar = (carId: string, paintHex: string, neonHex: string) => {
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    const nextRes = commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId
+            ? { ...c, upgrades: { ...c.upgrades, paintHex, neonHex } }
+            : c
+        ),
+      }),
+      'car_painted'
+    );
+    if (stateRefs.current.activeOwnedCarId === carId) {
+      const updatedCar = nextRes.nextAb.ownedCars.find((c) => c.id === carId);
+      if (updatedCar) {
+        const wasVisible = Boolean(simRef.current.playerCarRoot?.visible);
+        simRef.current.ensurePlayerCarRig?.(updatedCar);
+        if (simRef.current.playerCarRoot) {
+          simRef.current.playerCarRoot.visible = wasVisible;
+        }
+      }
+    }
+  };
+
+  const handleListCarOnline = (carId: string, priceUsd: number | undefined) => {
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId ? { ...c, onlineListingPriceUsd: priceUsd } : c
+        ),
+      }),
+      priceUsd ? 'car_listed_online' : 'car_unlisted_online'
+    );
+    showPopup(
+      priceUsd ? `ОБЪЯВЛЕНИЕ НА АВТОНОЧЬ.РУ: $${priceUsd}` : 'ОБЪЯВЛЕНИЕ СНЯТО',
+      'cyan',
+      priceUsd ? 'Ждём отклик онлайн-покупателя' : undefined
+    );
+  };
+
+  const handleHireCrewJob = (
+    carId: string,
+    jobType: CrewJobType,
+    npcId: string,
+    npcName: string,
+    costUsd: number,
+    durationSec: number,
+    targetLocation?: GarageLocationId
+  ) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    if (car.location === 'on_consignment' || car.location === 'crew_in_service') {
+      showPopup('АВТО ЗАНЯТО', 'amber', 'Дождитесь завершения текущей задачи');
+      return;
+    }
+    const cash = saveManager.load().tuningCredits;
+    if (cash < costUsd) {
+      showPopup('НЕДОСТАТОЧНО СРЕДСТВ', 'danger', `Нужно ${formatUsd(costUsd)}`);
+      return;
+    }
+    const now = Date.now();
+    simRef.current.audio?.init();
+    simRef.current.audio?.playPneumaticWrench();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId ? { ...c, location: 'crew_in_service' } : c
+        ),
+        crewJobs: [
+          ...prev.crewJobs,
+          {
+            id: `job_${now}_${carId}`,
+            carId,
+            vehicleLabel: `${car.brand} ${car.modelName}`,
+            npcId,
+            npcName,
+            jobType,
+            costUsd,
+            startedAtTs: now,
+            completesAtTs: now + Math.max(5, durationSec) * 1000,
+            targetLocation: targetLocation ?? car.storedLocationFallback,
+          },
+        ],
+        dealsHistory: [
+          {
+            id: `crew_${now}_${carId}`,
+            timestamp: now,
+            kind: 'crew' as const,
+            title: `Наряд: ${npcName}`,
+            amountUsd: -costUsd,
+            detail: `${car.modelName} (${jobType})`,
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'crew_job_hired',
+      -costUsd
+    );
+    showPopup(`ПЕРЕДАНО МАСТЕРУ: ${npcName.toUpperCase()}`, 'cyan', `${car.modelName} принята в работу`);
+  };
+
+  const handleStartCarConsignment = (
+    carId: string,
+    venueKind: 'car_dealership' | 'auto_market',
+    strategy: ConsignmentStrategyId,
+    npcId = 'market_booth_vadim',
+    npcName = 'Вадим Брокер'
+  ) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    if (car.id === stateRefs.current.activeOwnedCarId && stateRefs.current.playerVehicleMode === 'car') {
+      showPopup('ВЫЙДИТЕ ИЗ АВТО ПЕРЕД КОМИССИЕЙ', 'amber', 'Пересядьте на другой транспорт или выйдите из машины');
+      return;
+    }
+    const val = evaluateCarMarketValuation(car);
+    const params = getConsignmentOfferParameters(val.fairMarketUsd, strategy);
+    const now = Date.now();
+    const resolvesAtTs = computeRandomConsignmentResolveTs(strategy, val.overallConditionPct, now);
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId
+            ? {
+                ...c,
+                location: 'on_consignment',
+                onlineListingPriceUsd: undefined,
+                consignmentOrder: {
+                  venueKind,
+                  venueName:
+                    venueKind === 'car_dealership'
+                      ? 'Комиссия автосалона'
+                      : 'Авторынок «Ночной Базар»',
+                  brokerNpcId: npcId,
+                  brokerName: npcName,
+                  listedPriceUsd: params.listedPriceUsd,
+                  commissionPct: params.commissionPct,
+                  strategy,
+                  listedAtTs: now,
+                  resolvesAtTs,
+                },
+              }
+            : c
+        ),
+      }),
+      'car_consigned'
+    );
+    showPopup(
+      'ВЫСТАВЛЕНО НА КОМИССИЮ',
+      'amber',
+      `${car.modelName} · Ориентир $${params.listedPriceUsd} (${npcName} ищет покупателя)`
+    );
+  };
+
+  const handleStartMotoConsignment = (
+    bikeIdTarget: BikeId,
+    venueKind: 'car_dealership' | 'auto_market',
+    strategy: ConsignmentStrategyId,
+    npcId: string,
+    npcName: string
+  ) => {
+    if (stateRefs.current.autoBusiness.motoConsignments.some((m) => m.bikeId === bikeIdTarget)) {
+      return;
+    }
+    const baseVal = 950 + BIKE_ORDER.indexOf(bikeIdTarget) * 480;
+    const params = getConsignmentOfferParameters(baseVal, strategy);
+    const now = Date.now();
+    const resolvesAtTs = computeRandomConsignmentResolveTs(strategy, 94, now);
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        motoConsignments: [
+          ...prev.motoConsignments,
+          {
+            bikeId: bikeIdTarget,
+            bikeName: BIKE_SPECS[bikeIdTarget].name,
+            venueKind,
+            venueName:
+              venueKind === 'car_dealership' ? 'Комиссия автосалона' : 'Авторынок «Ночной Базар»',
+            brokerNpcId: npcId,
+            brokerName: npcName,
+            listedPriceUsd: params.listedPriceUsd,
+            commissionPct: params.commissionPct,
+            strategy,
+            listedAtTs: now,
+            resolvesAtTs,
+          },
+        ],
+      }),
+      'moto_consigned'
+    );
+    showPopup('МОТОЦИКЛ ПРИНЯТ НА КОМИССИЮ', 'amber', `${BIKE_SPECS[bikeIdTarget].name} · Брокер ${npcName}`);
+  };
+
+  const handleCancelConsignment = (carId: string) => {
+    simRef.current.audio?.init();
+    simRef.current.audio?.playUiClick();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.map((c) =>
+          c.id === carId
+            ? { ...c, location: c.storedLocationFallback, consignmentOrder: undefined }
+            : c
+        ),
+      }),
+      'car_consignment_cancelled'
+    );
+    showPopup('МАШИНА ВОЗВРАЩЕНА В ГАРАЖ', 'cyan');
+  };
+
+  const handleSellCarDirectToBuyer = (
+    carId: string,
+    agreedPriceUsd: number,
+    buyerName: string
+  ) => {
+    const car = stateRefs.current.autoBusiness.ownedCars.find((c) => c.id === carId);
+    if (!car) return;
+    if (car.id === stateRefs.current.activeOwnedCarId && stateRefs.current.playerVehicleMode === 'car') {
+      showPopup('ВЫЙДИТЕ ИЗ МАШИНЫ ПЕРЕД ПРОДАЖЕЙ', 'amber');
+      return;
+    }
+    const price = Math.max(250, Math.round(agreedPriceUsd));
+    const profit = price - car.purchasePriceUsd - car.investedRepairUsd;
+    simRef.current.audio?.init();
+    simRef.current.audio?.playDealCompleteChime();
+    commitAutoBusiness(
+      (prev) => ({
+        ...prev,
+        ownedCars: prev.ownedCars.filter((c) => c.id !== carId),
+        totalFlippedCarsCount: prev.totalFlippedCarsCount + 1,
+        totalFlipProfitUsd: prev.totalFlipProfitUsd + profit,
+        dealsHistory: [
+          {
+            id: `sell_${Date.now()}_${carId}`,
+            timestamp: Date.now(),
+            kind: 'sell_direct' as const,
+            title: `Продано с рук: ${car.brand} ${car.modelName}`,
+            amountUsd: price,
+            detail: `Покупатель: ${buyerName} (${profit >= 0 ? `+$${profit}` : `-$${Math.abs(profit)}`} прибыль)`,
+          },
+          ...prev.dealsHistory,
+        ].slice(0, 40),
+      }),
+      'car_sold_direct',
+      price
+    );
+    showPopup(`ПРОДАНО ЗА $${price}!`, 'amber', `${car.modelName} → ${buyerName}`);
+  };
+
+  const tryWorldAutoInteract = (): boolean => {
+    const sim = simRef.current;
+    if (
+      stateRefs.current.screenMode !== 'highway' ||
+      stateRefs.current.isGameOver ||
+      stateRefs.current.isPaused ||
+      stateRefs.current.playerLocation === 'interior' ||
+      !sim.envRig
+    ) {
+      return false;
+    }
+    const isOnFoot = stateRefs.current.playerVehicleMode === 'on_foot';
+    const target = sim.envRig.autoWorld.queryNearestInteraction(sim.worldX, sim.worldZ, isOnFoot);
+    if (!target) return false;
+
+    if (target.kind === 'npc') {
+      openAutoNpcById(target.npcId);
+      return true;
+    }
+    if (target.kind === 'garage_terminal') {
+      openGarageFleetModal(
+        target.garageLocation === 'dacha_garage' ? 'dacha_garage' : 'city_garage'
+      );
+      return true;
+    }
+    if (target.kind === 'garage_bike') {
+      if (!isOnFoot) return false;
+      mountMotoBikeFromGarage(target.bikeId, {
+        worldX: target.worldX,
+        worldZ: target.worldZ,
+        headingYaw: stateRefs.current.playerVehicleMode === 'on_foot' ? sim.headingYaw : 0,
+      });
+      return true;
+    }
+    if (target.kind === 'garage_mobility') {
+      if (!isOnFoot) return false;
+      mountPersonalMobility(target.mobilityId, {
+        worldX: target.worldX,
+        worldZ: target.worldZ,
+        headingYaw: sim.headingYaw,
+      });
+      return true;
+    }
+    if (target.kind === 'garage_car') {
+      if (!isOnFoot) return false;
+      mountOwnedCar(target.car.id, {
+        worldX: target.worldX,
+        worldZ: target.worldZ,
+        headingYaw: sim.headingYaw,
+      });
+      return true;
+    }
+    if (target.kind === 'market_lot') {
+      openAutoNpcById(target.lot.sellerNpcId, target.lot.lotId);
+      return true;
+    }
+    if (target.kind === 'dacha_porch') {
+      sim.audio?.init();
+      sim.audio?.playUnlockFanfare();
+      sim.hp = 100;
+      setHp(100);
+      saveManager.update(
+        (d) => {
+          d.autoBusiness = {
+            ...stateRefs.current.autoBusiness,
+            activePlayerCarId: stateRefs.current.activeOwnedCarId,
+          };
+        },
+        true,
+        'dacha_rest_save'
+      );
+      showPopup('ОТДЫХ НА ДАЧЕ И СОХРАНЕНИЕ', 'amber', 'Здоровье +100% · Все машины в сохранности');
+      return true;
+    }
+    return false;
+  };
+
+  const tryWorldAutoSecondaryInteract = (): boolean => {
+    const sim = simRef.current;
+    if (
+      stateRefs.current.screenMode !== 'highway' ||
+      stateRefs.current.playerLocation === 'interior' ||
+      !sim.envRig
+    ) {
+      return false;
+    }
+    const isOnFoot = stateRefs.current.playerVehicleMode === 'on_foot';
+    const target = sim.envRig.autoWorld.queryNearestInteraction(sim.worldX, sim.worldZ, isOnFoot);
+    if (!target) return false;
+    if (target.kind === 'garage_car') {
+      openGarageFleetModal(
+        target.car.location === 'dacha_garage' ? 'dacha_garage' : 'city_garage',
+        target.car.id
+      );
+      return true;
+    }
+    if (target.kind === 'garage_bike' || target.kind === 'garage_mobility') {
+      openGarageFleetModal('moto_mobility');
+      return true;
+    }
+    if (target.kind === 'market_lot') {
+      openGarageFleetModal('market');
+      return true;
+    }
+    return false;
+  };
+
   const actionsRef = useRef({
     togglePause: () => {},
     launchHighwayRace: () => {},
@@ -4128,6 +5715,12 @@ export default function App({
     triggerDodge: (_dir: -1 | 1) => {},
     tryPizzaInteract: () => false as boolean,
     tryGasStationRefuel: () => false as boolean,
+    tryWorldAutoInteract: () => false as boolean,
+    tryWorldAutoSecondaryInteract: () => false as boolean,
+    openPcBrowserModal: () => {},
+    closePcBrowserModal: () => {},
+    closeGarageFleetModal: () => {},
+    closeAutoNpcDialogue: () => {},
     dismountCurrentVehicle: () => false as boolean,
     mountParkedVehicle: () => false as boolean,
     toggleHeadwearHotkey: () => {},
@@ -4240,6 +5833,17 @@ export default function App({
     setMissionState(restoredMissionState);
     setPizzaState(restoredPizzaState);
     setCareerState(restoredCareerState);
+    const restoredAutoBiz = sanitizeAutoBusinessState(
+      profile.autoBusiness,
+      profile.ownedShowroomCars,
+      restoredCareerState,
+      SHOWROOM_VEHICLE_CATALOG
+    );
+    stateRefs.current.autoBusiness = restoredAutoBiz;
+    stateRefs.current.activeOwnedCarId = restoredAutoBiz.activePlayerCarId ?? null;
+    setAutoBusiness(restoredAutoBiz);
+    setActiveOwnedCarId(restoredAutoBiz.activePlayerCarId ?? null);
+    syncAutoWorldRef.current();
     sim.bikeFuelLiters = profile.bikeFuelLiters;
     sim.marshrutkaFuelLiters = profile.marshrutkaFuelLiters;
     sim.taxiFuelLiters = profile.taxiFuelLiters ?? TAXI_FUEL_MAX_LITERS;
@@ -4724,9 +6328,14 @@ export default function App({
         const cleanedCareer = cancelMissionInCareer(curCareer, activeTaxiMission);
         syncCareerAndSave(cleanedCareer, 'taxi_order_cancelled', false);
       }
-    } else if (!keepTaxi && !keepMarsh && stateRefs.current.playerVehicleMode === 'on_foot') {
+    } else if (!keepTaxi && !keepMarsh && stateRefs.current.playerVehicleMode !== 'bike') {
       sim.parkedVehicle = null;
       if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
+      if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+      for (const mId of PERSONAL_MOBILITY_ORDER) {
+        const mRig = sim.playerMobilityRigs[mId];
+        if (mRig) mRig.rootGroup.visible = false;
+      }
       sim.superbikeRig?.setRiderMounted?.(true);
       const curApp = stateRefs.current.playerAppearance;
       if (curApp.hatId !== 'moto_helmet') {
@@ -4768,6 +6377,11 @@ export default function App({
     if (sim.superbikeRig) {
       sim.superbikeRig.rootGroup.visible = isBikeNow && mode === CameraMode.Chase;
       sim.superbikeRig.rootGroup.scale.setScalar(1.0);
+    }
+    if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+    for (const mId of PERSONAL_MOBILITY_ORDER) {
+      const mRig = sim.playerMobilityRigs[mId];
+      if (mRig) mRig.rootGroup.visible = false;
     }
     if (keepTaxi && stateRefs.current.careerState.activeTaxiOrder) {
       const tOrd = stateRefs.current.careerState.activeTaxiOrder;
@@ -4975,6 +6589,11 @@ export default function App({
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
     if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+    for (const mId of PERSONAL_MOBILITY_ORDER) {
+      const mRig = sim.playerMobilityRigs[mId];
+      if (mRig) mRig.rootGroup.visible = false;
+    }
     if (sim.playerCharacterRig) sim.playerCharacterRig.rootGroup.visible = false;
     if (sim.droppedBagRig) sim.droppedBagRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
@@ -4995,6 +6614,10 @@ export default function App({
         d.missionState = stateRefs.current.missionState;
         d.pizzaState = stateRefs.current.pizzaState;
         d.careerState = stateRefs.current.careerState;
+        d.autoBusiness = {
+          ...stateRefs.current.autoBusiness,
+          activePlayerCarId: stateRefs.current.activeOwnedCarId,
+        };
         d.bikeFuelLiters = Number(sim.bikeFuelLiters.toFixed(2));
         d.marshrutkaFuelLiters = Number(sim.marshrutkaFuelLiters.toFixed(2));
         d.taxiFuelLiters = Number(sim.taxiFuelLiters.toFixed(2));
@@ -5220,6 +6843,7 @@ export default function App({
         true,
         'bike_selected'
       );
+      syncAutoWorldRef.current();
     }
   };
 
@@ -5606,20 +7230,31 @@ export default function App({
     if (ownedShowroomCars.includes(carIdx)) return;
     if (tuningCredits < spec.cost) return;
 
+    const newRecord = createShowroomCarRecord(spec, 'city_garage');
     const saved = saveManager.update(
       (d) => {
         d.tuningCredits = Math.max(0, Math.round((d.tuningCredits - spec.cost) * 100) / 100);
         if (!d.ownedShowroomCars.includes(carIdx)) {
           d.ownedShowroomCars = [...d.ownedShowroomCars, carIdx];
         }
+        const curAb = d.autoBusiness ?? stateRefs.current.autoBusiness;
+        const hasRec = curAb.ownedCars.some((c) => c.showroomIndex === carIdx);
+        const nextAb: AutoBusinessState = {
+          ...curAb,
+          ownedCars: hasRec ? curAb.ownedCars : [...curAb.ownedCars, newRecord],
+        };
+        d.autoBusiness = nextAb;
+        stateRefs.current.autoBusiness = nextAb;
       },
       true,
       'showroom_car_purchased'
     );
 
     stateRefs.current.ownedShowroomCars = saved.ownedShowroomCars;
+    setAutoBusiness(stateRefs.current.autoBusiness);
     setTuningCredits(saved.tuningCredits);
     setOwnedShowroomCars(saved.ownedShowroomCars);
+    syncAutoWorldRef.current();
     sim.audio?.playUnlockFanfare();
   };
 
@@ -5665,6 +7300,12 @@ export default function App({
     triggerDodge,
     tryPizzaInteract,
     tryGasStationRefuel: () => refuelAtGasStation('full'),
+    tryWorldAutoInteract,
+    tryWorldAutoSecondaryInteract,
+    openPcBrowserModal,
+    closePcBrowserModal,
+    closeGarageFleetModal,
+    closeAutoNpcDialogue,
     dismountCurrentVehicle,
     mountParkedVehicle,
     toggleHeadwearHotkey,
@@ -5879,6 +7520,79 @@ export default function App({
       return playerTaxiRig;
     };
     simRef.current.ensurePlayerTaxiRig = ensurePlayerTaxiRig;
+    const ensurePlayerCarRig = (car: OwnedCarRecord): Car3DInstance | null => {
+      const key = `${car.id}|${car.chassisId}|${car.upgrades.paintHex}|${car.upgrades.neonHex}`;
+      if (!simRef.current.playerCarRoot) {
+        const root = new THREE.Group();
+        root.rotation.order = 'YXZ';
+        root.visible = false;
+        scene.add(root);
+        simRef.current.playerCarRoot = root;
+      }
+      if (!simRef.current.playerCar3d || simRef.current.playerCarKey !== key) {
+        if (simRef.current.playerCarCond) {
+          simRef.current.playerCarCond.dispose();
+          simRef.current.playerCarCond = null;
+        }
+        if (simRef.current.playerCar3d) {
+          simRef.current.playerCarRoot.remove(simRef.current.playerCar3d.group);
+          simRef.current.playerCar3d.dispose();
+          simRef.current.playerCar3d = null;
+        }
+        const car3d = createCar3D(
+          car.chassisId,
+          car.upgrades.paintHex,
+          car.upgrades.neonHex,
+          true,
+          {
+            body: car.upgrades.paintHex,
+            neon: car.upgrades.neonHex,
+            vinylColor: car.upgrades.neonHex,
+            windowTint: '#0f172a',
+            bodyKit: car.upgrades.suspension >= 2 ? 1 : 0,
+            spoiler: car.upgrades.engine >= 2 ? 1 : 0,
+            hood: car.upgrades.engine >= 3 ? 1 : 0,
+            roofScoop: 0,
+            rimStyle: 1,
+            vinylStyle: 0,
+          },
+          true
+        );
+        car3d.group.rotation.y = Math.PI;
+        const hw = car3d.collisionHalfWidth || 0.96;
+        const hl = car3d.collisionHalfLength || 2.24;
+        const cond = attachCarConditionOverlay(car3d.group, hw, hl);
+        simRef.current.playerCarRoot.add(car3d.group);
+        simRef.current.playerCar3d = car3d;
+        simRef.current.playerCarCond = cond;
+        simRef.current.playerCarKey = key;
+      }
+      simRef.current.playerCarCond?.applyCondition({
+        bodyHealth: car.condition.bodyHealth,
+        engineHealth: car.condition.engineHealth,
+        cleanliness: car.condition.cleanliness,
+        isForSale: false,
+      });
+      return simRef.current.playerCar3d;
+    };
+    simRef.current.ensurePlayerCarRig = ensurePlayerCarRig;
+    const ensurePlayerMobilityRig = (mId: PersonalMobilityId): PersonalMobilityRig => {
+      let rig = simRef.current.playerMobilityRigs[mId];
+      if (!rig) {
+        const unit = stateRefs.current.autoBusiness.ownedMobility[mId];
+        rig = createPersonalMobilityRig(
+          mId,
+          unit?.bodyHex || '#0ea5e9',
+          unit?.neonHex || '#22d3ee'
+        );
+        rig.rootGroup.visible = false;
+        scene.add(rig.rootGroup);
+        simRef.current.playerMobilityRigs[mId] = rig;
+      }
+      return rig;
+    };
+    simRef.current.ensurePlayerMobilityRig = ensurePlayerMobilityRig;
+    syncAutoWorldRef.current();
     let playerCharacterRig: PlayerCharacterRig | null = null;
     const ensurePlayerCharacterRig = (): PlayerCharacterRig => {
       if (!playerCharacterRig) {
@@ -6142,6 +7856,27 @@ export default function App({
         return;
       }
 
+      if (stateRefs.current.isAutoNpcOpen) {
+        if (code === 'Escape' && !e.repeat) {
+          actionsRef.current.closeAutoNpcDialogue();
+        }
+        return;
+      }
+
+      if (stateRefs.current.isGarageFleetOpen) {
+        if (code === 'Escape' && !e.repeat) {
+          actionsRef.current.closeGarageFleetModal();
+        }
+        return;
+      }
+
+      if (stateRefs.current.isPcBrowserOpen) {
+        if (code === 'Escape' && !e.repeat) {
+          actionsRef.current.closePcBrowserModal();
+        }
+        return;
+      }
+
       if (stateRefs.current.isCityMapOpen) {
         if (
           (code === 'Escape' || (code === 'Tab' && !(e.target instanceof HTMLInputElement))) &&
@@ -6214,6 +7949,59 @@ export default function App({
           actionsRef.current.toggleMusic();
         }
         return;
+      }
+
+      // Skateboard Stunt Controls ([Space] Ollie, [Q] Kickflip, [R] Heelflip, [Shift] Grab) & E-Scooter Curb Hop
+      if (stateRefs.current.playerVehicleMode === 'skateboard') {
+        const s = simRef.current;
+        if (code === 'Space' && !e.repeat && !stateRefs.current.isPaused && !stateRefs.current.isGameOver) {
+          if (s.hopY <= 0.09) {
+            s.hopVelY = 4.65;
+            s.hopY = 0.1;
+            s.skateOlliePitch = 0.42;
+            s.skateAirTrickName = 'OLLIE';
+            s.skateAirTricksCount = 1;
+            s.skateAirPoints += 120;
+            s.audio?.playSkateTrickSound('ollie');
+          }
+          return;
+        }
+        if (code === 'KeyQ' && !e.repeat && s.hopY > 0.12) {
+          s.skateFlipRoll += Math.PI * 2;
+          s.skateAirTrickName = 'KICKFLIP';
+          s.skateAirTricksCount += 1;
+          s.skateAirPoints += 180;
+          s.audio?.playSkateTrickSound('ollie');
+          return;
+        }
+        if (code === 'KeyR' && !e.repeat && s.hopY > 0.12) {
+          s.skateFlipRoll -= Math.PI * 2;
+          s.skateAirTrickName = 'HEELFLIP';
+          s.skateAirTricksCount += 1;
+          s.skateAirPoints += 195;
+          s.audio?.playSkateTrickSound('ollie');
+          return;
+        }
+        if (code === 'ShiftLeft' || code === 'ShiftRight') {
+          if (s.hopY > 0.12) {
+            if (s.skateGrab01 < 0.2) {
+              s.skateAirTrickName = 'INDY GRAB';
+              s.skateAirTricksCount += 1;
+              s.skateAirPoints += 160;
+            }
+            s.skateGrab01 = 1;
+          }
+          return;
+        }
+      } else if (stateRefs.current.playerVehicleMode === 'escooter') {
+        if (code === 'Space' && !e.repeat && !stateRefs.current.isPaused && !stateRefs.current.isGameOver) {
+          if (simRef.current.hopY <= 0.08) {
+            simRef.current.hopVelY = 3.15;
+            simRef.current.hopY = 0.09;
+            simRef.current.audio?.playCurbBump(0.42);
+          }
+          return;
+        }
       }
 
       // On-foot Jump [Space] & Crouch [Ctrl]
@@ -6370,6 +8158,9 @@ export default function App({
                 PLAYER_HOME_ANCHOR.doorWorldZ - simRef.current.worldZ
               )
             );
+            if (actionsRef.current.tryWorldAutoInteract()) {
+              return;
+            }
             if (distHome <= 4.0 && distPv > 2.15) {
               actionsRef.current.openIntercomModal();
             } else if (
@@ -6392,7 +8183,8 @@ export default function App({
         } else {
           if (
             !actionsRef.current.tryGasStationRefuel() &&
-            !actionsRef.current.tryPizzaInteract()
+            !actionsRef.current.tryPizzaInteract() &&
+            !actionsRef.current.tryWorldAutoInteract()
           ) {
             if (Math.abs(simRef.current.speed) <= 18) {
               actionsRef.current.dismountCurrentVehicle();
@@ -6442,6 +8234,14 @@ export default function App({
           stateRefs.current.playerLocation === 'interior' &&
           stateRefs.current.playerVehicleMode === 'on_foot'
         ) {
+          const distPcDesk = Math.hypot(
+            simRef.current.worldX - 0.82,
+            simRef.current.worldZ - -9.05
+          );
+          if (stateRefs.current.seatedFurnitureId === 'pc_chair' || (simRef.current.groundY > 8.8 && distPcDesk < 2.2)) {
+            actionsRef.current.openPcBrowserModal();
+            return;
+          }
           const apt = simRef.current.playerApartmentRig;
           if (
             apt?.toggleNearestRecliner(
@@ -6457,7 +8257,9 @@ export default function App({
             simRef.current.envRig?.setInteriorDarkMode(!shState.daylightOn);
           }
         } else {
-          actionsRef.current.toggleHighBeam();
+          if (!actionsRef.current.tryWorldAutoSecondaryInteract()) {
+            actionsRef.current.toggleHighBeam();
+          }
         }
       }
       if (code === 'KeyT' && !e.repeat) actionsRef.current.cycleWeather();
@@ -6492,7 +8294,8 @@ export default function App({
       if (code === 'KeyG' && !e.repeat) actionsRef.current.openGarage();
       if (
         (code === 'KeyR' || (stateRefs.current.isGameOver && code === 'Enter')) &&
-        !e.repeat
+        !e.repeat &&
+        stateRefs.current.playerVehicleMode !== 'skateboard'
       ) {
         actionsRef.current.launchHighwayRace();
       }
@@ -6505,6 +8308,7 @@ export default function App({
       }
       if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') {
         simRef.current.keys['boost'] = false;
+        simRef.current.skateGrab01 = 0;
       }
       if (e.code === 'ControlLeft' || e.code === 'ControlRight') {
         simRef.current.keys['crouch'] = false;
@@ -6766,7 +8570,10 @@ export default function App({
         !stateRefs.current.isIntercomOpen &&
         !stateRefs.current.isCityMapOpen &&
         !stateRefs.current.isWardrobeOpen &&
-        !stateRefs.current.isSmartHomeOpen
+        !stateRefs.current.isSmartHomeOpen &&
+        !stateRefs.current.isAutoNpcOpen &&
+        !stateRefs.current.isGarageFleetOpen &&
+        !stateRefs.current.isPcBrowserOpen
       ) {
         sim.curbSoundCooldown = Math.max(0, sim.curbSoundCooldown - dt);
         sim.wallBumpCooldown = Math.max(0, sim.wallBumpCooldown - dt);
@@ -6989,15 +8796,25 @@ export default function App({
               sim.leanVel = 0;
               sim.wheelieAngle = 0;
 
+              const towCarId = stateRefs.current.activeOwnedCarId;
               const maxL =
                 sim.towVehicleKind === 'marshrutka'
                   ? MARSHRUTKA_FUEL_MAX_LITERS
                   : sim.towVehicleKind === 'taxi'
                     ? TAXI_FUEL_MAX_LITERS
-                    : BIKE_FUEL_MAX_LITERS;
+                    : sim.towVehicleKind === 'car'
+                      ? 56
+                      : sim.towVehicleKind === 'quad'
+                        ? 20
+                        : sim.towVehicleKind === 'moped'
+                          ? 12
+                          : BIKE_FUEL_MAX_LITERS;
               const nextL = Math.min(maxL, TOW_TRUCK_RESERVE_LITERS);
               if (sim.towVehicleKind === 'marshrutka') sim.marshrutkaFuelLiters = nextL;
               else if (sim.towVehicleKind === 'taxi') sim.taxiFuelLiters = nextL;
+              else if (sim.towVehicleKind === 'car' && towCarId) sim.ownedCarFuelMap[towCarId] = nextL;
+              else if (sim.towVehicleKind === 'quad') sim.quadFuelLiters = nextL;
+              else if (sim.towVehicleKind === 'moped') sim.mopedFuelLiters = nextL;
               else sim.bikeFuelLiters = nextL;
               sim.isFuelEmpty = false;
               sim.lowFuelWarnedVehicle = '';
@@ -7186,87 +9003,133 @@ export default function App({
           }
         } else {
           // 1. REAL FUEL CONSUMPTION, EMPTY-TANK ENGINE STALL + 4 CRUISE MODES + MANUAL GEARBOX
-          const activeVehicleMode: 'bike' | 'marshrutka' | 'taxi' =
-            stateRefs.current.playerVehicleMode === 'marshrutka'
-              ? 'marshrutka'
-              : stateRefs.current.playerVehicleMode === 'taxi'
-                ? 'taxi'
-                : 'bike';
-          const maxFuelForVeh =
-            activeVehicleMode === 'marshrutka'
-              ? MARSHRUTKA_FUEL_MAX_LITERS
-              : activeVehicleMode === 'taxi'
-                ? TAXI_FUEL_MAX_LITERS
-                : BIKE_FUEL_MAX_LITERS;
-          const lowFuelThreshold =
-            activeVehicleMode === 'marshrutka'
-              ? MARSHRUTKA_LOW_FUEL_THRESHOLD_LITERS
-              : activeVehicleMode === 'taxi'
-                ? TAXI_LOW_FUEL_THRESHOLD_LITERS
-                : BIKE_LOW_FUEL_THRESHOLD_LITERS;
-          const fuelBefore =
-            activeVehicleMode === 'marshrutka'
-              ? sim.marshrutkaFuelLiters
-              : activeVehicleMode === 'taxi'
-                ? sim.taxiFuelLiters
-                : sim.bikeFuelLiters;
-          const isMovingOrThrottle =
-            gas || wantBoost || Math.abs(sim.speed) > 1.5 || (!sim.parkedLatch && !brake);
-          const burnedLiters =
-            fuelBefore > 0.01 && isMovingOrThrottle
-              ? computeFrameFuelBurnLiters({
-                  vehicleMode: activeVehicleMode,
-                  speedKmh: sim.speed,
-                  throttle: gas || (!sim.parkedLatch && !brake && sim.speed > 5),
-                  isBoosting: sim.isBoosting,
-                  dt,
-                })
-              : 0;
-          const fuelAfter = Math.max(0, fuelBefore - burnedLiters);
-          if (activeVehicleMode === 'marshrutka') {
-            sim.marshrutkaFuelLiters = fuelAfter;
-            if (burnedLiters > 0 && stateRefs.current.careerState.activeTransitShift) {
-              const curS = stateRefs.current.careerState.activeTransitShift;
-              stateRefs.current.careerState = {
-                ...stateRefs.current.careerState,
-                activeTransitShift: {
-                  ...curS,
-                  shiftFuelBurnedLiters: (curS.shiftFuelBurnedLiters ?? 0) + burnedLiters,
-                },
-              };
-            }
-          } else if (activeVehicleMode === 'taxi') {
-            sim.taxiFuelLiters = fuelAfter;
-            if (burnedLiters > 0 && stateRefs.current.careerState.activeTaxiOrder) {
-              taxiFuelBurnedDelta = burnedLiters;
-              taxiFuelCostDelta = burnedLiters * 1.45;
-            }
+          const rawVehMode = stateRefs.current.playerVehicleMode;
+          const activeOwnedCar =
+            rawVehMode === 'car'
+              ? stateRefs.current.autoBusiness.ownedCars.find(
+                  (c) => c.id === stateRefs.current.activeOwnedCarId
+                ) ?? null
+              : null;
+          const isZeroFuelMobility = rawVehMode === 'escooter' || rawVehMode === 'skateboard';
+          const isPersonalMob =
+            rawVehMode === 'moped' ||
+            rawVehMode === 'quad' ||
+            rawVehMode === 'escooter' ||
+            rawVehMode === 'skateboard';
+
+          if (isZeroFuelMobility) {
+            sim.isFuelEmpty = false;
           } else {
-            sim.bikeFuelLiters = fuelAfter;
-          }
-          const wasEmptyFuel = sim.isFuelEmpty;
-          sim.isFuelEmpty = fuelAfter <= 0.01;
-          if (
-            !sim.isFuelEmpty &&
-            fuelAfter <= lowFuelThreshold &&
-            sim.lowFuelWarnedVehicle !== activeVehicleMode
-          ) {
-            sim.lowFuelWarnedVehicle = activeVehicleMode;
-            showPopup(
-              'НИЗКИЙ УРОВЕНЬ ТОПЛИВА',
-              'amber',
-              `Осталось ${fuelAfter.toFixed(1)} / ${maxFuelForVeh} л · Заезжайте на АЗС`
-            );
-          }
-          if (sim.isFuelEmpty && !wasEmptyFuel) {
-            sim.isBoosting = false;
-            sim.revLimiterActive = false;
-            audio.playCrash();
-            showPopup(
-              'БАК ПУСТ! ДВИГАТЕЛЬ ЗАГЛОХ',
-              'danger',
-              `Вызовите канистру ($${CANISTER_DELIVERY_COST_USD}) или эвакуатор на АЗС ($${TOW_TRUCK_COST_USD})`
-            );
+            const burnCalcMode: 'bike' | 'marshrutka' | 'taxi' =
+              rawVehMode === 'marshrutka'
+                ? 'marshrutka'
+                : rawVehMode === 'taxi' || rawVehMode === 'car'
+                  ? 'taxi'
+                  : 'bike';
+            const maxFuelForVeh =
+              rawVehMode === 'marshrutka'
+                ? MARSHRUTKA_FUEL_MAX_LITERS
+                : rawVehMode === 'taxi'
+                  ? TAXI_FUEL_MAX_LITERS
+                  : rawVehMode === 'car'
+                    ? 56
+                    : rawVehMode === 'quad'
+                      ? 20
+                      : rawVehMode === 'moped'
+                        ? 12
+                        : BIKE_FUEL_MAX_LITERS;
+            const lowFuelThreshold =
+              rawVehMode === 'marshrutka'
+                ? MARSHRUTKA_LOW_FUEL_THRESHOLD_LITERS
+                : rawVehMode === 'taxi'
+                  ? TAXI_LOW_FUEL_THRESHOLD_LITERS
+                  : rawVehMode === 'car'
+                    ? 7
+                    : rawVehMode === 'quad'
+                      ? 3.5
+                      : rawVehMode === 'moped'
+                        ? 2
+                        : BIKE_LOW_FUEL_THRESHOLD_LITERS;
+            const activeCarIdNow = activeOwnedCar?.id ?? stateRefs.current.activeOwnedCarId;
+            const fuelBefore =
+              rawVehMode === 'marshrutka'
+                ? sim.marshrutkaFuelLiters
+                : rawVehMode === 'taxi'
+                  ? sim.taxiFuelLiters
+                  : rawVehMode === 'car'
+                    ? (activeCarIdNow ? (sim.ownedCarFuelMap[activeCarIdNow] ?? 48) : 48)
+                    : rawVehMode === 'quad'
+                      ? sim.quadFuelLiters
+                      : rawVehMode === 'moped'
+                        ? sim.mopedFuelLiters
+                        : sim.bikeFuelLiters;
+            const isMovingOrThrottle =
+              gas || wantBoost || Math.abs(sim.speed) > 1.5 || (!sim.parkedLatch && !brake);
+            const fuelScale = rawVehMode === 'moped' ? 0.42 : rawVehMode === 'quad' ? 0.78 : 1.0;
+            const burnedLiters =
+              fuelBefore > 0.01 && isMovingOrThrottle
+                ? computeFrameFuelBurnLiters({
+                    vehicleMode: burnCalcMode,
+                    speedKmh: sim.speed,
+                    throttle: gas || (!sim.parkedLatch && !brake && sim.speed > 5),
+                    isBoosting: sim.isBoosting,
+                    dt,
+                  }) * fuelScale
+                : 0;
+            const fuelAfter = Math.max(0, fuelBefore - burnedLiters);
+            if (rawVehMode === 'marshrutka') {
+              sim.marshrutkaFuelLiters = fuelAfter;
+              if (burnedLiters > 0 && stateRefs.current.careerState.activeTransitShift) {
+                const curS = stateRefs.current.careerState.activeTransitShift;
+                stateRefs.current.careerState = {
+                  ...stateRefs.current.careerState,
+                  activeTransitShift: {
+                    ...curS,
+                    shiftFuelBurnedLiters: (curS.shiftFuelBurnedLiters ?? 0) + burnedLiters,
+                  },
+                };
+              }
+            } else if (rawVehMode === 'taxi') {
+              sim.taxiFuelLiters = fuelAfter;
+              if (burnedLiters > 0 && stateRefs.current.careerState.activeTaxiOrder) {
+                taxiFuelBurnedDelta = burnedLiters;
+                taxiFuelCostDelta = burnedLiters * 1.45;
+              }
+            } else if (rawVehMode === 'car' && activeCarIdNow) {
+              sim.ownedCarFuelMap[activeCarIdNow] = fuelAfter;
+            } else if (rawVehMode === 'quad') {
+              sim.quadFuelLiters = fuelAfter;
+            } else if (rawVehMode === 'moped') {
+              sim.mopedFuelLiters = fuelAfter;
+            } else {
+              sim.bikeFuelLiters = fuelAfter;
+            }
+            const wasEmptyFuel = sim.isFuelEmpty;
+            sim.isFuelEmpty = fuelAfter <= 0.01;
+            const warnKey =
+              rawVehMode === 'car' && activeCarIdNow ? `car:${activeCarIdNow}` : String(rawVehMode);
+            if (
+              !sim.isFuelEmpty &&
+              fuelAfter <= lowFuelThreshold &&
+              sim.lowFuelWarnedVehicle !== warnKey
+            ) {
+              sim.lowFuelWarnedVehicle = warnKey;
+              showPopup(
+                'НИЗКИЙ УРОВЕНЬ ТОПЛИВА',
+                'amber',
+                `Осталось ${fuelAfter.toFixed(1)} / ${maxFuelForVeh} л · Заезжайте на АЗС`
+              );
+            }
+            if (sim.isFuelEmpty && !wasEmptyFuel) {
+              sim.isBoosting = false;
+              sim.revLimiterActive = false;
+              audio.playCrash();
+              showPopup(
+                'БАК ПУСТ! ДВИГАТЕЛЬ ЗАГЛОХ',
+                'danger',
+                `Вызовите канистру ($${CANISTER_DELIVERY_COST_USD}) или эвакуатор на АЗС ($${TOW_TRUCK_COST_USD})`
+              );
+            }
           }
 
           const effGas = !sim.isFuelEmpty && gas;
@@ -7523,7 +9386,7 @@ export default function App({
           }
           sim.headingYaw += yawRate * dt;
 
-          // Marshrutka / Taxi vehicle envelopes: realistic street speeds, no wheelie or moto banking
+          // Marshrutka / Taxi / Owned Car / Personal Mobility handling envelopes
           if (stateRefs.current.playerVehicleMode === 'marshrutka') {
             const marshCap = VEHICLE_CATALOG.gazelle_marshrutka.maxSpeedKmh;
             sim.speed = Math.max(-20, Math.min(marshCap, sim.speed));
@@ -7538,6 +9401,33 @@ export default function App({
             sim.wheelieAngle = 0;
             sim.leanAngle = 0;
             sim.leanVel = 0;
+          } else if (stateRefs.current.playerVehicleMode === 'car') {
+            const engLvl = activeOwnedCar?.upgrades.engine ?? 0;
+            const engHpFactor = 0.72 + ((activeOwnedCar?.condition.engineHealth ?? 100) / 100) * 0.28;
+            const chassisTop = VEHICLE_CATALOG[activeOwnedCar?.chassisId ?? 'sedan']?.maxSpeedKmh ?? 175;
+            const carCap = Math.round((chassisTop + engLvl * 18) * engHpFactor);
+            sim.speed = Math.max(-26, Math.min(carCap, sim.speed));
+            sim.wheelieAngle = 0;
+            sim.leanAngle = 0;
+            sim.leanVel = 0;
+          } else if (isPersonalMob) {
+            const mobId = rawVehMode as PersonalMobilityId;
+            const mobSpec = PERSONAL_MOBILITY_SPECS[mobId];
+            sim.speed = Math.max(-14, Math.min(mobSpec.maxSpeedKmh, sim.speed));
+            sim.wheelieAngle = 0;
+            if (mobSpec.leanMaxRad <= 0.01) {
+              sim.leanAngle = 0;
+              sim.leanVel = 0;
+            } else {
+              sim.leanAngle = Math.max(
+                -mobSpec.leanMaxRad,
+                Math.min(mobSpec.leanMaxRad, sim.leanAngle * (mobSpec.leanMaxRad / 0.34))
+              );
+            }
+            if (isZeroFuelMobility) {
+              sim.revLimiterActive = false;
+              sim.backfireTimer = 0;
+            }
           }
 
           // Lateral dodge impulse decay (governed by equipped tire dry/wet compound grip!)
@@ -7686,11 +9576,116 @@ export default function App({
                     'Жёсткое приземление'
                   );
                 }
+                if (
+                  stateRefs.current.playerVehicleMode === 'skateboard' &&
+                  sim.skateAirPoints > 0
+                ) {
+                  const mult = Math.max(1, sim.skateAirTricksCount);
+                  const pts = Math.round(sim.skateAirPoints * mult);
+                  sim.skateComboScore += pts;
+                  sim.skateComboTimer = 3.2;
+                  sim.skateTotalScore += pts;
+                  sim.score += pts;
+                  audio.playSkateTrickSound('land');
+                  showPopup(
+                    `${sim.skateAirTrickName || 'OLLIE'} · +${pts}`,
+                    'cyan',
+                    `Комбо: ${sim.skateComboScore.toLocaleString('ru-RU')} очков`
+                  );
+                  sim.skateAirPoints = 0;
+                  sim.skateAirTricksCount = 0;
+                  sim.skateAirTrickName = '';
+                  sim.skateSpinYaw = 0;
+                  sim.skateFlipRoll = 0;
+                  sim.skateOlliePitch = 0;
+                  sim.skateGrab01 = 0;
+                }
               }
             } else {
               const hopAccel = -sim.hopY * 165 - sim.hopVelY * 17.5;
               sim.hopVelY += hopAccel * dt;
               sim.hopY = Math.max(-0.045, Math.min(2.85, sim.hopY + sim.hopVelY * dt));
+            }
+
+            // C2. Skateboard Air Spins, Grinds on Curbs/Skatepark & Combo Banking
+            if (stateRefs.current.playerVehicleMode === 'skateboard') {
+              const curbEdgeDist = Math.hypot(
+                sim.worldX - surf.curbEdgeX,
+                sim.worldZ - surf.curbEdgeZ
+              );
+              const canGrind =
+                sim.hopY > 0.04 &&
+                sim.hopY < 0.56 &&
+                sim.speed > 12 &&
+                (curbEdgeDist < 0.65 || skateSurf.inPark);
+              if (sim.hopY > 0.1) {
+                const spinDir = (left ? 1 : 0) - (right ? 1 : 0);
+                if (spinDir !== 0) {
+                  sim.skateSpinYaw += spinDir * 5.6 * dt;
+                  if (Math.abs(sim.skateSpinYaw) >= Math.PI * 0.9 && !sim.skateAirTrickName.includes('180')) {
+                    sim.skateAirTrickName = sim.skateAirTrickName
+                      ? `${sim.skateAirTrickName} + 180`
+                      : '180° Spin';
+                    sim.skateAirTricksCount += 1;
+                    sim.skateAirPoints += 150;
+                  }
+                }
+                sim.skateFlipRoll = THREE.MathUtils.damp(sim.skateFlipRoll, 0, 3.2, dt);
+                sim.skateOlliePitch = THREE.MathUtils.damp(sim.skateOlliePitch, 0, 5.0, dt);
+              } else {
+                sim.skateFlipRoll = THREE.MathUtils.damp(sim.skateFlipRoll, 0, 14, dt);
+                sim.skateOlliePitch = THREE.MathUtils.damp(sim.skateOlliePitch, 0, 14, dt);
+                sim.skateSpinYaw = THREE.MathUtils.damp(sim.skateSpinYaw, 0, 14, dt);
+                sim.skateGrab01 = 0;
+              }
+              if (canGrind) {
+                sim.skateGrinding = true;
+                const grindGain = 150 * dt;
+                sim.skateComboScore += grindGain;
+                sim.skateTotalScore += grindGain;
+                sim.score += grindGain;
+                sim.skateComboTimer = 3.2;
+                sim.skateGrindCooldown -= dt;
+                if (sim.skateGrindCooldown <= 0) {
+                  sim.skateGrindCooldown = 0.24;
+                  audio.playSkateTrickSound('grind');
+                }
+                envRig.emitSparks(sim.worldX, sim.groundY + sim.hopY + 0.06, sim.worldZ, 2, 0xfbbf24);
+              } else {
+                sim.skateGrinding = false;
+              }
+              if (sim.skateComboTimer > 0) {
+                sim.skateComboTimer = Math.max(0, sim.skateComboTimer - dt);
+                if (sim.skateComboTimer === 0 && sim.skateComboScore > 0) {
+                  const bankedCombo = Math.round(sim.skateComboScore);
+                  const bestBefore =
+                    stateRefs.current.autoBusiness.ownedMobility.skateboard
+                      ?.bestTrickComboScore || 0;
+                  if (bankedCombo > 0) {
+                    commitAutoBusiness(
+                      (prev) => ({
+                        ...prev,
+                        ownedMobility: {
+                          ...prev.ownedMobility,
+                          skateboard: {
+                            ...prev.ownedMobility.skateboard,
+                            bestTrickComboScore: Math.max(
+                              prev.ownedMobility.skateboard?.bestTrickComboScore || 0,
+                              bankedCombo
+                            ),
+                            totalTricksLanded:
+                              (prev.ownedMobility.skateboard?.totalTricksLanded || 0) + 1,
+                          },
+                        },
+                      }),
+                      bankedCombo > bestBefore ? 'skate_best_combo' : 'skate_trick_banked'
+                    );
+                  }
+                  sim.skateComboScore = 0;
+                }
+              }
+            } else {
+              sim.skateGrinding = false;
             }
           } else {
             // Instant upward clamp when stepping onto curbs/steps so feet NEVER sink into pavement
@@ -7708,7 +9703,11 @@ export default function App({
           }
 
           // D. Solid Storefronts, Trees, Flowerbeds, Benches, Poles, Traffic Masts, Shelters, ГАИ Posts & Parked Garage Cars
-          const playerColR = isOnFootMode ? 0.38 : 0.54;
+          const playerColR = isOnFootMode
+            ? 0.38
+            : stateRefs.current.playerVehicleMode === 'car'
+              ? 0.96
+              : 0.54;
           let venueHit = resolveCityVenueCollisions(sim.worldX, sim.worldZ, playerColR);
           if (venueHit.hit) {
             sim.worldX = venueHit.resolvedX;
@@ -7726,6 +9725,12 @@ export default function App({
             sim.worldZ = urbanStaticHit.resolvedZ;
             if (!venueHit.hit) venueHit = urbanStaticHit;
           }
+          const autoWorldHit = envRig.autoWorld.resolveCollisions(sim.worldX, sim.worldZ, playerColR);
+          if (autoWorldHit.hit) {
+            sim.worldX = autoWorldHit.resolvedX;
+            sim.worldZ = autoWorldHit.resolvedZ;
+            if (!venueHit.hit) venueHit = autoWorldHit;
+          }
           if (isOnFootMode) {
             const postColPorchY = queryResidentialPorchElevation(sim.worldX, sim.worldZ);
             if (postColPorchY !== null) {
@@ -7738,8 +9743,14 @@ export default function App({
           const pvOwn = sim.parkedVehicle;
           const pdx = sim.worldX - pvOwn.worldX;
           const pdz = sim.worldZ - pvOwn.worldZ;
-          if (pvOwn.kind === 'bike') {
-            const minSep = 0.78;
+          if (
+            pvOwn.kind === 'bike' ||
+            pvOwn.kind === 'moped' ||
+            pvOwn.kind === 'quad' ||
+            pvOwn.kind === 'escooter' ||
+            pvOwn.kind === 'skateboard'
+          ) {
+            const minSep = pvOwn.kind === 'bike' ? 0.78 : pvOwn.kind === 'quad' ? 0.82 : 0.6;
             const dSq = pdx * pdx + pdz * pdz;
             if (dSq < minSep * minSep && dSq > 1e-6) {
               const d = Math.sqrt(dSq);
@@ -7755,8 +9766,8 @@ export default function App({
             const lLong = pdx * pFwdX + pdz * pFwdZ;
             const aLat = Math.abs(lLat);
             const aLong = Math.abs(lLong);
-            const limLat = (pvOwn.kind === 'taxi' ? 0.96 : 1.08) + 0.36;
-            const limLong = (pvOwn.kind === 'taxi' ? 2.25 : 2.62) + 0.36;
+            const limLat = (pvOwn.kind === 'marshrutka' ? 1.08 : 0.96) + 0.36;
+            const limLong = (pvOwn.kind === 'marshrutka' ? 2.62 : 2.25) + 0.36;
             if (aLat < limLat && aLong < limLong) {
               const pushLat = limLat - aLat;
               const pushLong = limLong - aLong;
@@ -7865,6 +9876,47 @@ export default function App({
               );
               sim.hp = Math.max(0, sim.hp - rawDmg);
               sim.speed *= 0.35;
+              if (
+                stateRefs.current.playerVehicleMode === 'car' &&
+                stateRefs.current.activeOwnedCarId
+              ) {
+                const crashCarId = stateRefs.current.activeOwnedCarId;
+                const dmgBody = Math.max(4, Math.round(rawDmg * 0.65));
+                const dmgEng = Math.max(2, Math.round(rawDmg * 0.35));
+                commitAutoBusiness(
+                  (prev) => ({
+                    ...prev,
+                    ownedCars: prev.ownedCars.map((c) =>
+                      c.id === crashCarId
+                        ? {
+                            ...c,
+                            condition: {
+                              ...c.condition,
+                              bodyHealth: Math.max(12, c.condition.bodyHealth - dmgBody),
+                              engineHealth: Math.max(18, c.condition.engineHealth - dmgEng),
+                              suspensionHealth: Math.max(
+                                18,
+                                c.condition.suspensionHealth - Math.round(dmgEng * 0.8)
+                              ),
+                            },
+                          }
+                        : c
+                    ),
+                  }),
+                  'car_crash_wear'
+                );
+                const updatedCrashCar = stateRefs.current.autoBusiness.ownedCars.find(
+                  (c) => c.id === crashCarId
+                );
+                if (updatedCrashCar) {
+                  sim.playerCarCond?.applyCondition({
+                    bodyHealth: updatedCrashCar.condition.bodyHealth,
+                    engineHealth: updatedCrashCar.condition.engineHealth,
+                    cleanliness: updatedCrashCar.condition.cleanliness,
+                    isForSale: false,
+                  });
+                }
+              }
               applyPizzaBoxDamageRef.current(Math.max(10, rawDmg), 'Удар о препятствие');
               sim.combo = 1.0;
               sim.comboTimer = 0;
@@ -8069,6 +10121,34 @@ export default function App({
                 sim.score += bonusPts;
                 sim.hp = Math.min(100, sim.hp + 20);
                 sim.nitro = Math.min(100, sim.nitro + 35);
+                if (
+                  stateRefs.current.playerVehicleMode === 'car' &&
+                  stateRefs.current.activeOwnedCarId
+                ) {
+                  const washCarId = stateRefs.current.activeOwnedCarId;
+                  commitAutoBusiness(
+                    (prev) => ({
+                      ...prev,
+                      ownedCars: prev.ownedCars.map((c) =>
+                        c.id === washCarId
+                          ? { ...c, condition: { ...c.condition, cleanliness: 100 } }
+                          : c
+                      ),
+                    }),
+                    'car_washed_drive_thru'
+                  );
+                  const wCar = stateRefs.current.autoBusiness.ownedCars.find(
+                    (c) => c.id === washCarId
+                  );
+                  if (wCar) {
+                    sim.playerCarCond?.applyCondition({
+                      bodyHealth: wCar.condition.bodyHealth,
+                      engineHealth: wCar.condition.engineHealth,
+                      cleanliness: 100,
+                      isForSale: false,
+                    });
+                  }
+                }
                 audio.playCarWashSpray();
                 envRig.emitSparks(sim.worldX, sim.groundY + 0.78, sim.worldZ, 20, 0x7dd3fc);
                 envRig.emitTireSmoke(sim.worldX, sim.worldZ, 0, 0);
@@ -10393,6 +12473,7 @@ export default function App({
             }
           }
         );
+        envRig.autoWorld.update(dt, elapsed, sim.worldX, sim.worldZ, stateRefs.current.talkingNpcId);
 
         // Curbside Parked Vehicles & Taxis on Hazard Lights OBB & Near-Miss
         const parkedList = envRig.urbanLife.parkedVehicles;
@@ -10764,6 +12845,11 @@ export default function App({
         if (sim.towVehicleKind === 'marshrutka') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const activeShift = stateRefs.current.careerState.activeTransitShift;
           const marsh = ensurePlayerMarshrutkaRig(activeShift?.routeId || 'marsh_7');
           marsh.rootGroup.visible = true;
@@ -10781,6 +12867,11 @@ export default function App({
         } else if (sim.towVehicleKind === 'taxi') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
           const tRig = ensurePlayerTaxiRig(activeTaxi?.tier || 'economy');
           tRig.rootGroup.visible = true;
@@ -10795,9 +12886,62 @@ export default function App({
             doorOpen: false,
             dt,
           });
+        } else if (sim.towVehicleKind === 'car') {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
+          const carObj =
+            stateRefs.current.autoBusiness.ownedCars.find(
+              (c) => c.id === stateRefs.current.activeOwnedCarId
+            ) ?? stateRefs.current.autoBusiness.ownedCars[0];
+          if (carObj) {
+            const cRig = ensurePlayerCarRig(carObj);
+            if (cRig && sim.playerCarRoot) {
+              sim.playerCarRoot.visible = true;
+              sim.playerCarRoot.position.set(vehX, vehY, vehZ);
+              sim.playerCarRoot.rotation.set(vehPitch, vehYaw, 0);
+              cRig.updateVisuals({
+                forwardSpeed: 0,
+                steerAngle: 0,
+                pitch: 0,
+                roll: 0,
+                nitroActive: false,
+                shieldActive: false,
+                dt,
+              });
+            }
+          }
+        } else if (sim.towVehicleKind === 'moped' || sim.towVehicleKind === 'quad') {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          const mRig = ensurePlayerMobilityRig(sim.towVehicleKind);
+          mRig.setRiderMounted(!sim.towWasOnFoot);
+          mRig.rootGroup.visible = true;
+          mRig.rootGroup.position.set(vehX, vehY, vehZ);
+          mRig.rootGroup.rotation.set(vehPitch, vehYaw, 0);
+          mRig.updateVisuals({
+            speedKmh: 0,
+            steerAngle: 0,
+            leanAngle: 0,
+            pitchAngle: 0,
+            altitudeMeters: 0,
+            timeSec: elapsed,
+            dt,
+          });
         } else {
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
           if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const bike = ensureSuperbikeRig();
           bike.setRiderMounted?.(!sim.towWasOnFoot);
           bike.rootGroup.visible = true;
@@ -10840,11 +12984,16 @@ export default function App({
       } else if (isOnFootRender) {
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
 
-        // Render parked bike, marshrutka, or taxi only when outdoors on the street
+        // Render parked bike, marshrutka, taxi, owned car, or personal mobility only when outdoors
         const pv = !inInterior ? sim.parkedVehicle : null;
         if (pv?.kind === 'bike') {
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
           if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const parkedBike = ensureSuperbikeRig();
           parkedBike.setRiderMounted?.(false);
           parkedBike.rootGroup.visible = true;
@@ -10869,6 +13018,11 @@ export default function App({
         } else if (pv?.kind === 'marshrutka') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const parkedMarsh = ensurePlayerMarshrutkaRig(pv.routeId || 'marsh_7');
           parkedMarsh.rootGroup.visible = true;
           parkedMarsh.rootGroup.position.set(pv.worldX, pv.groundY, pv.worldZ);
@@ -10885,6 +13039,11 @@ export default function App({
         } else if (pv?.kind === 'taxi') {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
           const parkedTaxi = ensurePlayerTaxiRig(pv.taxiTier || 'economy');
           parkedTaxi.rootGroup.visible = true;
           parkedTaxi.rootGroup.position.set(pv.worldX, pv.groundY, pv.worldZ);
@@ -10898,10 +13057,73 @@ export default function App({
             doorOpen: false,
             dt,
           });
+        } else if (pv?.kind === 'car') {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
+          const pCar =
+            stateRefs.current.autoBusiness.ownedCars.find(
+              (c) => c.id === (pv.ownedCarId || stateRefs.current.activeOwnedCarId)
+            ) ?? stateRefs.current.autoBusiness.ownedCars[0];
+          if (pCar) {
+            const parkedCarRig = ensurePlayerCarRig(pCar);
+            if (parkedCarRig && sim.playerCarRoot) {
+              sim.playerCarRoot.visible = true;
+              sim.playerCarRoot.position.set(pv.worldX, pv.groundY, pv.worldZ);
+              sim.playerCarRoot.rotation.set(0, pv.headingYaw, 0);
+              parkedCarRig.updateVisuals({
+                forwardSpeed: 0,
+                steerAngle: 0,
+                pitch: 0,
+                roll: 0,
+                nitroActive: false,
+                shieldActive: false,
+                dt,
+              });
+              sim.playerCarCond?.updateAnimation(elapsed);
+            }
+          }
+        } else if (
+          pv?.kind === 'moped' ||
+          pv?.kind === 'quad' ||
+          pv?.kind === 'escooter' ||
+          pv?.kind === 'skateboard'
+        ) {
+          if (superbikeRig) superbikeRig.rootGroup.visible = false;
+          if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+          if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const otherRig = sim.playerMobilityRigs[mKey];
+            if (otherRig && mKey !== pv.kind) otherRig.rootGroup.visible = false;
+          }
+          const parkedMob = ensurePlayerMobilityRig(pv.kind);
+          parkedMob.setRiderMounted(false);
+          parkedMob.rootGroup.visible = true;
+          parkedMob.rootGroup.position.set(pv.worldX, pv.groundY, pv.worldZ);
+          parkedMob.rootGroup.rotation.set(0, pv.headingYaw, 0);
+          parkedMob.updateVisuals({
+            speedKmh: 0,
+            steerAngle: 0,
+            leanAngle: 0,
+            pitchAngle: 0,
+            altitudeMeters: 0,
+            timeSec: elapsed,
+            dt,
+          });
         } else {
           if (superbikeRig) superbikeRig.rootGroup.visible = false;
           if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
           if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+          if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+          for (const mKey of PERSONAL_MOBILITY_ORDER) {
+            const mRig = sim.playerMobilityRigs[mKey];
+            if (mRig) mRig.rootGroup.visible = false;
+          }
         }
 
         const charRig = ensurePlayerCharacterRig();
@@ -11075,6 +13297,11 @@ export default function App({
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         if (superbikeRig) superbikeRig.rootGroup.visible = false;
         if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const mRig = sim.playerMobilityRigs[mKey];
+          if (mRig) mRig.rootGroup.visible = false;
+        }
         const activeShift = stateRefs.current.careerState.activeTransitShift;
         const marshRig = ensurePlayerMarshrutkaRig(activeShift?.routeId || 'marsh_7');
         marshRig.rootGroup.visible = true;
@@ -11104,6 +13331,11 @@ export default function App({
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         if (superbikeRig) superbikeRig.rootGroup.visible = false;
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const mRig = sim.playerMobilityRigs[mKey];
+          if (mRig) mRig.rootGroup.visible = false;
+        }
         const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
         const tRig = ensurePlayerTaxiRig(activeTaxi?.tier || 'economy');
         tRig.rootGroup.visible = true;
@@ -11125,6 +13357,101 @@ export default function App({
           sim.worldZ - fwdZ * 5.4 + rightZ * sx
         );
         camera.rotation.set(-0.14 + sim.pitchAngle * 0.22, sim.headingYaw, 0);
+      } else if (stateRefs.current.playerVehicleMode === 'car') {
+        if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
+        if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
+        if (superbikeRig) superbikeRig.rootGroup.visible = false;
+        if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const mRig = sim.playerMobilityRigs[mKey];
+          if (mRig) mRig.rootGroup.visible = false;
+        }
+        const ownedCar =
+          stateRefs.current.autoBusiness.ownedCars.find(
+            (c) => c.id === stateRefs.current.activeOwnedCarId
+          ) ?? stateRefs.current.autoBusiness.ownedCars[0];
+        if (ownedCar) {
+          const carRig = ensurePlayerCarRig(ownedCar);
+          if (carRig && sim.playerCarRoot) {
+            sim.playerCarRoot.visible = true;
+            sim.playerCarRoot.position.set(sim.worldX, sim.groundY + sim.hopY, sim.worldZ);
+            sim.playerCarRoot.rotation.set(0, sim.headingYaw, 0);
+            carRig.setBrakeLights(brake);
+            carRig.setReverseLights?.(sim.speed < -0.5);
+            carRig.updateVisuals({
+              forwardSpeed: sim.speed,
+              steerAngle: sim.steerFiltered * 0.42,
+              pitch: sim.pitchAngle,
+              roll: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 760),
+              nitroActive: sim.isBoosting,
+              shieldActive: false,
+              dt,
+            });
+            sim.playerCarCond?.updateAnimation(elapsed);
+          }
+        }
+        camera.position.set(
+          sim.worldX - fwdX * 5.6 + rightX * sx,
+          2.35 + sim.groundY + sim.hopY * 0.55 + sy,
+          sim.worldZ - fwdZ * 5.6 + rightZ * sx
+        );
+        camera.rotation.set(-0.145 + sim.pitchAngle * 0.22, sim.headingYaw, 0);
+      } else if (
+        stateRefs.current.playerVehicleMode === 'moped' ||
+        stateRefs.current.playerVehicleMode === 'quad' ||
+        stateRefs.current.playerVehicleMode === 'escooter' ||
+        stateRefs.current.playerVehicleMode === 'skateboard'
+      ) {
+        const activeMobId = stateRefs.current.playerVehicleMode;
+        if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
+        if (droppedBagRig && sim.droppedBag?.active) {
+          droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
+        }
+        if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
+        if (superbikeRig) superbikeRig.rootGroup.visible = false;
+        if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
+        if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const otherRig = sim.playerMobilityRigs[mKey];
+          if (otherRig && mKey !== activeMobId) otherRig.rootGroup.visible = false;
+        }
+        const mRig = ensurePlayerMobilityRig(activeMobId);
+        mRig.setRiderMounted(true);
+        mRig.rootGroup.visible = true;
+        mRig.rootGroup.position.set(sim.worldX, sim.groundY, sim.worldZ);
+        mRig.rootGroup.rotation.set(0, sim.headingYaw, 0);
+        mRig.updateVisuals({
+          speedKmh: sim.speed,
+          steerAngle: sim.steerFiltered * 0.36,
+          leanAngle: sim.leanAngle,
+          pitchAngle: sim.pitchAngle,
+          altitudeMeters: Math.max(0, sim.hopY),
+          trickFlipRoll: activeMobId === 'skateboard' ? sim.skateFlipRoll : 0,
+          trickSpinYaw: activeMobId === 'skateboard' ? sim.skateSpinYaw : 0,
+          trickOlliePitch: activeMobId === 'skateboard' ? sim.skateOlliePitch : 0,
+          isGrinding: activeMobId === 'skateboard' ? sim.skateGrinding : false,
+          isGrabbing: activeMobId === 'skateboard' ? sim.skateGrab01 > 0.5 : false,
+          throttle01: sim.throttlePos,
+          timeSec: elapsed,
+          dt,
+        });
+        const camBack = activeMobId === 'quad' ? 4.35 : activeMobId === 'skateboard' ? 3.4 : 3.75;
+        const camUp = activeMobId === 'quad' ? 2.05 : activeMobId === 'skateboard' ? 1.68 : 1.82;
+        camera.position.set(
+          sim.worldX - fwdX * camBack + rightX * sx,
+          camUp + sim.groundY + sim.hopY * 0.65 + sy,
+          sim.worldZ - fwdZ * camBack + rightZ * sx
+        );
+        camera.rotation.set(
+          -0.14 + sim.pitchAngle * 0.28,
+          sim.headingYaw,
+          sim.leanAngle * 0.22
+        );
       } else if (camMode === CameraMode.Chase) {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
@@ -11132,6 +13459,11 @@ export default function App({
         }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
         if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const mRig = sim.playerMobilityRigs[mKey];
+          if (mRig) mRig.rootGroup.visible = false;
+        }
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
         const bike = ensureSuperbikeRig();
         bike.setRiderMounted?.(true);
@@ -11172,6 +13504,11 @@ export default function App({
         }
         if (playerMarshrutkaRig) playerMarshrutkaRig.rootGroup.visible = false;
         if (playerTaxiRig) playerTaxiRig.rootGroup.visible = false;
+        if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
+        for (const mKey of PERSONAL_MOBILITY_ORDER) {
+          const mRig = sim.playerMobilityRigs[mKey];
+          if (mRig) mRig.rootGroup.visible = false;
+        }
         if (camMode === CameraMode.Cockpit) {
           ensureCockpitRig().cockpitGroup.visible = true;
         } else if (cockpitRig) {
@@ -11577,6 +13914,22 @@ export default function App({
       }
 
       const engineRunning = !isOnFootRender && !sim.isFuelEmpty;
+      const curSoundMode = stateRefs.current.playerVehicleMode;
+      const soundProfile:
+        | 'superbike'
+        | 'moped_2stroke'
+        | 'quad_atv'
+        | 'escooter_ev'
+        | 'skateboard_street' =
+        curSoundMode === 'moped'
+          ? 'moped_2stroke'
+          : curSoundMode === 'quad'
+            ? 'quad_atv'
+            : curSoundMode === 'escooter'
+              ? 'escooter_ev'
+              : curSoundMode === 'skateboard'
+                ? 'skateboard_street'
+                : 'superbike';
       audio.updateTelemetry(
         !stateRefs.current.isGameOver &&
           !stateRefs.current.isPaused &&
@@ -11589,7 +13942,10 @@ export default function App({
           !stateRefs.current.isTransitResultOpen &&
           !stateRefs.current.isTaxiDispatchOpen &&
           !stateRefs.current.isTaxiResultOpen &&
-          !stateRefs.current.isUniversalResultOpen,
+          !stateRefs.current.isUniversalResultOpen &&
+          !stateRefs.current.isAutoNpcOpen &&
+          !stateRefs.current.isGarageFleetOpen &&
+          !stateRefs.current.isPcBrowserOpen,
         isOnFootRender ? 0 : sim.speed,
         effMaxBaseSpeed,
         !isOnFootRender && sim.isBoosting,
@@ -11601,7 +13957,8 @@ export default function App({
         dt,
         !isOnFootRender && isManualBox ? sim.manualGear : 0,
         !isOnFootRender && sim.revLimiterActive,
-        engineRunning
+        engineRunning,
+        soundProfile
       );
 
       // Throttled 20Hz React HUD Sync
@@ -11629,19 +13986,36 @@ export default function App({
         const vModeHud = stateRefs.current.playerVehicleMode;
         const vModeFuelHud =
           vModeHud === 'on_foot' ? stateRefs.current.lastDrivenVehicleMode : vModeHud;
-        const curFuelHud =
-          vModeFuelHud === 'marshrutka'
+        const hudCarId = stateRefs.current.activeOwnedCarId;
+        const isZeroFuelHud =
+          vModeFuelHud === 'escooter' || vModeFuelHud === 'skateboard';
+        const curFuelHud = isZeroFuelHud
+          ? 100
+          : vModeFuelHud === 'marshrutka'
             ? sim.marshrutkaFuelLiters
             : vModeFuelHud === 'taxi'
               ? sim.taxiFuelLiters
-              : sim.bikeFuelLiters;
-        const curMaxHud =
-          vModeFuelHud === 'marshrutka'
+              : vModeFuelHud === 'car'
+                ? (hudCarId ? (sim.ownedCarFuelMap[hudCarId] ?? 48) : 48)
+                : vModeFuelHud === 'quad'
+                  ? sim.quadFuelLiters
+                  : vModeFuelHud === 'moped'
+                    ? sim.mopedFuelLiters
+                    : sim.bikeFuelLiters;
+        const curMaxHud = isZeroFuelHud
+          ? 100
+          : vModeFuelHud === 'marshrutka'
             ? MARSHRUTKA_FUEL_MAX_LITERS
             : vModeFuelHud === 'taxi'
               ? TAXI_FUEL_MAX_LITERS
-              : BIKE_FUEL_MAX_LITERS;
-        const curEmptyHud = curFuelHud <= 0.01;
+              : vModeFuelHud === 'car'
+                ? 56
+                : vModeFuelHud === 'quad'
+                  ? 20
+                  : vModeFuelHud === 'moped'
+                    ? 12
+                    : BIKE_FUEL_MAX_LITERS;
+        const curEmptyHud = !isZeroFuelHud && curFuelHud <= 0.01;
         const fKey = `${vModeHud}|${vModeFuelHud}|${curFuelHud.toFixed(1)}|${curMaxHud}|${curEmptyHud ? 1 : 0}`;
         if (fKey !== lastFuelUiKeyRef.current) {
           lastFuelUiKeyRef.current = fKey;
@@ -11703,7 +14077,10 @@ export default function App({
           setElevatorUiState(nextElevUi);
         }
 
-        let nextParkedPrompt: { kind: 'bike' | 'marshrutka' | 'taxi'; distanceM: number } | null = null;
+        let nextParkedPrompt: {
+          kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId;
+          distanceM: number;
+        } | null = null;
         if (!inInterior && vModeHud === 'on_foot' && sim.parkedVehicle) {
           const dPv = Math.hypot(
             sim.parkedVehicle.worldX - sim.worldX,
@@ -11722,6 +14099,46 @@ export default function App({
         if (parkedKey !== lastParkedPromptKeyRef.current) {
           lastParkedPromptKeyRef.current = parkedKey;
           setNearParkedVehiclePrompt(nextParkedPrompt);
+        }
+
+        let nextWorldPrompt: AutoWorldInteractTarget | null = null;
+        if (
+          !inInterior &&
+          !stateRefs.current.isGameOver &&
+          !stateRefs.current.isPaused &&
+          !stateRefs.current.isAutoNpcOpen &&
+          !stateRefs.current.isGarageFleetOpen &&
+          !stateRefs.current.isPcBrowserOpen
+        ) {
+          nextWorldPrompt = envRig.autoWorld.queryNearestInteraction(
+            sim.worldX,
+            sim.worldZ,
+            vModeHud === 'on_foot'
+          );
+        }
+        const wKey = nextWorldPrompt
+          ? `${nextWorldPrompt.kind}|${Math.round(nextWorldPrompt.distanceM)}|${nextWorldPrompt.kind === 'npc' ? nextWorldPrompt.statusActivity : ''}`
+          : '';
+        if (wKey !== lastWorldPromptKeyRef.current) {
+          lastWorldPromptKeyRef.current = wKey;
+          setWorldInteractPrompt(nextWorldPrompt);
+        }
+
+        const nextSkateHud =
+          vModeHud === 'skateboard'
+            ? {
+                trickName: sim.skateAirTrickName || (sim.skateGrinding ? '50-50 Grind' : 'Свободное катание'),
+                comboScore: Math.round(sim.skateComboScore),
+                totalScore: Math.round(sim.skateTotalScore),
+                isGrinding: sim.skateGrinding,
+              }
+            : null;
+        const sHudKey = nextSkateHud
+          ? `${nextSkateHud.trickName}|${nextSkateHud.comboScore}|${nextSkateHud.totalScore}|${nextSkateHud.isGrinding ? 1 : 0}`
+          : '';
+        if (sHudKey !== lastSkateHudKeyRef.current) {
+          lastSkateHudKeyRef.current = sHudKey;
+          setSkateTrickHud(nextSkateHud);
         }
 
         let nextBagUi: {
@@ -12046,6 +14463,11 @@ export default function App({
       superbikeRig?.dispose();
       playerMarshrutkaRig?.dispose();
       playerTaxiRig?.dispose();
+      simRef.current.playerCarCond?.dispose();
+      simRef.current.playerCar3d?.dispose();
+      for (const mKey of PERSONAL_MOBILITY_ORDER) {
+        simRef.current.playerMobilityRigs[mKey]?.dispose();
+      }
       playerCharacterRig?.dispose();
       droppedBagRig?.dispose();
       playerApartmentRig?.dispose();
@@ -12858,6 +15280,34 @@ export default function App({
               />
             )}
 
+            {/* Skateboard Trick & Grind Stunt HUD */}
+            {playerVehicleMode === 'skateboard' && skateTrickHud && (
+              <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#080a16]/95 border border-lime-400/60 shadow-lg">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <span className="font-display text-xs font-black tracking-wide text-lime-300 truncate max-w-[190px]">
+                      {skateTrickHud.trickName}
+                    </span>
+                    {skateTrickHud.isGrinding && (
+                      <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-display text-[9px] font-black tracking-wider">
+                        GRIND
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[10px] font-mono-num tabular-nums text-slate-300">
+                    Комбо:{' '}
+                    <span className="text-white font-bold">
+                      +{skateTrickHud.comboScore.toLocaleString('ru-RU')}
+                    </span>{' '}
+                    · Всего:{' '}
+                    <span className="text-lime-200 font-bold">
+                      {skateTrickHud.totalScore.toLocaleString('ru-RU')}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
           </div>
 
           {/* Minimalist Top-Right FM Radio Station + Menu [M] Button */}
@@ -12957,15 +15407,24 @@ export default function App({
 
               {/* Hull, Nitro & Fuel Bars */}
               {(() => {
+                const effFuelVehicle =
+                  playerVehicleMode === 'on_foot'
+                    ? parkedVehicleKind ?? 'bike'
+                    : playerVehicleMode;
+                const isZeroFuelMobility =
+                  effFuelVehicle === 'escooter' || effFuelVehicle === 'skateboard';
+                const rangeVehicleMode: 'bike' | 'marshrutka' | 'taxi' =
+                  effFuelVehicle === 'marshrutka'
+                    ? 'marshrutka'
+                    : effFuelVehicle === 'taxi' || effFuelVehicle === 'car'
+                      ? 'taxi'
+                      : 'bike';
                 const fuelPct =
                   fuelMaxUi > 0
                     ? Math.max(0, Math.min(100, Math.round((fuelLitersUi / fuelMaxUi) * 100)))
                     : 0;
                 const isLowFuel = fuelPct > 0 && fuelPct <= 20;
-                const rangeKm = estimateRemainingRangeKm(
-                  fuelLitersUi,
-                  playerVehicleMode === 'on_foot' ? parkedVehicleKind ?? 'bike' : playerVehicleMode
-                );
+                const rangeKm = estimateRemainingRangeKm(fuelLitersUi, rangeVehicleMode);
                 return (
                   <div className="rounded-xl bg-[#0d1124] border border-white/10 p-3 space-y-2.5 text-xs">
                     <div className="space-y-1">
@@ -12999,38 +15458,40 @@ export default function App({
                       </div>
                     </div>
 
-                    <div className="space-y-1">
-                      <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-300 flex items-center gap-1">
-                          <Fuel className="w-3 h-3 text-emerald-400" />
-                          <span>Топливо</span>
-                        </span>
-                        <span
-                          className={`font-mono-num font-bold ${
-                            isFuelEmptyUi
-                              ? 'text-rose-400'
-                              : isLowFuel
-                                ? 'text-amber-300'
-                                : 'text-emerald-300'
-                          }`}
-                        >
-                          {fuelLitersUi.toFixed(1)}/{fuelMaxUi} л ({fuelPct}%) · ~{rangeKm} км
-                        </span>
+                    {!isZeroFuelMobility && (
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between text-[11px]">
+                          <span className="text-slate-300 flex items-center gap-1">
+                            <Fuel className="w-3 h-3 text-emerald-400" />
+                            <span>Топливо</span>
+                          </span>
+                          <span
+                            className={`font-mono-num font-bold ${
+                              isFuelEmptyUi
+                                ? 'text-rose-400'
+                                : isLowFuel
+                                  ? 'text-amber-300'
+                                  : 'text-emerald-300'
+                            }`}
+                          >
+                            {fuelLitersUi.toFixed(1)}/{fuelMaxUi} л ({fuelPct}%) · ~{rangeKm} км
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+                          <div
+                            className="h-full transition-all duration-100"
+                            style={{
+                              width: `${fuelPct}%`,
+                              backgroundColor: isFuelEmptyUi
+                                ? '#f43f5e'
+                                : isLowFuel
+                                  ? '#f59e0b'
+                                  : '#10b981',
+                            }}
+                          />
+                        </div>
                       </div>
-                      <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-                        <div
-                          className="h-full transition-all duration-100"
-                          style={{
-                            width: `${fuelPct}%`,
-                            backgroundColor: isFuelEmptyUi
-                              ? '#f43f5e'
-                              : isLowFuel
-                                ? '#f59e0b'
-                                : '#10b981',
-                          }}
-                        />
-                      </div>
-                    </div>
+                    )}
                   </div>
                 );
               })()}
@@ -13204,12 +15665,22 @@ export default function App({
                       }}
                       className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-bold cursor-pointer"
                     >
-                      Сесть в{' '}
+                      Сесть{' '}
                       {nearParkedVehiclePrompt.kind === 'marshrutka'
-                        ? 'маршрутку'
+                        ? 'в маршрутку'
                         : nearParkedVehiclePrompt.kind === 'taxi'
-                          ? 'такси'
-                          : 'байк'}{' '}
+                          ? 'в такси'
+                          : nearParkedVehiclePrompt.kind === 'car'
+                            ? 'в машину'
+                            : nearParkedVehiclePrompt.kind === 'moped'
+                              ? 'на мопед'
+                              : nearParkedVehiclePrompt.kind === 'quad'
+                                ? 'на квадроцикл'
+                                : nearParkedVehiclePrompt.kind === 'escooter'
+                                  ? 'на самокат'
+                                  : nearParkedVehiclePrompt.kind === 'skateboard'
+                                    ? 'на скейт'
+                                    : 'на байк'}{' '}
                       [E]
                     </button>
                   )}
@@ -13283,6 +15754,13 @@ export default function App({
                     className="inline-flex items-center justify-center px-3 py-2 rounded-lg bg-[#0d1124] hover:bg-[#151b38] border border-white/12 text-slate-200 cursor-pointer"
                   >
                     3D Гараж [G]
+                  </button>
+                  <button
+                    onClick={() => openGarageFleetModal('city_garage')}
+                    className="col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d1124] hover:bg-[#151b38] border border-cyan-400/45 text-cyan-200 cursor-pointer"
+                  >
+                    <Car className="w-3.5 h-3.5 text-cyan-400 shrink-0" />
+                    <span>Гаражи, авто и мобильность</span>
                   </button>
                   <button
                     onClick={toggleZen}
@@ -13685,7 +16163,17 @@ export default function App({
                         ? '[E] Сесть за руль маршрутки'
                         : nearParkedVehiclePrompt.kind === 'taxi'
                           ? '[E] Сесть за руль такси'
-                          : '[E] Сесть на мотоцикл'}
+                          : nearParkedVehiclePrompt.kind === 'car'
+                            ? '[E] Сесть за руль автомобиля'
+                            : nearParkedVehiclePrompt.kind === 'moped'
+                              ? '[E] Сесть на мопед'
+                              : nearParkedVehiclePrompt.kind === 'quad'
+                                ? '[E] Сесть на квадроцикл'
+                                : nearParkedVehiclePrompt.kind === 'escooter'
+                                  ? '[E] Встать на электросамокат'
+                                  : nearParkedVehiclePrompt.kind === 'skateboard'
+                                    ? '[E] Встать на скейтборд'
+                                    : '[E] Сесть на мотоцикл'}
                     </div>
                     <div className="text-[11px] text-cyan-200 truncate mt-0.5">
                       Транспорт рядом ({nearParkedVehiclePrompt.distanceM.toFixed(1)} м)
@@ -13723,6 +16211,82 @@ export default function App({
                     </div>
                   </div>
                 </button>
+              </div>
+            )}
+
+          {/* Interactive [E] / [F] Physical Garages, Dacha, Auto Market & NPCs Prompt */}
+          {!gasStationPumpInfo &&
+            !isFuelEmptyUi &&
+            !pizzaInteractPrompt &&
+            !nearParkedVehiclePrompt &&
+            !nearHomePorchPrompt &&
+            playerLocation === 'street' &&
+            worldInteractPrompt && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-30 flex flex-wrap items-center justify-center gap-2 max-w-[94vw]"
+              >
+                <button
+                  onClick={() => actionsRef.current.tryWorldAutoInteract()}
+                  className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-amber-400/80 bg-[#0b071c]/95 hover:bg-[#140e30] text-white text-left transition-all cursor-pointer shadow-xl"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-amber-400 flex items-center justify-center font-display font-black text-sm text-slate-950 shrink-0">
+                    E
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-sm font-bold tracking-wide truncate max-w-[300px]">
+                      {worldInteractPrompt.kind === 'npc'
+                        ? `[E] Поговорить · ${worldInteractPrompt.npcName}`
+                        : worldInteractPrompt.kind === 'garage_terminal'
+                          ? '[E] Терминал гаражей и автопарка'
+                          : worldInteractPrompt.kind === 'garage_bike'
+                            ? `[E] Сесть на ${worldInteractPrompt.label}`
+                            : worldInteractPrompt.kind === 'garage_mobility'
+                              ? `[E] Выехать: ${worldInteractPrompt.label}`
+                              : worldInteractPrompt.kind === 'garage_car'
+                                ? `[E] Сесть в ${worldInteractPrompt.car.brand} ${worldInteractPrompt.car.modelName}`
+                                : worldInteractPrompt.kind === 'market_lot'
+                                  ? `[E] Осмотреть и торговаться · ${worldInteractPrompt.lot.brand} ${worldInteractPrompt.lot.modelName} ($${worldInteractPrompt.lot.askingPriceUsd.toLocaleString('ru-RU')})`
+                                  : '[E] Отдохнуть на даче (+100% HP) и сохраниться'}
+                    </div>
+                    <div className="text-[11px] text-amber-200 truncate max-w-[300px] mt-0.5">
+                      {worldInteractPrompt.kind === 'npc'
+                        ? `${worldInteractPrompt.roleLabel} · ${worldInteractPrompt.statusActivity}`
+                        : worldInteractPrompt.kind === 'garage_terminal'
+                          ? worldInteractPrompt.label
+                          : worldInteractPrompt.kind === 'garage_bike'
+                            ? 'Мотоцикл в гараже · [F] Открыть гараж и мобильность'
+                            : worldInteractPrompt.kind === 'garage_mobility'
+                              ? 'Личный транспорт в гараже · [F] Парк мобильности'
+                              : worldInteractPrompt.kind === 'garage_car'
+                                ? `Кузов ${Math.round(worldInteractPrompt.car.condition.bodyHealth)}% · Чистота ${Math.round(worldInteractPrompt.car.condition.cleanliness)}% · [F] Тюнинг и продажа`
+                                : worldInteractPrompt.kind === 'market_lot'
+                                  ? `${worldInteractPrompt.lot.isWrecked ? 'Битый лот' : 'С пробегом'} · Кузов ${Math.round(worldInteractPrompt.lot.condition.bodyHealth)}% · [F] Сравнить на рынке`
+                                  : worldInteractPrompt.label}
+                    </div>
+                  </div>
+                </button>
+
+                {(worldInteractPrompt.kind === 'garage_car' ||
+                  worldInteractPrompt.kind === 'garage_bike' ||
+                  worldInteractPrompt.kind === 'garage_mobility' ||
+                  worldInteractPrompt.kind === 'market_lot') && (
+                  <button
+                    onClick={() => actionsRef.current.tryWorldAutoSecondaryInteract()}
+                    className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-cyan-400/75 bg-[#080a16]/95 hover:bg-[#131932] text-cyan-200 text-xs font-display font-bold cursor-pointer shadow-xl"
+                  >
+                    <span className="w-6 h-6 rounded-md bg-cyan-400 text-slate-950 font-black flex items-center justify-center text-xs shrink-0">
+                      F
+                    </span>
+                    <span>
+                      {worldInteractPrompt.kind === 'market_lot'
+                        ? 'Авторынок'
+                        : worldInteractPrompt.kind === 'garage_car'
+                          ? 'Тюнинг и продажа'
+                          : 'Автопарк'}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 
@@ -13826,6 +16390,18 @@ export default function App({
                   </div>
                 </button>
               )}
+              {interiorPrompt &&
+                (interiorPrompt.includes('ПК') || interiorPrompt.includes('АвтоНочь')) && (
+                  <button
+                    onClick={openPcBrowserModal}
+                    className="flex items-center gap-2.5 px-4 py-2 rounded-xl border border-emerald-400/80 bg-[#08121a]/95 hover:bg-[#0d202e] text-emerald-200 text-xs font-display font-bold cursor-pointer shadow-xl"
+                  >
+                    <span className="w-6 h-6 rounded-md bg-emerald-400 text-slate-950 font-black flex items-center justify-center text-xs shrink-0">
+                      F
+                    </span>
+                    <span>Открыть АвтоНочь.ру (покупка, продажа авто и транспорт)</span>
+                  </button>
+                )}
             </div>
           )}
 
@@ -15093,6 +17669,93 @@ export default function App({
           onClose={closeSmartHomeModal}
         />
       )}
+
+      {/* Living Automotive NPCs Dialogue, Service Crew & Haggle Modal */}
+      <AutoNpcDialogueModal
+        isOpen={Boolean(autoNpcDialogue)}
+        npcSpec={autoNpcDialogue?.npcSpec ?? null}
+        npcActivity={autoNpcDialogue?.npcActivity ?? ''}
+        credits={tuningCredits}
+        autoBusiness={autoBusiness}
+        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+        selectedBikeId={bikeId}
+        initialLotId={autoNpcDialogue?.lotId}
+        initialCarId={autoNpcDialogue?.carId}
+        onClose={closeAutoNpcDialogue}
+        onHireCrewJob={handleHireCrewJob}
+        onStartCarConsignment={handleStartCarConsignment}
+        onStartMotoConsignment={handleStartMotoConsignment}
+        onBuyMarketLot={handleBuyMarketLot}
+        onSellCarDirectToBuyer={handleSellCarDirectToBuyer}
+        onRefreshMarketLots={handleRefreshMarketLots}
+        onOpenGarageFleet={() => {
+          closeAutoNpcDialogue();
+          openGarageFleetModal('city_garage');
+        }}
+      />
+
+      {/* Physical Garages (Home & Dacha), Fleet, Tuning, Mobility & Auto Market Modal */}
+      <GarageFleetModal
+        isOpen={Boolean(garageFleetModal)}
+        initialTab={garageFleetModal?.initialTab ?? 'city_garage'}
+        initialCarId={garageFleetModal?.initialCarId}
+        credits={tuningCredits}
+        autoBusiness={autoBusiness}
+        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+        selectedBikeId={bikeId}
+        activeOwnedCarId={activeOwnedCarId}
+        activeVehicleMode={playerVehicleMode}
+        onClose={closeGarageFleetModal}
+        onSelectDriveCar={(carId) => mountOwnedCar(carId)}
+        onSelectRideBike={(bId) => mountMotoBikeFromGarage(bId)}
+        onSelectRideMobility={(mId) => mountPersonalMobility(mId)}
+        onBuyMobility={handleBuyMobilityUnit}
+        onTransferCarGarage={handleTransferCarGarage}
+        onInstantRepairCar={handleInstantRepairCar}
+        onInstantWashCar={handleInstantWashCar}
+        onUpgradeCarPart={handleUpgradeCarPart}
+        onPaintCar={handlePaintCar}
+        onListCarOnline={handleListCarOnline}
+        onStartConsignment={(carId, venueKind, strategy) =>
+          handleStartCarConsignment(carId, venueKind, strategy)
+        }
+        onCancelConsignment={handleCancelConsignment}
+        onQuickBuyMarketLot={(lotId, targetGarage) => {
+          const lot = stateRefs.current.autoBusiness.marketLots.find((x) => x.lotId === lotId);
+          if (lot) {
+            handleBuyMarketLot(lotId, lot.askingPriceUsd, targetGarage);
+          }
+        }}
+        onOpenTalkWithNpc={(npcId, lotId, carId) => {
+          closeGarageFleetModal();
+          openAutoNpcById(npcId, lotId, carId);
+        }}
+      />
+
+      {/* Home PC Auto Portal Browser (АвтоНочь.ру) */}
+      <PcAutoBrowserModal
+        isOpen={isPcBrowserOpen}
+        credits={tuningCredits}
+        autoBusiness={autoBusiness}
+        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+        selectedBikeId={bikeId}
+        onClose={closePcBrowserModal}
+        onBuyMarketLot={handleBuyMarketLot}
+        onBuyShowroomCarOnline={handleBuyShowroomCarOnline}
+        onRefreshMarketLots={handleRefreshMarketLots}
+        onBuyMobility={handleBuyMobilityUnit}
+        onSelectMobilityReady={(mId) => mountPersonalMobility(mId)}
+        onSelectBikeReady={(bId) => mountMotoBikeFromGarage(bId)}
+        onTransferCarGarage={handleTransferCarGarage}
+        onHireCrewOnline={(carId, jobType, npcId, npcName, costUsd, durationSec) =>
+          handleHireCrewJob(carId, jobType, npcId, npcName, costUsd, durationSec)
+        }
+        onListCarOnline={handleListCarOnline}
+        onStartConsignmentOnline={(carId, venueKind, strategy) =>
+          handleStartCarConsignment(carId, venueKind, strategy)
+        }
+        onCancelConsignment={handleCancelConsignment}
+      />
     </div>
   );
 }

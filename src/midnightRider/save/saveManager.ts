@@ -39,6 +39,12 @@ import {
   MARSHRUTKA_FUEL_MAX_LITERS,
   TAXI_FUEL_MAX_LITERS,
 } from '../game/economy';
+import {
+  AutoBusinessState,
+  createDefaultAutoBusinessState,
+  sanitizeAutoBusinessState,
+} from '../game/autoBusiness';
+import { SHOWROOM_VEHICLE_CATALOG } from '../game/cityBuildings';
 
 export const PRIMARY_KEY = 'neon_overdrive_save_schema_v2';
 export const TMP_KEY = 'neon_overdrive_save_schema_v2_tmp';
@@ -82,6 +88,7 @@ export interface SaveProfileV2 {
   pizzaState: PizzaProfessionState;
   careerState?: CareerSaveData;
   playerAppearance?: PlayerAppearanceConfig;
+  autoBusiness?: AutoBusinessState;
 }
 
 export interface NightMotoSaveSlot {
@@ -202,6 +209,7 @@ export function createDefaultSaveProfile(): SaveProfileV2 {
     pizzaState: createDefaultPizzaProfessionState(),
     careerState: createDefaultCareerSaveData(),
     playerAppearance: { ...DEFAULT_PLAYER_APPEARANCE },
+    autoBusiness: createDefaultAutoBusinessState(),
   };
 }
 
@@ -400,6 +408,12 @@ class AtomicSaveManager {
               cloudSaveAdapter.getSession()
             ),
             playerAppearance: sanitizePlayerAppearance(p.playerAppearance),
+            autoBusiness: sanitizeAutoBusinessState(
+              p.autoBusiness,
+              validShowroomCars,
+              p.careerState,
+              SHOWROOM_VEHICLE_CATALOG
+            ),
           };
         }
       } catch {
@@ -482,6 +496,12 @@ class AtomicSaveManager {
             cloudSaveAdapter.getSession()
           ),
           playerAppearance: sanitizePlayerAppearance(moto.playerAppearance),
+          autoBusiness: sanitizeAutoBusinessState(
+            moto.autoBusiness,
+            Array.isArray(moto.ownedShowroomCars) ? [...moto.ownedShowroomCars] : [],
+            moto.professionState?.careerData,
+            SHOWROOM_VEHICLE_CATALOG
+          ),
         };
         this.cache = profile;
         return profile;
@@ -579,6 +599,16 @@ class AtomicSaveManager {
             sanitizeMissionState(profile.missionState),
             cloudSaveAdapter.getSession()
           )
+      );
+      unified.nightMotoRaceState.autoBusiness = JSON.parse(
+        JSON.stringify(
+          sanitizeAutoBusinessState(
+            profile.autoBusiness,
+            profile.ownedShowroomCars,
+            cleanCareer,
+            SHOWROOM_VEHICLE_CATALOG
+          )
+        )
       );
       unified.nightMotoRaceState.professionState.reputation = {
         ...(unified.nightMotoRaceState.professionState.reputation || {}),
@@ -768,6 +798,12 @@ class AtomicSaveManager {
         cloudSaveAdapter.getSession()
       ),
       playerAppearance: sanitizePlayerAppearance(rawProfile.playerAppearance),
+      autoBusiness: sanitizeAutoBusinessState(
+        rawProfile.autoBusiness,
+        validShowroomCars,
+        rawProfile.careerState ?? rawProfile.professionState?.careerData,
+        SHOWROOM_VEHICLE_CATALOG
+      ),
     };
 
     if (Array.isArray(incomingSlots)) {
@@ -1354,6 +1390,12 @@ class AtomicSaveManager {
           cloudSaveAdapter.getSession()
         ),
         playerAppearance: sanitizePlayerAppearance(rawProfile.playerAppearance),
+        autoBusiness: sanitizeAutoBusinessState(
+          rawProfile.autoBusiness,
+          validShowroomCars,
+          rawProfile.careerState ?? rawProfile.professionState?.careerData,
+          SHOWROOM_VEHICLE_CATALOG
+        ),
       };
 
       // Import validated slots if present in bundle

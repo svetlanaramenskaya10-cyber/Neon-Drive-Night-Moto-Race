@@ -47,6 +47,10 @@ import {
   createDefaultCareerSaveData,
   sanitizeCareerSaveData,
 } from '../midnightRider/game/professions/registry';
+import {
+  AutoBusinessState,
+  createDefaultAutoBusinessState,
+} from '../midnightRider/game/autoBusiness';
 
 // ==================== STORAGE KEYS ====================
 
@@ -156,6 +160,7 @@ export interface NightMotoSaveState {
     pizzaDelivery?: PizzaProfessionState;
     careerData?: CareerSaveData;
   };
+  autoBusiness?: AutoBusinessState;
 }
 
 export interface SharedProfileState {
@@ -322,6 +327,7 @@ export function createDefaultNightMotoState(): NightMotoSaveState {
       pizzaDelivery: createDefaultPizzaProfessionState(),
       careerData: createDefaultCareerSaveData(),
     },
+    autoBusiness: createDefaultAutoBusinessState(),
   };
 }
 

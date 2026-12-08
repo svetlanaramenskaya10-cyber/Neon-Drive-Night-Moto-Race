@@ -22,7 +22,8 @@ export type CitizenRegistryCategory =
   | 'burger_cafe_guest'
   | 'courtyard_worker'
   | 'aquapark_lunapark'
-  | 'patrol_postman';
+  | 'patrol_postman'
+  | 'auto_crew_market';
 
 export interface NamedCitizenProfile {
   id: string;
@@ -949,6 +950,119 @@ export const PATROL_AND_POSTMAN_NAMED: ReadonlyArray<NamedCitizenProfile> = [
   },
 ];
 
+export const NAMED_AUTO_CREW_AND_MARKET: ReadonlyArray<NamedCitizenProfile> = [
+  {
+    id: 'crew_artem_gromov',
+    name: 'Артём «Ключ» Громов',
+    category: 'auto_crew_market',
+    roleLabel: 'Механик и кузовщик у Автогаража',
+    appearance: { kind: 'builder', seed: 3101, leftProp: 'none', rightProp: 'spatula', walkSpeedMps: 1.32 },
+    toolOrVehicle: 'Комбинезон с красными нашивками, гаечный ключ',
+    primaryRoute: 'Проверяет боксы Автогаража у дома → крутит крепёж и проверяет сход-развал → сверяет список задач у терминала',
+    rareAlternateRoute: 'Выходит на подъездную площадку СТО оценить состояние подъезжающих машин',
+    engineAnchor: 'garageWorldSync (city_auto_mechanic)',
+  },
+  {
+    id: 'crew_viktor_savelyev',
+    name: 'Виктор Савельев',
+    category: 'auto_crew_market',
+    roleLabel: 'Мастер ДВС и подвески на Даче',
+    appearance: { kind: 'male', seed: 3102, leftProp: 'none', rightProp: 'spatula', walkSpeedMps: 1.28 },
+    toolOrVehicle: 'Синяя рабочая куртка, динамометрический ключ',
+    primaryRoute: 'Обходит два дачных бокса на окраине → проверяет двигатель и подвеску проектных авто → отдыхает на крыльце',
+    rareAlternateRoute: 'Тестирует давление шин у квадроцикла перед гаражом',
+    engineAnchor: 'garageWorldSync (dacha_mechanic)',
+  },
+  {
+    id: 'crew_ruslan_karimov',
+    name: 'Руслан «Пена» Каримов',
+    category: 'auto_crew_market',
+    roleLabel: 'Детейлер и мастер мойки 24/7',
+    appearance: { kind: 'male', seed: 3103, leftProp: 'none', rightProp: 'soda_can', walkSpeedMps: 1.42 },
+    toolOrVehicle: 'Голубой влагостойкий фартук, губка и распылитель пены',
+    primaryRoute: 'Работает у боксов Аква Мойки 24/7 и Автогаража → натирает кузова микрофиброй до зеркального блеска',
+    rareAlternateRoute: 'Проверяет давление воды и восковые баки между клиентами',
+    engineAnchor: 'garageWorldSync (wash_detailer)',
+  },
+  {
+    id: 'crew_eduard_volkov',
+    name: 'Эдуард «Шоурум» Волков',
+    category: 'auto_crew_market',
+    roleLabel: 'Менеджер Prestige Auto Gallery',
+    appearance: { kind: 'male', seed: 3104, leftProp: 'none', rightProp: 'phone', walkSpeedMps: 1.24 },
+    toolOrVehicle: 'Тёмный пиджак, бейдж шоурума, планшет продаж',
+    primaryRoute: 'Дежурит в зале автосалона Prestige Auto Gallery → сверяет цены на подиумах суперкаров → консультирует клиентов по комиссии',
+    rareAlternateRoute: 'Выходит к VIP-въезду проверить расстановку экспозиции',
+    engineAnchor: 'garageWorldSync (dealership_manager)',
+  },
+  {
+    id: 'crew_margarita_zaytseva',
+    name: 'Маргарита Зайцева',
+    category: 'auto_crew_market',
+    roleLabel: 'Старший брокер Авторынка «Ночной Базар»',
+    appearance: { kind: 'female', seed: 3105, leftProp: 'handbag', rightProp: 'phone', walkSpeedMps: 1.34 },
+    toolOrVehicle: 'Бордовое пальто, оценочный планшет и каталог цен',
+    primaryRoute: 'Обходит ряды Авторынка «Ночной Базар» → оценивает кузова битых и целых машин → принимает авто на комиссию и сводит сделки',
+    rareAlternateRoute: 'Возвращается в киоск оценки обновить табло ставок',
+    engineAnchor: 'garageWorldSync (market_broker)',
+  },
+  {
+    id: 'crew_ilya_sorokin',
+    name: 'Илья Сорокин',
+    category: 'auto_crew_market',
+    roleLabel: 'Помощник по Мотогаражу и перегону',
+    appearance: { kind: 'student', seed: 3106, leftProp: 'none', rightProp: 'phone', walkSpeedMps: 1.48 },
+    toolOrVehicle: 'Светоотражающий жилет, связка ключей от гаражей',
+    primaryRoute: 'Следит за Мотогаражом у дома → проверяет заряд самоката, давление мопеда и готовность перегона между городом и дачей',
+    rareAlternateRoute: 'Вытирает пыль со скейт-стойки у входа в бокс',
+    engineAnchor: 'garageWorldSync (moto_assistant)',
+  },
+  {
+    id: 'market_denis_kravtsov',
+    name: 'Денис Кравцов',
+    category: 'auto_crew_market',
+    roleLabel: 'Перекуп и мастер по битым авто',
+    appearance: { kind: 'rapper', seed: 3107, leftProp: 'none', rightProp: 'phone', walkSpeedMps: 1.38 },
+    toolOrVehicle: 'Толщиномер ЛКП, наличные на скупку',
+    primaryRoute: 'Высматривает битые и проектные машины на Авторынке → торгуется за дефекты и сразу забирает удачные лоты',
+    rareAlternateRoute: 'Созванивается с разборкой насчёт оригинальных бамперов',
+    engineAnchor: 'garageWorldSync (market_buyer_flipper)',
+  },
+  {
+    id: 'market_oksana_melnik',
+    name: 'Оксана Мельник',
+    category: 'auto_crew_market',
+    roleLabel: 'Частный покупатель (ищет чистое авто)',
+    appearance: { kind: 'female', seed: 3108, leftProp: 'handbag', rightProp: 'none', walkSpeedMps: 1.3 },
+    toolOrVehicle: 'Сумочка, список проверенных семейных авто и такси',
+    primaryRoute: 'Осматривает передний ряд Авторынка → ценит идеальную чистоту, целый кузов и честную цену без накрутки',
+    rareAlternateRoute: 'Заглядывает к киоску оценки сверить рыночную ставку',
+    engineAnchor: 'garageWorldSync (market_buyer_clean)',
+  },
+  {
+    id: 'market_nikolay_petrovich',
+    name: 'Николай Петрович',
+    category: 'auto_crew_market',
+    roleLabel: 'Продавец машин с пробегом и под ремонт',
+    appearance: { kind: 'elderly_man', seed: 3109, leftProp: 'none', rightProp: 'walking_cane', walkSpeedMps: 1.15 },
+    toolOrVehicle: 'Кепка, техпаспорта на битые и старые машины',
+    primaryRoute: 'Стоит у заднего навеса Авторынка → показывает честные косяки кузова и охотно уступает при грамотном торге',
+    rareAlternateRoute: 'Прогревает мотор одного из выставленных лотов',
+    engineAnchor: 'garageWorldSync (market_seller_used)',
+  },
+  {
+    id: 'market_kristina_li',
+    name: 'Кристина Ли',
+    category: 'auto_crew_market',
+    roleLabel: 'Покупатель спорткаров и шоурум-класса',
+    appearance: { kind: 'female', seed: 3110, leftProp: 'handbag', rightProp: 'phone', walkSpeedMps: 1.36 },
+    toolOrVehicle: 'Дизайнерская сумка, интерес к суперкарам и тюнингу',
+    primaryRoute: 'Ходит по залу автосалона и передней линии рынка → щедро платит за редкий цвет, блеск ЛКП и высокий тюнинг',
+    rareAlternateRoute: 'Фотографирует суперкары на подиуме шоурума',
+    engineAnchor: 'garageWorldSync (dealership_buyer_vip)',
+  },
+];
+
 export const NAMED_CITIZENS_REGISTRY: ReadonlyArray<NamedCitizenProfile> = [
   ...MOBILE_TERMINAL_NAMED_CUSTOMERS,
   ...NAMED_VENDORS,
@@ -966,4 +1080,5 @@ export const NAMED_CITIZENS_REGISTRY: ReadonlyArray<NamedCitizenProfile> = [
   ...COURTYARD_NAMED_CREW,
   ...AQUAPARK_AND_LUNAPARK_NAMED_GUESTS,
   ...PATROL_AND_POSTMAN_NAMED,
+  ...NAMED_AUTO_CREW_AND_MARKET,
 ];

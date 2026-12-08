@@ -3227,7 +3227,7 @@ export function buildPlayerResidentialInteriorRig(
           : '[E] Встать с кресла · [F] Разложить в диван';
       }
       if (activeSeatId === 'pc_chair') {
-        return '[E] Встать из-за игрового ПК';
+        return '[E] Встать из-за ПК · [F] Открыть АвтоНочь.ру и гаражи';
       }
       return '[E] Встать с дивана';
     }
@@ -3320,7 +3320,7 @@ export function buildPlayerResidentialInteriorRig(
           return pcOn ? '[E] Выключить игровой ПК' : '[E] Включить игровой ПК';
         }
         if (Math.hypot(x - chairX, z - chairZ) < 1.42) {
-          return '[E] Сесть в игровое кресло за ПК';
+          return '[E] Сесть за ПК · [F] Браузер: Автосайты и гараж';
         }
         // 10. Microwave
         if (Math.hypot(x - 2.38, z - -9.2) < 1.25) {
