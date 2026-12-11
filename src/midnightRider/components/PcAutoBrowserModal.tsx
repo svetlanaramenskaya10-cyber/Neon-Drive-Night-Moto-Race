@@ -84,10 +84,10 @@ export const PcAutoBrowserModal: React.FC<PcAutoBrowserModalProps> = ({
 
   const addressBarUrl =
     tab === 'auto_portal'
-      ? 'https://autonight.ru/market?filter=' + marketFilter
+      ? 'https://autonight.com/market?filter=' + marketFilter
       : tab === 'mobility_shop'
-        ? 'https://motoskate.market/catalog'
-        : 'https://mygarage.city/cabinet';
+        ? 'https://motoskate.com/catalog'
+        : 'https://mygarage.com/cabinet';
 
   return (
     <div
@@ -128,7 +128,7 @@ export const PcAutoBrowserModal: React.FC<PcAutoBrowserModalProps> = ({
         <nav className="bg-[#09101f] border-b border-white/10 px-4 py-2 flex items-center gap-2 overflow-x-auto">
           {(
             [
-              { id: 'auto_portal', label: '🌐 АвтоНочь.ру (Битые и Б/У авто)' },
+              { id: 'auto_portal', label: '🌐 АвтоНочь.com (Битые и Б/У авто)' },
               { id: 'mobility_shop', label: '⚡ МотоСкейт Маркет (Самокаты, Скейт, Квадро, Мото)' },
               { id: 'my_trades', label: `📊 Мой Гараж и Торги (${autoBusiness.ownedCars.length})` },
             ] as const
@@ -148,7 +148,7 @@ export const PcAutoBrowserModal: React.FC<PcAutoBrowserModalProps> = ({
           ))}
         </nav>
 
-        {/* TAB 1: AUTONIGHT.RU */}
+        {/* TAB 1: AUTONIGHT.COM */}
         {tab === 'auto_portal' && (
           <div className="flex-1 overflow-y-auto p-5 space-y-5">
             <div className="flex flex-wrap items-center justify-between gap-3">

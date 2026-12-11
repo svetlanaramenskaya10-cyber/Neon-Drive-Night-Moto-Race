@@ -203,65 +203,79 @@ export function computeStrideFootTarget(
   strideLen: number,
   liftHeight: number,
   gaitBlend01: number,
-  outPos: THREE.Vector3
+  outPos: THREE.Vector3,
+  swingLateralClearance = 0.022
 ): number {
   const p = ((phase01 % 1) + 1) % 1;
-  const swingFrac = THREE.MathUtils.lerp(0.4, 0.49, gaitBlend01);
+  const swingFrac = THREE.MathUtils.lerp(0.41, 0.54, gaitBlend01);
 
   if (p < swingFrac) {
     const u = p / swingFrac;
     // Quintic minimum-jerk interpolation eliminates robotic starts/stops while keeping springy cadence
     const jerkU = u * u * u * (10 + u * (-15 + 6 * u));
-    // During running (and slightly in brisk walk), rear leg folds back smoothly before whipping forward
-    const rearFoldBias = -Math.sin(u * Math.PI) * (0.045 * strideLen) * (0.3 + gaitBlend01 * 0.85);
+    // During running (and slightly in walk), rear heel folds back smoothly before driving forward
+    const rearFoldBias =
+      -Math.sin(u * Math.PI) * (0.045 + gaitBlend01 * 0.145) * strideLen;
     const z = THREE.MathUtils.lerp(-strideLen * 0.5, strideLen * 0.5, jerkU) + rearFoldBias;
 
-    // Skew vertical swing peak slightly earlier (~42%) for crisp energetic ground clearance
-    const shapedU = THREE.MathUtils.lerp(Math.pow(u, 0.84), Math.pow(u, 0.92), gaitBlend01);
+    // Skew vertical swing peak earlier (~38%) for crisp knee drive & graceful downward landing sweep
+    const shapedU = THREE.MathUtils.lerp(Math.pow(u, 0.84), Math.pow(u, 0.74), gaitBlend01);
     const liftArc = Math.sin(shapedU * Math.PI);
     const y = liftHeight * Math.pow(liftArc, 0.86);
-    outPos.set(0, y, z);
+    // Gentle outward lateral clearance arc during mid-swing avoids stiff single-line marching
+    const xOut = Math.sin(u * Math.PI) * swingLateralClearance;
+    outPos.set(xOut, y, z);
 
-    // Smooth springy push-off plantarflexion (+pitch) -> clearance -> lively heel-first strike (-pitch)
-    const pushRelease = Math.max(0, 1 - u / 0.34) * (0.28 + gaitBlend01 * 0.35);
-    const midClearance = -Math.sin(Math.min(1, Math.max(0, (u - 0.18) / 0.62)) * Math.PI) * 0.095;
-    const heelReach = u > 0.66 ? -((u - 0.66) / 0.34) * (0.19 + gaitBlend01 * 0.18) : 0;
+    // Push-off plantarflexion (+pitch) -> mid-swing ankle dorsiflexion clearance -> heel-first strike (walk) / midfoot strike (sprint)
+    const pushRelease = Math.max(0, 1 - u / 0.32) * (0.34 + gaitBlend01 * 0.36);
+    const midClearance = -Math.sin(Math.min(1, Math.max(0, (u - 0.16) / 0.64)) * Math.PI) * 0.12;
+    const strikeTargetPitch = THREE.MathUtils.lerp(-0.25, -0.06, gaitBlend01);
+    const heelReach = u > 0.64 ? ((u - 0.64) / 0.36) * strikeTargetPitch : 0;
     return pushRelease + midClearance + heelReach;
   }
 
   const s = (p - swingFrac) / (1 - swingFrac);
   // Subtle deceleration into mid-stance then energetic terminal push-off
-  const zProgress = THREE.MathUtils.lerp(s, s + Math.sin(s * Math.PI) * 0.04, 1 - gaitBlend01 * 0.5);
+  const zProgress = THREE.MathUtils.lerp(s, s + Math.sin(s * Math.PI) * 0.04, 1 - gaitBlend01 * 0.45);
   const z = THREE.MathUtils.lerp(strideLen * 0.5, -strideLen * 0.5, zProgress);
 
-  // Natural terminal stance heel-rise: back ankle peels crisply upward off the ground before swing
-  const heelRiseFrac = s > 0.68 ? (s - 0.68) / 0.32 : 0;
-  const heelRiseY = heelRiseFrac * heelRiseFrac * (0.025 + gaitBlend01 * 0.032);
+  // applyLegIK automatically elevates the ankle around the toe tip via lowestBootLocalY, so keep extra y minimal
+  const heelRiseFrac = s > 0.64 ? (s - 0.64) / 0.36 : 0;
+  const heelRiseY = heelRiseFrac * heelRiseFrac * (0.004 + gaitBlend01 * 0.012);
   outPos.set(0, heelRiseY, z);
 
-  // Heel strike rolls flat smoothly (0 .. 0.22), mid-stance flat, toe push-off peels (0.68 .. 1.0)
+  // Heel strike rolls flat smoothly (0 .. 0.22), mid-stance flat, toe push-off peels (0.64 .. 1.0)
+  const contactPitch = THREE.MathUtils.lerp(-0.25, -0.06, gaitBlend01);
   if (s < 0.22) {
     const t = s / 0.22;
-    return THREE.MathUtils.lerp(-0.19 - gaitBlend01 * 0.18, 0.0, t * (2 - t));
+    return THREE.MathUtils.lerp(contactPitch, 0.0, t * (2 - t));
   }
-  if (s > 0.68) {
-    return THREE.MathUtils.lerp(0.0, 0.28 + gaitBlend01 * 0.35, heelRiseFrac);
+  if (s > 0.64) {
+    return THREE.MathUtils.lerp(0.0, 0.34 + gaitBlend01 * 0.36, heelRiseFrac);
   }
   return 0;
 }
 
 /**
- * Computes natural neck/head look bias during turns and idle scanning.
+ * Computes natural neck/head look bias during turns, free-camera orbit, and idle scanning.
  */
 export function computeHeadLookAngles(
   turnRateRad: number,
   speedMps: number,
   timeSec: number,
-  outAngles: { yaw: number; pitch: number }
+  outAngles: { yaw: number; pitch: number },
+  camLookRelYaw = 0,
+  camLookRelPitch = 0,
+  runLock01 = 0
 ): void {
-  const turnYaw = clamp(turnRateRad * 0.12, -0.32, 0.32);
-  const idleScan = speedMps < 0.25 ? Math.sin(timeSec * 0.75) * 0.055 : 0;
-  const runPitch = clamp(speedMps / 5.4, 0, 1) * 0.05;
-  outAngles.yaw = turnYaw + idleScan;
-  outAngles.pitch = runPitch;
+  const freeLookScale = clamp(1 - runLock01, 0, 1);
+  const turnYaw = clamp(turnRateRad * 0.14, -0.36, 0.36) * freeLookScale;
+  const idleScan =
+    speedMps < 0.25
+      ? (Math.sin(timeSec * 0.72) * 0.065 + Math.sin(timeSec * 0.31) * 0.035) * freeLookScale
+      : 0;
+  const camYawFollow = clamp(camLookRelYaw * 0.42, -0.52, 0.52) * freeLookScale;
+  const camPitchFollow = clamp(camLookRelPitch * 0.48, -0.32, 0.32) * freeLookScale;
+  outAngles.yaw = clamp(turnYaw + idleScan + camYawFollow, -0.68, 0.68);
+  outAngles.pitch = clamp(camPitchFollow, -0.36, 0.38);
 }

@@ -1113,17 +1113,17 @@ export function buildGarageAndAutoWorldRig(
         };
       }
 
-      // 5. Country Dacha Porch (rest & open dacha fleet console)
+      // 5. Country Dacha Porch (enter cottage interior or open dacha garage fleet)
       if (isOnFoot) {
         const dPorch = Math.hypot(
           dachaBays.porchPose.worldX - worldX,
           dachaBays.porchPose.worldZ - worldZ
         );
-        if (dPorch <= 3.4 && dPorch < bestDist) {
+        if (dPorch <= 3.6 && dPorch < bestDist) {
           bestDist = dPorch;
           best = {
             kind: 'dacha_porch',
-            label: 'Веранда дачи · Отдых (+100% HP) и боксы',
+            label: 'Загородная дача · Каминная, сауна и спальня-лофт',
             distanceM: Math.round(dPorch * 10) / 10,
             worldX: dachaBays.porchPose.worldX,
             worldZ: dachaBays.porchPose.worldZ,

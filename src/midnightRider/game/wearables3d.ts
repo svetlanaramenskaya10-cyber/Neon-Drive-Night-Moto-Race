@@ -192,23 +192,23 @@ export function buildWearableBagRig(): WearableBagRig {
   slingBadge.position.set(-0.042, -0.01, 0.046);
   slingBodyGroup.add(slingMain, slingFrontPocket, slingZip, slingAccentZip, slingBadge);
 
-  // Worn crossbody diagonal strap curve around torso
+  // Worn crossbody diagonal strap curve around athletic torso
   const slingStrapCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(-0.09, 0.02, 0.0),
-      new THREE.Vector3(-0.145, 0.09, -0.02),
-      new THREE.Vector3(-0.09, 0.165, -0.145),
-      new THREE.Vector3(0.07, 0.02, -0.155),
-      new THREE.Vector3(0.145, -0.12, -0.04),
-      new THREE.Vector3(0.09, -0.04, 0.01),
+      new THREE.Vector3(-0.098, 0.02, 0.0),
+      new THREE.Vector3(-0.162, 0.095, -0.022),
+      new THREE.Vector3(-0.098, 0.172, -0.172),
+      new THREE.Vector3(0.078, 0.02, -0.180),
+      new THREE.Vector3(0.162, -0.125, -0.045),
+      new THREE.Vector3(0.098, -0.04, 0.01),
     ],
     true
   );
   const slingStrapGeo = track(new THREE.TubeGeometry(slingStrapCurve, 32, 0.014, 6, true));
-  slingStrapGeo.scale(1.0, 1.0, 0.65);
+  slingStrapGeo.scale(1.0, 1.0, 0.68);
   const slingStrapMesh = new THREE.Mesh(slingStrapGeo, strapMat);
   const slingBuckle = new THREE.Mesh(makeRoundedBox(0.034, 0.024, 0.014, 0.004, 1, track), hardwareMat);
-  slingBuckle.position.set(-0.11, 0.11, 0.015);
+  slingBuckle.position.set(-0.122, 0.114, 0.018);
   slingBuckle.rotation.z = 0.62;
   slingWornStraps.add(slingStrapMesh, slingBuckle);
 
@@ -265,14 +265,14 @@ export function buildWearableBagRig(): WearableBagRig {
   msgPatch.rotation.y = Math.PI * 0.5;
   msgBodyGroup.add(msgBody, msgFlap, msgPatch);
 
-  // Worn crossbody messenger strap reaching opposite shoulder
+  // Worn crossbody messenger strap reaching opposite broadened shoulder
   const msgStrapCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0, 0.09, 0.095),
-    new THREE.Vector3(-0.08, 0.38, 0.125),
-    new THREE.Vector3(-0.28, 0.55, 0.04),
-    new THREE.Vector3(-0.29, 0.54, -0.08),
-    new THREE.Vector3(-0.09, 0.35, -0.125),
-    new THREE.Vector3(0, 0.09, -0.095),
+    new THREE.Vector3(0, 0.09, 0.105),
+    new THREE.Vector3(-0.088, 0.39, 0.148),
+    new THREE.Vector3(-0.312, 0.56, 0.045),
+    new THREE.Vector3(-0.322, 0.55, -0.088),
+    new THREE.Vector3(-0.098, 0.36, -0.146),
+    new THREE.Vector3(0, 0.09, -0.105),
   ]);
   msgWornStraps.add(
     new THREE.Mesh(track(new THREE.TubeGeometry(msgStrapCurve, 28, 0.015, 6, false)), strapMat)
@@ -314,11 +314,11 @@ export function buildWearableBagRig(): WearableBagRig {
 
   for (const sSide of [-1, 1] as Array<-1 | 1>) {
     const pCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(sSide * 0.068, 0.105, 0.048),
-      new THREE.Vector3(sSide * 0.108, 0.115, 0.135),
-      new THREE.Vector3(sSide * 0.118, -0.01, 0.175),
-      new THREE.Vector3(sSide * 0.112, -0.105, 0.085),
-      new THREE.Vector3(sSide * 0.082, -0.108, 0.045),
+      new THREE.Vector3(sSide * 0.074, 0.105, 0.052),
+      new THREE.Vector3(sSide * 0.124, 0.118, 0.155),
+      new THREE.Vector3(sSide * 0.134, -0.01, 0.202),
+      new THREE.Vector3(sSide * 0.126, -0.105, 0.098),
+      new THREE.Vector3(sSide * 0.090, -0.108, 0.050),
     ]);
     packWornStraps.add(
       new THREE.Mesh(track(new THREE.TubeGeometry(pCurve, 20, 0.013, 6, false)), strapMat)
@@ -362,16 +362,16 @@ export function buildWearableBagRig(): WearableBagRig {
     if (worn) {
       // Positioned cleanly relative to spineThoraxGroup; offsets align snugly with refined torso/hip
       if (slingGroup.visible) {
-        slingGroup.position.set(0.014, 0.19, 0.142);
+        slingGroup.position.set(0.016, 0.194, 0.166);
         slingGroup.rotation.set(-0.08, 0.05, 0.56);
       } else if (barsetkaGroup.visible) {
-        barsetkaGroup.position.set(-0.145, -0.095, 0.034);
+        barsetkaGroup.position.set(-0.158, -0.095, 0.038);
         barsetkaGroup.rotation.set(0.04, 0.14, 0.08);
       } else if (messengerGroup.visible) {
-        messengerGroup.position.set(0.172, -0.142, -0.01);
+        messengerGroup.position.set(0.186, -0.142, -0.01);
         messengerGroup.rotation.set(0.04, 0, -0.06);
       } else if (miniPackGroup.visible) {
-        miniPackGroup.position.set(0, 0.19, -0.162);
+        miniPackGroup.position.set(0, 0.194, -0.184);
         miniPackGroup.rotation.set(0.04, 0, 0);
       }
     } else {
@@ -466,25 +466,25 @@ export function buildCharacterBeltRig(): CharacterBeltRig {
     })
   );
 
-  // Elliptical extruded/lathed waistband wrapping waist smoothly (rx=0.142, rz=0.106)
-  const strapGeo = track(new THREE.CylinderGeometry(0.143, 0.145, 0.036, 26, 1, false));
-  strapGeo.scale(1.0, 1.0, 0.755);
+  // Elliptical extruded/lathed waistband wrapping waist smoothly (rx=0.146, rz=0.112)
+  const strapGeo = track(new THREE.CylinderGeometry(0.147, 0.149, 0.036, 26, 1, false));
+  strapGeo.scale(1.02, 1.0, 0.785);
   strapGeo.computeVertexNormals();
   group.add(new THREE.Mesh(strapGeo, beltMat));
 
-  // Buckle plate at front (+Z = 0.111)
-  const buckleOuter = new THREE.Mesh(makeRoundedBox(0.056, 0.044, 0.012, 0.004, 1, track), buckleMat);
-  buckleOuter.position.set(0, 0, 0.111);
-  const buckleInner = new THREE.Mesh(makeRoundedBox(0.036, 0.024, 0.014, 0.002, 1, track), beltMat);
-  buckleInner.position.set(0, 0, 0.111);
+  // Buckle plate at front (+Z = 0.118)
+  const buckleOuter = new THREE.Mesh(makeRoundedBox(0.058, 0.044, 0.012, 0.004, 1, track), buckleMat);
+  buckleOuter.position.set(0, 0, 0.118);
+  const buckleInner = new THREE.Mesh(makeRoundedBox(0.038, 0.024, 0.014, 0.002, 1, track), beltMat);
+  buckleInner.position.set(0, 0, 0.118);
   const buckleProng = new THREE.Mesh(makeRoundedBox(0.02, 0.007, 0.016, 0.002, 1, track), keeperMat);
-  buckleProng.position.set(-0.008, 0, 0.112);
+  buckleProng.position.set(-0.008, 0, 0.119);
 
   // Belt keeper loops around waist
   const loopAngles = [-0.45, 0.45, -1.65, 1.65, Math.PI];
   for (const ang of loopAngles) {
     const loop = new THREE.Mesh(makeRoundedBox(0.014, 0.042, 0.01, 0.002, 1, track), beltMat);
-    loop.position.set(Math.sin(ang) * 0.144, 0, Math.cos(ang) * 0.109);
+    loop.position.set(Math.sin(ang) * 0.151, 0, Math.cos(ang) * 0.116);
     loop.rotation.y = ang;
     group.add(loop);
   }
@@ -581,141 +581,264 @@ export function buildCharacterShoeRig(side: -1 | 1, soleBaseY: number): FootShoe
     })
   );
 
-  // 1. Running Sneakers (Sculpted thick athletic foam midsole + rocker toe + mesh vamp + brand wing)
+  // 1. Brutal Heavy-Tread Trail-Combat Runners (Shorter toe, tall cuff shaft, thick deep-lugged outsole)
   const runnerGroup = new THREE.Group();
-  const runMidsole = new THREE.Mesh(makeRoundedBox(0.092, 0.032, 0.258, 0.012, 2, track), soleMat);
-  runMidsole.position.set(0, soleBaseY + 0.018, 0.062);
-  const runHeelPod = new THREE.Mesh(makeRoundedBox(0.096, 0.022, 0.09, 0.008, 2, track), accentMat);
-  runHeelPod.position.set(0, soleBaseY + 0.015, -0.028);
-  const runTread = new THREE.Mesh(makeRoundedBox(0.09, 0.008, 0.25, 0.003, 1, track), outsoleMat);
-  runTread.position.set(0, soleBaseY + 0.004, 0.062);
+  for (const lugZ of [-0.052, -0.026, 0.042, 0.067, 0.092]) {
+    const lug = new THREE.Mesh(
+      makeRoundedBox(lugZ > 0 ? 0.096 : 0.092, 0.012, 0.016, 0.003, 1, track),
+      outsoleMat
+    );
+    lug.position.set(0, soleBaseY + 0.006, lugZ);
+    runnerGroup.add(lug);
+  }
+  const runHeelPod = new THREE.Mesh(makeRoundedBox(0.096, 0.032, 0.062, 0.007, 2, track), accentMat);
+  runHeelPod.position.set(0, soleBaseY + 0.024, -0.036);
+  const runArchBridge = new THREE.Mesh(makeRoundedBox(0.074, 0.018, 0.044, 0.005, 1, track), soleMat);
+  runArchBridge.position.set(0, soleBaseY + 0.030, 0.012);
+  const runForeMidsole = new THREE.Mesh(makeRoundedBox(0.100, 0.024, 0.080, 0.007, 2, track), soleMat);
+  runForeMidsole.position.set(0, soleBaseY + 0.020, 0.066);
+  const runToeBumper = new THREE.Mesh(makeRoundedBox(0.092, 0.020, 0.030, 0.006, 2, track), outsoleMat);
+  runToeBumper.position.set(0, soleBaseY + 0.024, 0.096);
+  runToeBumper.rotation.x = 0.12;
 
   const runUpper = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.04, 0.125, 6, 14)),
+    track(new THREE.CapsuleGeometry(0.046, 0.064, 6, 14)),
     upperMat
   );
-  runUpper.scale.set(1.02, 1.0, 0.74);
-  runUpper.rotation.x = Math.PI * 0.5 + 0.1;
-  runUpper.position.set(0, soleBaseY + 0.052, 0.072);
+  runUpper.scale.set(1.04, 1.0, 0.90);
+  runUpper.rotation.x = Math.PI * 0.5 + 0.48;
+  runUpper.position.set(0, soleBaseY + 0.082, 0.018);
 
   const runToe = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.036, 0.072, 6, 12)),
+    track(new THREE.SphereGeometry(0.047, 14, 10)),
     upperMat
   );
-  runToe.scale.set(1.04, 1.0, 0.62);
-  runToe.rotation.x = Math.PI * 0.5 - 0.05;
-  runToe.position.set(0, soleBaseY + 0.042, 0.145);
+  runToe.scale.set(1.08, 0.78, 1.02);
+  runToe.position.set(0, soleBaseY + 0.050, 0.068);
+
+  const runHeelCounter = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.050, 12, 10)),
+    upperMat
+  );
+  runHeelCounter.scale.set(1.02, 1.08, 1.02);
+  runHeelCounter.position.set(0, soleBaseY + 0.062, -0.032);
+
+  const runHighShaft = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.059, 0.055, 0.158, 16)),
+    upperMat
+  );
+  runHighShaft.scale.set(0.96, 1.0, 1.06);
+  runHighShaft.position.set(0, soleBaseY + 0.165, -0.004);
 
   const runCollar = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.041, 0.014, 8, 16)),
+    track(new THREE.TorusGeometry(0.058, 0.014, 8, 18)),
     accentMat
   );
-  runCollar.scale.set(0.95, 1.15, 0.9);
-  runCollar.rotation.x = Math.PI * 0.5 - 0.12;
-  runCollar.position.set(0, soleBaseY + 0.076, -0.012);
+  runCollar.scale.set(0.96, 1.1, 0.92);
+  runCollar.rotation.x = Math.PI * 0.5 - 0.08;
+  runCollar.position.set(0, soleBaseY + 0.242, -0.004);
 
-  const runSwoosh = new THREE.Mesh(track(new THREE.PlaneGeometry(0.088, 0.038)), badgeMat);
-  runSwoosh.position.set(side * 0.044, soleBaseY + 0.048, 0.065);
+  const runAnkleStrap = new THREE.Mesh(makeRoundedBox(0.114, 0.022, 0.110, 0.006, 2, track), outsoleMat);
+  runAnkleStrap.position.set(0, soleBaseY + 0.175, 0.002);
+
+  const runSwoosh = new THREE.Mesh(track(new THREE.PlaneGeometry(0.072, 0.034)), badgeMat);
+  runSwoosh.position.set(side * 0.055, soleBaseY + 0.125, 0.006);
   runSwoosh.rotation.y = side * Math.PI * 0.5;
-  runnerGroup.add(runMidsole, runHeelPod, runTread, runUpper, runToe, runCollar, runSwoosh);
+  runnerGroup.add(
+    runHeelPod,
+    runArchBridge,
+    runForeMidsole,
+    runToeBumper,
+    runUpper,
+    runToe,
+    runHeelCounter,
+    runHighShaft,
+    runCollar,
+    runAnkleStrap,
+    runSwoosh
+  );
 
-  // 2. Basketball High-Tops (Flat cupsole, padded high ankle shaft, velcro ankle strap, logo patch)
+  // 2. Brutal Armored High-Top Boots (Extra tall dual-strap shaft, heavy lug sole, short compact toe)
   const hightopGroup = new THREE.Group();
-  const htSole = new THREE.Mesh(makeRoundedBox(0.09, 0.026, 0.258, 0.007, 2, track), soleMat);
-  htSole.position.set(0, soleBaseY + 0.014, 0.062);
-  const htTread = new THREE.Mesh(makeRoundedBox(0.088, 0.006, 0.254, 0.002, 1, track), accentMat);
-  htTread.position.set(0, soleBaseY + 0.003, 0.062);
-  const htBody = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.041, 0.128, 6, 14)),
+  for (const lugZ of [-0.052, -0.026, 0.042, 0.067, 0.092]) {
+    const lug = new THREE.Mesh(
+      makeRoundedBox(lugZ > 0 ? 0.096 : 0.092, 0.012, 0.016, 0.003, 1, track),
+      outsoleMat
+    );
+    lug.position.set(0, soleBaseY + 0.006, lugZ);
+    hightopGroup.add(lug);
+  }
+  const htHeelSole = new THREE.Mesh(makeRoundedBox(0.096, 0.032, 0.062, 0.006, 2, track), soleMat);
+  htHeelSole.position.set(0, soleBaseY + 0.024, -0.036);
+  const htArchSole = new THREE.Mesh(makeRoundedBox(0.074, 0.018, 0.044, 0.004, 1, track), soleMat);
+  htArchSole.position.set(0, soleBaseY + 0.030, 0.012);
+  const htForeSole = new THREE.Mesh(makeRoundedBox(0.100, 0.024, 0.080, 0.006, 2, track), soleMat);
+  htForeSole.position.set(0, soleBaseY + 0.020, 0.066);
+  const htTreadBand = new THREE.Mesh(makeRoundedBox(0.102, 0.007, 0.082, 0.002, 1, track), accentMat);
+  htTreadBand.position.set(0, soleBaseY + 0.028, 0.066);
+
+  const htInstep = new THREE.Mesh(
+    track(new THREE.CapsuleGeometry(0.046, 0.064, 6, 14)),
     upperMat
   );
-  htBody.scale.set(1.02, 1.0, 0.76);
-  htBody.rotation.x = Math.PI * 0.5 + 0.06;
-  htBody.position.set(0, soleBaseY + 0.048, 0.075);
+  htInstep.scale.set(1.04, 1.0, 0.90);
+  htInstep.rotation.x = Math.PI * 0.5 + 0.48;
+  htInstep.position.set(0, soleBaseY + 0.082, 0.018);
+
+  const htToe = new THREE.Mesh(track(new THREE.SphereGeometry(0.047, 14, 10)), upperMat);
+  htToe.scale.set(1.08, 0.78, 1.02);
+  htToe.position.set(0, soleBaseY + 0.050, 0.068);
 
   const htHighShaft = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.052, 0.05, 0.088, 16)),
+    track(new THREE.CylinderGeometry(0.062, 0.057, 0.205, 16)),
     upperMat
   );
-  htHighShaft.scale.set(0.92, 1.0, 1.08);
-  htHighShaft.position.set(0, soleBaseY + 0.094, -0.006);
+  htHighShaft.scale.set(0.96, 1.0, 1.06);
+  htHighShaft.position.set(0, soleBaseY + 0.184, -0.004);
 
-  const htStrap = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.05, 0.01, 6, 16)),
+  const htStrapLower = new THREE.Mesh(
+    track(new THREE.TorusGeometry(0.059, 0.011, 6, 18)),
     accentMat
   );
-  htStrap.scale.set(0.94, 1.12, 0.8);
-  htStrap.rotation.x = Math.PI * 0.5;
-  htStrap.position.set(0, soleBaseY + 0.118, -0.004);
+  htStrapLower.scale.set(0.98, 1.12, 0.9);
+  htStrapLower.rotation.x = Math.PI * 0.5;
+  htStrapLower.position.set(0, soleBaseY + 0.168, -0.002);
 
-  const htTongue = new THREE.Mesh(makeRoundedBox(0.052, 0.062, 0.024, 0.008, 1, track), accentMat);
-  htTongue.position.set(0, soleBaseY + 0.106, 0.045);
-  htTongue.rotation.x = -0.22;
+  const htStrapUpper = new THREE.Mesh(
+    track(new THREE.TorusGeometry(0.061, 0.011, 6, 18)),
+    accentMat
+  );
+  htStrapUpper.scale.set(0.98, 1.12, 0.9);
+  htStrapUpper.rotation.x = Math.PI * 0.5;
+  htStrapUpper.position.set(0, soleBaseY + 0.242, -0.002);
 
-  const htLogo = new THREE.Mesh(track(new THREE.PlaneGeometry(0.074, 0.036)), badgeMat);
-  htLogo.position.set(side * 0.046, soleBaseY + 0.086, 0.0);
+  const htTongue = new THREE.Mesh(makeRoundedBox(0.062, 0.105, 0.026, 0.008, 1, track), accentMat);
+  htTongue.position.set(0, soleBaseY + 0.222, 0.046);
+  htTongue.rotation.x = -0.14;
+
+  const htLogo = new THREE.Mesh(track(new THREE.PlaneGeometry(0.070, 0.036)), badgeMat);
+  htLogo.position.set(side * 0.056, soleBaseY + 0.205, 0.002);
   htLogo.rotation.y = side * Math.PI * 0.5;
-  hightopGroup.add(htSole, htTread, htBody, htHighShaft, htStrap, htTongue, htLogo);
+  hightopGroup.add(
+    htHeelSole,
+    htArchSole,
+    htForeSole,
+    htTreadBand,
+    htInstep,
+    htToe,
+    htHighShaft,
+    htStrapLower,
+    htStrapUpper,
+    htTongue,
+    htLogo
+  );
 
-  // 3. Low Urban Keds (Flat vulcanized white foxing sole, shell cap toe, low collar)
+  // 3. Heavy-Tread High-Cut Urban Platform Boots (Shorter toe, tall shaft, thick lugged platform)
   const kedGroup = new THREE.Group();
-  const kedSole = new THREE.Mesh(makeRoundedBox(0.086, 0.022, 0.252, 0.006, 2, track), soleMat);
-  kedSole.position.set(0, soleBaseY + 0.011, 0.062);
-  const kedStripe = new THREE.Mesh(makeRoundedBox(0.088, 0.005, 0.254, 0.002, 1, track), accentMat);
-  kedStripe.position.set(0, soleBaseY + 0.018, 0.062);
+  for (const lugZ of [-0.052, -0.026, 0.042, 0.067, 0.092]) {
+    const lug = new THREE.Mesh(
+      makeRoundedBox(lugZ > 0 ? 0.094 : 0.090, 0.012, 0.016, 0.003, 1, track),
+      outsoleMat
+    );
+    lug.position.set(0, soleBaseY + 0.006, lugZ);
+    kedGroup.add(lug);
+  }
+  const kedHeelSole = new THREE.Mesh(makeRoundedBox(0.094, 0.030, 0.062, 0.005, 2, track), soleMat);
+  kedHeelSole.position.set(0, soleBaseY + 0.023, -0.036);
+  const kedArchSole = new THREE.Mesh(makeRoundedBox(0.072, 0.018, 0.044, 0.004, 1, track), soleMat);
+  kedArchSole.position.set(0, soleBaseY + 0.029, 0.012);
+  const kedForeSole = new THREE.Mesh(makeRoundedBox(0.096, 0.024, 0.080, 0.005, 2, track), soleMat);
+  kedForeSole.position.set(0, soleBaseY + 0.020, 0.066);
+  const kedStripe = new THREE.Mesh(makeRoundedBox(0.098, 0.006, 0.080, 0.002, 1, track), accentMat);
+  kedStripe.position.set(0, soleBaseY + 0.029, 0.066);
   const kedToeCap = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.035, 0.05, 6, 12)),
+    track(new THREE.SphereGeometry(0.045, 14, 10)),
     soleMat
   );
-  kedToeCap.scale.set(1.04, 1.0, 0.58);
-  kedToeCap.rotation.x = Math.PI * 0.5;
-  kedToeCap.position.set(0, soleBaseY + 0.034, 0.15);
+  kedToeCap.scale.set(1.08, 0.74, 1.02);
+  kedToeCap.position.set(0, soleBaseY + 0.046, 0.068);
   const kedUpper = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.039, 0.115, 6, 14)),
+    track(new THREE.CapsuleGeometry(0.045, 0.062, 6, 14)),
     upperMat
   );
-  kedUpper.scale.set(1.0, 1.0, 0.72);
-  kedUpper.rotation.x = Math.PI * 0.5 + 0.06;
-  kedUpper.position.set(0, soleBaseY + 0.042, 0.062);
+  kedUpper.scale.set(1.02, 1.0, 0.88);
+  kedUpper.rotation.x = Math.PI * 0.5 + 0.44;
+  kedUpper.position.set(0, soleBaseY + 0.078, 0.018);
+  const kedHeel = new THREE.Mesh(
+    track(new THREE.SphereGeometry(0.048, 12, 10)),
+    upperMat
+  );
+  kedHeel.scale.set(1.0, 1.06, 1.0);
+  kedHeel.position.set(0, soleBaseY + 0.060, -0.032);
+  const kedHighShaft = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.058, 0.054, 0.162, 16)),
+    upperMat
+  );
+  kedHighShaft.scale.set(0.95, 1.0, 1.05);
+  kedHighShaft.position.set(0, soleBaseY + 0.162, -0.004);
   const kedCollar = new THREE.Mesh(
-    track(new THREE.TorusGeometry(0.038, 0.01, 6, 14)),
+    track(new THREE.TorusGeometry(0.057, 0.011, 6, 16)),
     upperMat
   );
-  kedCollar.scale.set(0.95, 1.12, 0.8);
-  kedCollar.rotation.x = Math.PI * 0.5 - 0.1;
-  kedCollar.position.set(0, soleBaseY + 0.062, -0.012);
-  const kedPatch = new THREE.Mesh(track(new THREE.PlaneGeometry(0.062, 0.03)), badgeMat);
-  kedPatch.position.set(side * 0.041, soleBaseY + 0.042, 0.055);
+  kedCollar.scale.set(0.96, 1.08, 0.86);
+  kedCollar.rotation.x = Math.PI * 0.5 - 0.06;
+  kedCollar.position.set(0, soleBaseY + 0.242, -0.004);
+  const kedPatch = new THREE.Mesh(track(new THREE.PlaneGeometry(0.062, 0.032)), badgeMat);
+  kedPatch.position.set(side * 0.054, soleBaseY + 0.165, 0.004);
   kedPatch.rotation.y = side * Math.PI * 0.5;
-  kedGroup.add(kedSole, kedStripe, kedToeCap, kedUpper, kedCollar, kedPatch);
+  kedGroup.add(
+    kedHeelSole,
+    kedArchSole,
+    kedForeSole,
+    kedStripe,
+    kedToeCap,
+    kedUpper,
+    kedHeel,
+    kedHighShaft,
+    kedCollar,
+    kedPatch
+  );
 
-  // 4. Leather Chelsea Boots (Stacked heel, sleek almond leather upper, elastic side gore, pull-tab)
+  // 4. Brutal High-Shafted Heavy-Lug Combat Chelsea Boots (Deep commando tread, tall ankle shaft, short blunt toe)
   const chelseaGroup = new THREE.Group();
-  const chSole = new THREE.Mesh(makeRoundedBox(0.084, 0.014, 0.256, 0.004, 2, track), outsoleMat);
-  chSole.position.set(0, soleBaseY + 0.007, 0.064);
-  const chHeel = new THREE.Mesh(makeRoundedBox(0.078, 0.022, 0.072, 0.004, 2, track), outsoleMat);
-  chHeel.position.set(0, soleBaseY + 0.011, -0.032);
-  const chVamp = new THREE.Mesh(
-    track(new THREE.CapsuleGeometry(0.037, 0.142, 6, 14)),
+  for (const lugZ of [-0.052, -0.026, 0.042, 0.067, 0.092]) {
+    const lug = new THREE.Mesh(
+      makeRoundedBox(lugZ > 0 ? 0.094 : 0.090, 0.012, 0.016, 0.003, 1, track),
+      outsoleMat
+    );
+    lug.position.set(0, soleBaseY + 0.006, lugZ);
+    chelseaGroup.add(lug);
+  }
+  const chHeel = new THREE.Mesh(makeRoundedBox(0.094, 0.036, 0.062, 0.005, 2, track), outsoleMat);
+  chHeel.position.set(0, soleBaseY + 0.026, -0.036);
+  const chArchWaist = new THREE.Mesh(makeRoundedBox(0.070, 0.016, 0.044, 0.003, 1, track), outsoleMat);
+  chArchWaist.position.set(0, soleBaseY + 0.032, 0.012);
+  const chForeSole = new THREE.Mesh(makeRoundedBox(0.096, 0.022, 0.080, 0.005, 2, track), outsoleMat);
+  chForeSole.position.set(0, soleBaseY + 0.019, 0.066);
+  const chInstep = new THREE.Mesh(
+    track(new THREE.CapsuleGeometry(0.045, 0.064, 6, 14)),
     upperMat
   );
-  chVamp.scale.set(0.96, 1.0, 0.68);
-  chVamp.rotation.x = Math.PI * 0.5 + 0.05;
-  chVamp.position.set(0, soleBaseY + 0.042, 0.082);
+  chInstep.scale.set(1.02, 1.0, 0.88);
+  chInstep.rotation.x = Math.PI * 0.5 + 0.48;
+  chInstep.position.set(0, soleBaseY + 0.080, 0.018);
+  const chToe = new THREE.Mesh(track(new THREE.SphereGeometry(0.046, 14, 10)), upperMat);
+  chToe.scale.set(1.06, 0.76, 1.02);
+  chToe.position.set(0, soleBaseY + 0.048, 0.068);
   const chShaft = new THREE.Mesh(
-    track(new THREE.CylinderGeometry(0.049, 0.047, 0.115, 16)),
+    track(new THREE.CylinderGeometry(0.060, 0.055, 0.216, 16)),
     upperMat
   );
-  chShaft.scale.set(0.9, 1.0, 1.05);
-  chShaft.position.set(0, soleBaseY + 0.086, -0.008);
+  chShaft.scale.set(0.95, 1.0, 1.05);
+  chShaft.position.set(0, soleBaseY + 0.178, -0.004);
   for (const gSide of [-1, 1]) {
-    const chGore = new THREE.Mesh(makeRoundedBox(0.012, 0.078, 0.044, 0.004, 1, track), goreMat);
-    chGore.position.set(gSide * 0.042, soleBaseY + 0.095, -0.006);
+    const chGore = new THREE.Mesh(makeRoundedBox(0.014, 0.132, 0.044, 0.004, 1, track), goreMat);
+    chGore.position.set(gSide * 0.052, soleBaseY + 0.190, -0.004);
     chelseaGroup.add(chGore);
   }
-  const chPullTab = new THREE.Mesh(makeRoundedBox(0.014, 0.024, 0.008, 0.002, 1, track), accentMat);
-  chPullTab.position.set(0, soleBaseY + 0.148, -0.056);
-  chelseaGroup.add(chSole, chHeel, chVamp, chShaft, chPullTab);
+  const chPullTab = new THREE.Mesh(makeRoundedBox(0.018, 0.032, 0.010, 0.002, 1, track), accentMat);
+  chPullTab.position.set(0, soleBaseY + 0.282, -0.062);
+  chelseaGroup.add(chHeel, chArchWaist, chForeSole, chInstep, chToe, chShaft, chPullTab);
 
   group.add(runnerGroup, hightopGroup, kedGroup, chelseaGroup);
 
@@ -829,33 +952,33 @@ export function buildCharacterNeckChainRig(): CharacterNeckChainRig {
     })
   );
 
-  // Drape path in spineThorax space wrapping outside collar rim & onto upper chest
+  // Drape path in spineThorax space wrapping outside collar rim & onto fuller upper chest
   const thinCurve = new THREE.CatmullRomCurve3(
     [
-      new THREE.Vector3(0, 0.402, -0.056),
-      new THREE.Vector3(-0.056, 0.398, -0.026),
-      new THREE.Vector3(-0.072, 0.392, 0.036),
-      new THREE.Vector3(-0.054, 0.372, 0.098),
-      new THREE.Vector3(-0.028, 0.338, 0.124),
-      new THREE.Vector3(0, 0.312, 0.134),
-      new THREE.Vector3(0.028, 0.338, 0.124),
-      new THREE.Vector3(0.054, 0.372, 0.098),
-      new THREE.Vector3(0.072, 0.392, 0.036),
-      new THREE.Vector3(0.056, 0.398, -0.026),
+      new THREE.Vector3(0, 0.404, -0.064),
+      new THREE.Vector3(-0.062, 0.400, -0.032),
+      new THREE.Vector3(-0.080, 0.394, 0.042),
+      new THREE.Vector3(-0.060, 0.374, 0.114),
+      new THREE.Vector3(-0.032, 0.340, 0.144),
+      new THREE.Vector3(0, 0.314, 0.155),
+      new THREE.Vector3(0.032, 0.340, 0.144),
+      new THREE.Vector3(0.060, 0.374, 0.114),
+      new THREE.Vector3(0.080, 0.394, 0.042),
+      new THREE.Vector3(0.062, 0.400, -0.032),
     ],
     true
   );
 
   // 1. Thin chain mesh (silver / gold)
   const thinGroup = new THREE.Group();
-  const thinGeo = track(new THREE.TubeGeometry(thinCurve, 44, 0.0026, 8, true));
+  const thinGeo = track(new THREE.TubeGeometry(thinCurve, 44, 0.0028, 8, true));
   thinGroup.add(new THREE.Mesh(thinGeo, metalMat));
 
   // 2. Heavy Cuban link chain mesh (interlocking flattened curb rings along drape path)
   const cubanGroup = new THREE.Group();
-  const cubanCoreGeo = track(new THREE.TubeGeometry(thinCurve, 40, 0.0038, 8, true));
+  const cubanCoreGeo = track(new THREE.TubeGeometry(thinCurve, 40, 0.0040, 8, true));
   cubanGroup.add(new THREE.Mesh(cubanCoreGeo, metalMat));
-  const linkGeo = track(new THREE.TorusGeometry(0.0062, 0.0026, 6, 12));
+  const linkGeo = track(new THREE.TorusGeometry(0.0066, 0.0028, 6, 12));
   const upAxis = new THREE.Vector3(0, 1, 0);
   const tangent = new THREE.Vector3();
   const linkQuat = new THREE.Quaternion();
@@ -875,21 +998,21 @@ export function buildCharacterNeckChainRig(): CharacterNeckChainRig {
 
   // 3. Ball-chain + Brushed Steel Military Dog-Tag Pendant
   const dogtagGroup = new THREE.Group();
-  const dogtagChainGeo = track(new THREE.TubeGeometry(thinCurve, 44, 0.0024, 8, true));
+  const dogtagChainGeo = track(new THREE.TubeGeometry(thinCurve, 44, 0.0025, 8, true));
   dogtagGroup.add(new THREE.Mesh(dogtagChainGeo, metalMat));
   for (let i = 0; i < 34; i++) {
     const pt = thinCurve.getPointAt(i / 34);
-    const bead = new THREE.Mesh(track(new THREE.SphereGeometry(0.0031, 6, 6)), metalMat);
+    const bead = new THREE.Mesh(track(new THREE.SphereGeometry(0.0032, 6, 6)), metalMat);
     bead.position.copy(pt);
     dogtagGroup.add(bead);
   }
   const tagBale = new THREE.Mesh(track(new THREE.TorusGeometry(0.0055, 0.0016, 6, 12)), metalMat);
-  tagBale.position.set(0, 0.304, 0.136);
+  tagBale.position.set(0, 0.306, 0.157);
   const tagPlate = new THREE.Mesh(makeRoundedBox(0.022, 0.036, 0.0038, 0.003, 1, track), metalMat);
-  tagPlate.position.set(0, 0.281, 0.141);
+  tagPlate.position.set(0, 0.283, 0.162);
   tagPlate.rotation.x = -0.22;
   const tagRim = new THREE.Mesh(makeRoundedBox(0.0245, 0.0385, 0.0026, 0.0035, 1, track), tagSilencerMat);
-  tagRim.position.set(0, 0.281, 0.1398);
+  tagRim.position.set(0, 0.283, 0.1608);
   tagRim.rotation.x = -0.22;
   dogtagGroup.add(tagBale, tagRim, tagPlate);
 

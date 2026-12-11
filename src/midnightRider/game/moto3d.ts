@@ -355,6 +355,28 @@ export function buildDetailedSuperbike3D(
     return track(g);
   };
 
+  /**
+   * Spherical bulging muscular x1.5 bicep/tricep upper-arm mesh (`y = 0` to `y = +length`).
+   */
+  const getRoundBicepGeo = (length: number, sx = 1.08, sz = 1.14, segs = 22) => {
+    const pts = [
+      new THREE.Vector2(0.0001, -0.016),
+      new THREE.Vector2(0.056, -0.004),
+      new THREE.Vector2(0.072, length * 0.1),
+      new THREE.Vector2(0.094, length * 0.28),
+      new THREE.Vector2(0.108, length * 0.48),
+      new THREE.Vector2(0.102, length * 0.68),
+      new THREE.Vector2(0.08, length * 0.84),
+      new THREE.Vector2(0.062, length * 0.94),
+      new THREE.Vector2(0.048, length + 0.004),
+      new THREE.Vector2(0.0001, length + 0.016),
+    ];
+    const g = new THREE.LatheGeometry(pts, segs);
+    g.scale(sx, 1, sz);
+    g.computeVertexNormals();
+    return track(g);
+  };
+
   const getCyl = (rTop: number, rBot: number, h: number, seg = 14) =>
     track(new THREE.CylinderGeometry(rTop, rBot, h, seg));
 
@@ -1140,16 +1162,16 @@ export function buildDetailedSuperbike3D(
 
   const torsoLathePts = [
     new THREE.Vector2(0.001, -0.04),
-    new THREE.Vector2(0.15, 0.0),
-    new THREE.Vector2(0.162, 0.09),
-    new THREE.Vector2(0.188, 0.2),
-    new THREE.Vector2(0.214, 0.31),
-    new THREE.Vector2(0.198, 0.39),
-    new THREE.Vector2(0.118, 0.44),
+    new THREE.Vector2(0.156, 0.0),
+    new THREE.Vector2(0.172, 0.09),
+    new THREE.Vector2(0.202, 0.2),
+    new THREE.Vector2(0.23, 0.31),
+    new THREE.Vector2(0.212, 0.39),
+    new THREE.Vector2(0.125, 0.44),
     new THREE.Vector2(0.001, 0.46),
   ];
   const sculptedTorsoGeo = track(new THREE.LatheGeometry(torsoLathePts, 24));
-  sculptedTorsoGeo.scale(1.12, 1.0, 0.78);
+  sculptedTorsoGeo.scale(1.16, 1.0, 0.82);
   sculptedTorsoGeo.computeVertexNormals();
 
   const torsoBreathingGroup = new THREE.Group();
@@ -1177,7 +1199,7 @@ export function buildDetailedSuperbike3D(
         ? suitWhitePipingMat
         : suitFlexRibMat;
     addBikePart(
-      getSphere(0.142, 1.06, 0.14, 0.66, 16, 10),
+      getSphere(0.149, 1.08, 0.14, 0.69, 16, 10),
       ribMat,
       0,
       0.068 + prog * 0.78,
@@ -1193,11 +1215,11 @@ export function buildDetailedSuperbike3D(
   for (const side of [-1, 1]) {
     // Dynamic Crimson-Red Upper Trapezius / Clavicle Yoke sweeping from neck to shoulders (visible front & back!)
     addBikePart(
-      getSphere(0.132, 1.22, 0.56, 0.88, 18, 14),
+      getSphere(0.138, 1.24, 0.58, 0.9, 18, 14),
       suitCrimsonMat,
-      side * 0.115,
-      0.322,
-      0.218,
+      side * 0.124,
+      0.324,
+      0.226,
       0.62,
       side * 0.12,
       -side * 0.24,
@@ -1205,11 +1227,11 @@ export function buildDetailedSuperbike3D(
     );
     // Crisp Ice-White 3D Relief Piping bordering the lower edge of the crimson yoke
     addBikePart(
-      getCapsule(0.011, 0.165, 1, 1, 0.85, 6, 12),
+      getCapsule(0.011, 0.172, 1, 1, 0.85, 6, 12),
       suitWhitePipingMat,
-      side * 0.118,
-      0.278,
-      0.162,
+      side * 0.126,
+      0.28,
+      0.17,
       0.62,
       side * 0.22,
       Math.PI * 0.36 * side,
@@ -1218,11 +1240,11 @@ export function buildDetailedSuperbike3D(
 
     // 3K Carbon Pectoral / Chest Armor Plate
     addBikePart(
-      getSphere(0.116, 1.05, 0.9, 0.58, 18, 14),
+      getSphere(0.124, 1.06, 0.92, 0.6, 18, 14),
       riderCarbonArmorMat,
-      side * 0.092,
+      side * 0.098,
       0.228,
-      0.258,
+      0.27,
       0.62,
       side * 0.16,
       -side * 0.1,
@@ -1231,22 +1253,22 @@ export function buildDetailedSuperbike3D(
 
     // Sharp White & Crimson Factory Logo Chevron across upper pectoral chest!
     addBikePart(
-      getCapsule(0.0095, 0.095, 1, 1, 0.75, 5, 10),
+      getCapsule(0.0095, 0.098, 1, 1, 0.75, 5, 10),
       suitWhitePipingMat,
-      side * 0.078,
+      side * 0.084,
       0.268,
-      0.292,
+      0.306,
       0.62,
       side * 0.14,
       side * 1.18,
       torsoBreathingGroup
     );
     addBikePart(
-      getCapsule(0.0085, 0.082, 1, 1, 0.75, 5, 10),
+      getCapsule(0.0085, 0.084, 1, 1, 0.75, 5, 10),
       suitCrimsonMat,
-      side * 0.078,
+      side * 0.084,
       0.246,
-      0.282,
+      0.296,
       0.62,
       side * 0.14,
       side * 1.18,
@@ -1255,22 +1277,22 @@ export function buildDetailedSuperbike3D(
 
     // Crimson-Red V-Tapered Lateral Ribcage Slash + Crisp Ice-White 3D Piping Welts
     addBikePart(
-      getCapsule(0.03, 0.205, 0.72, 1.0, 0.88, 6, 12),
+      getCapsule(0.032, 0.21, 0.72, 1.0, 0.88, 6, 12),
       suitCrimsonMat,
-      side * 0.192,
+      side * 0.208,
       0.215,
-      0.162,
+      0.17,
       0.62,
       0,
       -side * 0.18,
       torsoBreathingGroup
     );
     addBikePart(
-      getCapsule(0.011, 0.215, 0.85, 1.0, 0.9, 6, 10),
+      getCapsule(0.011, 0.22, 0.85, 1.0, 0.9, 6, 10),
       suitWhitePipingMat,
-      side * 0.208,
+      side * 0.224,
       0.218,
-      0.148,
+      0.156,
       0.62,
       0,
       -side * 0.18,
@@ -1284,7 +1306,7 @@ export function buildDetailedSuperbike3D(
     brushedTitaniumMat,
     0,
     0.228,
-    0.288,
+    0.302,
     0.62,
     0,
     0,
@@ -1294,33 +1316,33 @@ export function buildDetailedSuperbike3D(
   // Tri-Layer MotoGP Dorsal Aerodynamic Speed Hump:
   // Crimson Lateral Aero Wings + Crisp White Border Welt + Glossy 3K Carbon Center Spine + White Dorsal Chevron!
   addBikePart(
-    getSphere(0.16, 0.92, 1.38, 0.64, 20, 16),
+    getSphere(0.165, 0.94, 1.38, 0.64, 20, 16),
     suitCrimsonMat,
     0,
     0.322,
-    0.126,
+    0.114,
     0.66,
     0,
     0,
     torsoBreathingGroup
   );
   addBikePart(
-    getSphere(0.146, 0.72, 1.34, 0.62, 18, 14),
+    getSphere(0.15, 0.74, 1.34, 0.62, 18, 14),
     suitWhitePipingMat,
     0,
     0.324,
-    0.116,
+    0.104,
     0.66,
     0,
     0,
     torsoBreathingGroup
   );
   addBikePart(
-    getSphere(0.136, 0.56, 1.28, 0.58, 18, 14),
+    getSphere(0.14, 0.58, 1.28, 0.58, 18, 14),
     riderCarbonArmorMat,
     0,
     0.326,
-    0.106,
+    0.094,
     0.66,
     0,
     0,
@@ -1333,7 +1355,7 @@ export function buildDetailedSuperbike3D(
       suitWhitePipingMat,
       cSide * 0.032,
       0.345,
-      0.082,
+      0.07,
       0.66,
       0,
       cSide * 0.78,
@@ -1874,13 +1896,13 @@ export function buildDetailedSuperbike3D(
   }
   const armRigs: IkArmRig[] = [];
 
-  const upperArmLimbGeo = getBoneLimbGeo(0.068, 0.063, 0.054, UPPER_ARM_LEN, 0.98, 1.06, 20);
-  const forearmLimbGeo = getBoneLimbGeo(0.056, 0.052, 0.044, FOREARM_LEN, 0.98, 1.05, 20);
+  const upperArmLimbGeo = getRoundBicepGeo(UPPER_ARM_LEN, 1.08, 1.14, 22);
+  const forearmLimbGeo = getBoneLimbGeo(0.064, 0.06, 0.049, FOREARM_LEN, 1.02, 1.08, 20);
 
   for (const side of [-1, 1] as Array<-1 | 1>) {
     // 1. Coaxial Clip-On Bar & Grip Assembly inside `steerBarGroup`
     const clipOnSideGroup = new THREE.Group();
-    clipOnSideGroup.position.set(side * 0.148, 0.006, -0.006);
+    clipOnSideGroup.position.set(side * 0.16, 0.006, -0.006);
     clipOnSideGroup.rotation.set(0.12, side * 0.26, -side * 0.16);
     steerBarGroup.add(clipOnSideGroup);
 
@@ -1932,6 +1954,7 @@ export function buildDetailedSuperbike3D(
     // 2. Sculpted 5-Finger MotoGP Glove (Black Leather + 3K Carbon Knuckles + Crimson & White Trim)
     const handTwistGroup = new THREE.Group();
     handTwistGroup.position.set(side * 0.104, 0, 0);
+    handTwistGroup.scale.setScalar(1.1);
     clipOnSideGroup.add(handTwistGroup);
 
     addBikePart(
@@ -2044,40 +2067,40 @@ export function buildDetailedSuperbike3D(
       );
     }
 
-    // Inner 2 Fingers (Index & Middle) resting over CNC Lever with crimson/white racing phalanx accents!
+    // Inner 2 Fingers (Index & Middle) curled cleanly over grip/lever with compact crimson/white trim
     const reachFingersGroup = new THREE.Group();
-    reachFingersGroup.position.set(-side * 0.019, 0.024, 0.02);
+    reachFingersGroup.position.set(-side * 0.019, 0.022, 0.016);
     handTwistGroup.add(reachFingersGroup);
-    for (const fxOff of [-0.0095, 0.0095]) {
+    for (const fxOff of [-0.009, 0.009]) {
       addBikePart(
-        getCapsule(0.0086, 0.028, 1, 1, 1, 5, 10),
+        getCapsule(0.0086, 0.022, 1, 1, 1, 5, 10),
         suitCrimsonMat,
         fxOff,
-        -0.006,
-        0.016,
-        1.28,
+        -0.004,
+        0.012,
+        1.42,
         0,
         0,
         reachFingersGroup
       );
       addBikePart(
-        getSphere(0.0065, 1.0, 0.65, 1.3, 8, 6),
+        getSphere(0.0065, 1.0, 0.65, 1.2, 8, 6),
         suitWhitePipingMat,
         fxOff,
-        -0.006,
-        0.026,
+        -0.005,
+        0.021,
         0,
         0,
         0,
         reachFingersGroup
       );
       addBikePart(
-        getCapsule(0.0076, 0.022, 1, 1, 1, 5, 10),
+        getCapsule(0.0076, 0.020, 1, 1, 1, 5, 10),
         gloveMat,
         fxOff,
-        -0.018,
-        0.036,
-        0.85,
+        -0.02,
+        0.02,
+        0.24,
         0,
         0,
         reachFingersGroup
@@ -2108,13 +2131,13 @@ export function buildDetailedSuperbike3D(
       handTwistGroup
     );
 
-    const wristLocalOffset = new THREE.Vector3(-side * 0.004, 0.016, -0.048);
+    const wristLocalOffset = new THREE.Vector3(-side * 0.0044, 0.0176, -0.0528);
     addBikePart(
       getSphere(0.044, 1.02, 0.88, 1.05, 14, 10),
       gloveMat,
-      wristLocalOffset.x,
-      wristLocalOffset.y,
-      wristLocalOffset.z,
+      -side * 0.004,
+      0.016,
+      -0.048,
       0,
       0,
       0,
@@ -2127,7 +2150,7 @@ export function buildDetailedSuperbike3D(
 
     // Deltoid Crimson Leather Base + White Relief Seam Ring + 3K Carbon Pad + Brushed Titanium Shoulder Cup!
     addBikePart(
-      getSphere(0.088, 1.04, 1.08, 1.04, 18, 14),
+      getSphere(0.098, 1.06, 1.08, 1.06, 18, 14),
       suitCrimsonMat,
       0,
       0.024,
@@ -2138,47 +2161,47 @@ export function buildDetailedSuperbike3D(
       upperArmGroup
     );
     addBikePart(
-      getSphere(0.081, 1.05, 0.92, 1.08, 16, 12),
+      getSphere(0.09, 1.06, 0.94, 1.08, 16, 12),
       suitWhitePipingMat,
       0,
       0.032,
-      0.024,
+      0.026,
       -0.18,
       0,
       0,
       upperArmGroup
     );
     addBikePart(
-      getSphere(0.076, 1.02, 0.88, 1.04, 16, 12),
+      getSphere(0.084, 1.04, 0.9, 1.04, 16, 12),
       riderCarbonArmorMat,
       0,
       0.034,
-      0.032,
+      0.034,
       -0.18,
       0,
       0,
       upperArmGroup
     );
     addBikePart(
-      getSphere(0.046, 0.84, 0.92, 0.7, 14, 10),
+      getSphere(0.05, 0.86, 0.94, 0.72, 14, 10),
       brushedTitaniumMat,
       0,
       0.04,
-      0.068,
+      0.074,
       -0.18,
       0,
       0,
       upperArmGroup
     );
 
-    // Muscular Black Leather Bicep/Tricep Shaft + Crimson Outer Bicep Panel + Twin White 3D Relief Piping Welts!
+    // Muscular Black Leather Round x1.5 Bicep/Tricep Shaft + Outer Crimson Panel + White Piping
     addBikePart(upperArmLimbGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, upperArmGroup);
     addBikePart(
-      getCapsule(0.025, UPPER_ARM_LEN * 0.56, 0.95, 1.0, 0.72, 6, 12),
+      getCapsule(0.028, UPPER_ARM_LEN * 0.52, 1.0, 1.0, 0.82, 6, 12),
       suitCrimsonMat,
       0,
-      UPPER_ARM_LEN * 0.52,
-      0.046,
+      UPPER_ARM_LEN * 0.5,
+      0.094,
       0,
       0,
       0,
@@ -2186,11 +2209,11 @@ export function buildDetailedSuperbike3D(
     );
     for (const pSide of [-1, 1]) {
       addBikePart(
-        getCapsule(0.0085, UPPER_ARM_LEN * 0.58, 0.8, 1.0, 0.85, 5, 10),
+        getCapsule(0.0085, UPPER_ARM_LEN * 0.54, 0.8, 1.0, 0.85, 5, 10),
         suitWhitePipingMat,
-        pSide * 0.026,
-        UPPER_ARM_LEN * 0.52,
-        0.048,
+        pSide * 0.036,
+        UPPER_ARM_LEN * 0.5,
+        0.096,
         0,
         0,
         0,
@@ -2204,7 +2227,7 @@ export function buildDetailedSuperbike3D(
 
     // Ribbed Elbow Accordion Bellows + Crimson Slider Base + Brushed Titanium MotoGP Elbow Puck!
     addBikePart(
-      getSphere(0.06, 1.0, 1.06, 1.04, 16, 12),
+      getSphere(0.068, 1.02, 1.06, 1.05, 16, 12),
       suitSmoothBlackMat,
       0,
       0,
@@ -2216,11 +2239,11 @@ export function buildDetailedSuperbike3D(
     );
     for (let er = -1; er <= 1; er++) {
       addBikePart(
-        getSphere(0.056, 1.02, 0.16, 0.96, 12, 8),
+        getSphere(0.063, 1.02, 0.16, 0.98, 12, 8),
         er === 0 ? suitWhitePipingMat : suitFlexRibMat,
         0,
         0.028 + er * 0.016,
-        0.01,
+        0.012,
         0,
         0,
         0,
@@ -2228,22 +2251,22 @@ export function buildDetailedSuperbike3D(
       );
     }
     addBikePart(
-      getSphere(0.05, 0.9, 1.32, 0.72, 14, 10),
+      getSphere(0.056, 0.92, 1.32, 0.74, 14, 10),
       suitCrimsonMat,
       0,
       0.012,
-      0.036,
+      0.042,
       0,
       0,
       0,
       forearmGroup
     );
     addBikePart(
-      getSphere(0.042, 0.82, 1.2, 0.68, 14, 10),
+      getSphere(0.047, 0.84, 1.2, 0.7, 14, 10),
       brushedTitaniumMat,
       0,
       0.012,
-      0.048,
+      0.055,
       0,
       0,
       0,
@@ -2253,11 +2276,11 @@ export function buildDetailedSuperbike3D(
     // Muscular Black Leather Forearm Shaft + 3K Carbon Dorsal Forearm Shield + Crimson & White Flared Gauntlet Cuff!
     addBikePart(forearmLimbGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, forearmGroup);
     addBikePart(
-      getCapsule(0.024, FOREARM_LEN * 0.46, 0.98, 1.0, 0.62, 6, 12),
+      getCapsule(0.027, FOREARM_LEN * 0.46, 1.0, 1.0, 0.64, 6, 12),
       riderCarbonArmorMat,
       0,
       FOREARM_LEN * 0.44,
-      0.044,
+      0.052,
       0,
       0,
       0,
@@ -2265,7 +2288,7 @@ export function buildDetailedSuperbike3D(
     );
     // Flared Two-Tone Gauntlet Cuff (Crimson outer cuff + 3K Carbon shield + Crisp White Wrist Strap!)
     addBikePart(
-      getTaperedLimb(0.048, 0.056, 0.059, 0.115, 1.06, 1.04, 16),
+      getTaperedLimb(0.055, 0.063, 0.066, 0.115, 1.08, 1.06, 16),
       suitCrimsonMat,
       0,
       FOREARM_LEN - 0.062,
@@ -2276,29 +2299,29 @@ export function buildDetailedSuperbike3D(
       forearmGroup
     );
     addBikePart(
-      getCapsule(0.022, 0.055, 1.05, 1.0, 0.55, 5, 10),
+      getCapsule(0.024, 0.055, 1.05, 1.0, 0.56, 5, 10),
       riderCarbonArmorMat,
       0,
       FOREARM_LEN - 0.062,
-      0.044,
+      0.05,
       0,
       0,
       0,
       forearmGroup
     );
     addBikePart(
-      getSphere(0.021, 0.85, 1.25, 0.68, 12, 10),
+      getSphere(0.023, 0.88, 1.25, 0.7, 12, 10),
       brushedTitaniumMat,
-      side * 0.024,
+      side * 0.027,
       FOREARM_LEN - 0.048,
-      0.044,
+      0.05,
       0,
       0,
       0,
       forearmGroup
     );
     addBikePart(
-      track(new THREE.TorusGeometry(0.048, 0.0068, 8, 18)),
+      track(new THREE.TorusGeometry(0.054, 0.0072, 8, 18)),
       suitWhitePipingMat,
       0,
       FOREARM_LEN - 0.012,
@@ -2311,7 +2334,7 @@ export function buildDetailedSuperbike3D(
 
     armRigs.push({
       side,
-      shoulderLocal: new THREE.Vector3(side * 0.215, 0.325, 0.235),
+      shoulderLocal: new THREE.Vector3(side * 0.232, 0.328, 0.238),
       clipOnSideGroup,
       handTwistGroup,
       wristLocalOffset,
@@ -2351,112 +2374,146 @@ export function buildDetailedSuperbike3D(
     bootGroup.rotation.set(0.11, side * 0.045, 0);
     bikeCore.add(bootGroup);
 
-    // Split Racing Sole: (a) Sculpted Heel Block with physical step locked right behind knurled footpeg
-    addBikePart(
-      getRoundedBox(0.082, 0.024, 0.078, 0.006, 2),
-      rubberGripMat,
-      0,
-      0.012,
-      -0.057,
-      0,
-      0,
-      0,
-      bootGroup
-    );
-    // (b) Arched Midfoot Shank & +46% Extended Forefoot Racing Sole reaching forward over shift/brake pedal
-    addBikePart(
-      getRoundedBox(0.086, 0.015, 0.204, 0.007, 3),
-      rubberGripMat,
-      0,
-      0.009,
-      0.108,
-      0.02,
-      0,
-      0,
-      bootGroup
-    );
-    // Midfoot & Instep Dorsal Arch rising anatomically from tarsals to ankle joint
-    addBikePart(
-      getCapsule(0.044, 0.118, 0.98, 0.86, 1.0, 8, 16),
-      bootMat,
-      0,
-      0.044,
-      0.026,
-      Math.PI * 0.5 + 0.2,
-      0,
-      0,
-      bootGroup
-    );
-    // Elongated Low-Profile Forefoot Metatarsal Shell & Aerodynamic Toe Box (reaches z_local = +0.214m)
-    addBikePart(
-      getCapsule(0.041, 0.132, 1.02, 0.66, 1.0, 8, 16),
-      bootMat,
-      0,
-      0.029,
-      0.122,
-      Math.PI * 0.5 + 0.04,
-      0,
-      0,
-      bootGroup
-    );
-    // 4-Ribbed Accordion Instep Flex Bellows (`Гофра подъема стопы`) for natural gear-shift dorsiflexion
-    for (let ib = 0; ib < 4; ib++) {
-      const ibMat =
-        ib === 1 ? suitWhitePipingMat : ib === 2 ? suitCrimsonMat : suitFlexRibMat;
+    // Split Brutal Commando Racing Sole: Deep Heel/Forefoot Tread Lugs + Thick Heel + Arch Bridge + Compact Forefoot
+    for (const lugZ of [-0.062, -0.038, 0.028, 0.054, 0.078]) {
       addBikePart(
-        getSphere(0.041, 0.94, 0.18, 0.62, 12, 8),
-        ibMat,
+        getRoundedBox(lugZ > 0 ? 0.098 : 0.094, 0.011, 0.015, 0.003, 1),
+        rubberGripMat,
         0,
-        0.068 - ib * 0.006,
-        0.024 + ib * 0.016,
-        0.48,
+        0.0055,
+        lugZ,
+        0,
         0,
         0,
         bootGroup
       );
     }
-    // Crimson-Red Lateral Speed Slash + Crisp Ice-White 3D Piping Welt along extended boot flank
     addBikePart(
-      getCapsule(0.016, 0.125, 0.52, 1.0, 0.95, 6, 10),
-      suitCrimsonMat,
-      side * 0.036,
-      0.038,
-      0.056,
-      Math.PI * 0.5 + 0.12,
+      getRoundedBox(0.096, 0.030, 0.060, 0.006, 2),
+      rubberGripMat,
+      0,
+      0.023,
+      -0.048,
+      0,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getCapsule(0.0065, 0.142, 1, 1, 1, 5, 8),
-      suitWhitePipingMat,
-      side * 0.041,
-      0.045,
-      0.064,
-      Math.PI * 0.5 + 0.12,
+      getRoundedBox(0.072, 0.016, 0.042, 0.004, 1),
+      rubberGripMat,
       0,
+      0.028,
+      -0.004,
       0,
-      bootGroup
-    );
-    // Textured 3K Carbon Gear-Shifter Pad (`Накладка лапки КПП`) over distal metatarsals
-    addBikePart(
-      getRoundedBox(0.074, 0.013, 0.068, 0.005, 2),
-      riderCarbonArmorMat,
-      0,
-      0.044,
-      0.152,
-      0.14,
       0,
       0,
       bootGroup
     );
-    // External Crimson-Red Heel Counter Cup + 3K Carbon Achilles Spine Guard
     addBikePart(
-      getSphere(0.049, 1.02, 0.98, 1.12, 14, 12),
-      suitCrimsonMat,
+      getRoundedBox(0.100, 0.022, 0.078, 0.006, 2),
+      rubberGripMat,
+      0,
+      0.019,
+      0.054,
+      0.02,
+      0,
+      0,
+      bootGroup
+    );
+    addBikePart(
+      getRoundedBox(0.092, 0.018, 0.028, 0.005, 2),
+      rubberGripMat,
+      0,
+      0.022,
+      0.084,
+      0.12,
+      0,
+      0,
+      bootGroup
+    );
+    // Pronounced High Sculpted Instep Arch rising steeply to tall ankle cuff
+    addBikePart(
+      getCapsule(0.046, 0.064, 0.98, 0.92, 0.90, 8, 16),
+      bootMat,
+      0,
+      0.076,
+      0.012,
+      Math.PI * 0.5 + 0.46,
+      0,
+      0,
+      bootGroup
+    );
+    // Short, Wide & Chunky Armored Toe Box
+    addBikePart(
+      getSphere(0.047, 1.08, 0.78, 1.02, 16, 12),
+      bootMat,
       0,
       0.046,
-      -0.056,
+      0.062,
+      0,
+      0,
+      0,
+      bootGroup
+    );
+    // 4-Ribbed Accordion Instep Flex Bellows (`Гофра подъема стопы`)
+    for (let ib = 0; ib < 4; ib++) {
+      const ibMat =
+        ib === 1 ? suitWhitePipingMat : ib === 2 ? suitCrimsonMat : suitFlexRibMat;
+      addBikePart(
+        getSphere(0.044, 0.98, 0.2, 0.64, 12, 8),
+        ibMat,
+        0,
+        0.082 - ib * 0.007,
+        0.008 + ib * 0.011,
+        0.58,
+        0,
+        0,
+        bootGroup
+      );
+    }
+    // Crimson-Red Lateral Speed Slash + Crisp Ice-White 3D Piping Welt along shorter chunky flank
+    addBikePart(
+      getCapsule(0.017, 0.076, 0.55, 1.0, 0.95, 6, 10),
+      suitCrimsonMat,
+      side * 0.040,
+      0.052,
+      0.026,
+      Math.PI * 0.5 + 0.24,
+      0,
+      0,
+      bootGroup
+    );
+    addBikePart(
+      getCapsule(0.007, 0.086, 1, 1, 1, 5, 8),
+      suitWhitePipingMat,
+      side * 0.046,
+      0.060,
+      0.030,
+      Math.PI * 0.5 + 0.24,
+      0,
+      0,
+      bootGroup
+    );
+    // Textured 3K Carbon Gear-Shifter Pad over compact toe vamp
+    addBikePart(
+      getRoundedBox(0.078, 0.014, 0.048, 0.005, 2),
+      riderCarbonArmorMat,
+      0,
+      0.058,
+      0.070,
+      0.16,
+      0,
+      0,
+      bootGroup
+    );
+    // External Crimson-Red Heel Counter Cup + 3K Carbon Heel Armor Guard
+    addBikePart(
+      getSphere(0.052, 1.04, 1.04, 1.04, 14, 12),
+      suitCrimsonMat,
+      0,
+      0.058,
+      -0.046,
       0,
       0,
       0,
@@ -2464,41 +2521,41 @@ export function buildDetailedSuperbike3D(
     );
     // Hinged Biomechanical 3K Carbon Ankle Torsion Brace + Brushed Titanium Lateral Malleolus Pivot Disc
     addBikePart(
-      getTaperedLimb(0.054, 0.052, 0.048, 0.108, 1.0, 1.08, 16),
+      getTaperedLimb(0.060, 0.057, 0.053, 0.125, 1.0, 1.08, 16),
       riderCarbonArmorMat,
       0,
-      0.088,
-      -0.028,
+      0.104,
+      -0.026,
       -0.22,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getSphere(0.022, 0.62, 1.0, 1.0, 10, 8),
+      getSphere(0.024, 0.62, 1.0, 1.0, 10, 8),
       brushedTitaniumMat,
-      side * 0.049,
-      0.07,
-      -0.028,
+      side * 0.054,
+      0.086,
+      -0.026,
       0,
       0,
       0,
       bootGroup
     );
-    // Forward Replaceable Brushed Titanium Outer Toe Slider Spark Puck at extended toe tip
+    // Compact Brushed Titanium Outer Toe Slider Puck
     addBikePart(
-      getSphere(0.029, 0.68, 0.6, 1.62, 12, 10),
+      getSphere(0.027, 0.68, 0.62, 1.32, 12, 10),
       brushedTitaniumMat,
-      side * 0.042,
-      0.024,
-      0.172,
+      side * 0.045,
+      0.034,
+      0.088,
       0,
       side * 0.2,
       0,
       bootGroup
     );
 
-    const ankleLocalOffset = new THREE.Vector3(0, 0.086, -0.028);
+    const ankleLocalOffset = new THREE.Vector3(0, 0.104, -0.026);
 
     // 2. Analytical IK Muscular Thigh Group (`hipPos` -> `kneePos`, local +Y = bone axis, +Z = front/outer quad)
     const thighGroup = new THREE.Group();
@@ -2662,12 +2719,12 @@ export function buildDetailedSuperbike3D(
       0,
       shinGroup
     );
-    // Crimson-Red Hinged Upper Boot Over-Cuff Collar + Crisp White Top Rim
+    // Tall Brutal Armored MotoGP Boot Over-Cuff Shaft + Dual Ratchet Buckles + Carbon Shin Plate
     addBikePart(
-      getTaperedLimb(0.06, 0.057, 0.053, 0.13, 0.98, 1.08, 16),
-      suitCrimsonMat,
+      getTaperedLimb(0.068, 0.064, 0.058, 0.228, 0.98, 1.08, 16),
+      bootMat,
       0,
-      SHIN_LEN - 0.068,
+      SHIN_LEN - 0.228,
       0.004,
       0,
       0,
@@ -2675,12 +2732,89 @@ export function buildDetailedSuperbike3D(
       shinGroup
     );
     addBikePart(
-      track(new THREE.TorusGeometry(0.058, 0.0065, 8, 18)),
-      suitWhitePipingMat,
+      track(new THREE.TorusGeometry(0.066, 0.011, 8, 18)),
+      bootMat,
       0,
-      SHIN_LEN - 0.128,
+      SHIN_LEN - 0.226,
       0.004,
       Math.PI * 0.5,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      track(new THREE.TorusGeometry(0.068, 0.006, 8, 18)),
+      suitWhitePipingMat,
+      0,
+      SHIN_LEN - 0.229,
+      0.004,
+      Math.PI * 0.5,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.078, 0.145, 0.025, 0.007, 2),
+      riderCarbonArmorMat,
+      0,
+      SHIN_LEN - 0.152,
+      0.056,
+      0.06,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.046, 0.095, 0.014, 0.004, 1),
+      suitCrimsonMat,
+      0,
+      SHIN_LEN - 0.155,
+      0.065,
+      0.06,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.124, 0.022, 0.118, 0.006, 2),
+      riderCarbonArmorMat,
+      0,
+      SHIN_LEN - 0.104,
+      0.004,
+      0,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.126, 0.022, 0.120, 0.006, 2),
+      riderCarbonArmorMat,
+      0,
+      SHIN_LEN - 0.178,
+      0.004,
+      0,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.016, 0.028, 0.036, 0.004, 1),
+      brushedTitaniumMat,
+      side * 0.064,
+      SHIN_LEN - 0.104,
+      0.008,
+      0,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.016, 0.028, 0.036, 0.004, 1),
+      brushedTitaniumMat,
+      side * 0.065,
+      SHIN_LEN - 0.178,
+      0.008,
+      0,
       0,
       0,
       shinGroup
@@ -2788,6 +2922,7 @@ export function buildDetailedSuperbike3D(
   let smoothThrottle = 0;
   let smoothBrake = 0;
   let smoothClutch = 0;
+  let smoothStopPlant = 0;
 
   const solveAllRiderLimbs = (steerAngle: number, speedAbs: number, timeSec: number, dt: number) => {
     riderPelvisGroup.updateMatrix();
@@ -2826,12 +2961,13 @@ export function buildDetailedSuperbike3D(
         .applyMatrix4(arm.clipOnSideGroup.matrix)
         .applyMatrix4(steerBarGroup.matrix);
 
-      const insideFactor = clamp(steerAngle * s * 2.2, -1, 1);
+      const insideFactor = clamp(steerAngle * s * 2.45, -1, 1);
       const insideDrop = Math.max(0, insideFactor);
+      const brakeStraighten = smoothBrake * 0.08;
       _elbowPole.set(
-        s * (0.4 + insideDrop * 0.07) + steerAngle * 0.08,
-        1.03 - smoothTuck * 0.18 - insideDrop * 0.09 + roadMicroBuzz,
-        0.28 + smoothTuck * 0.06
+        s * (0.495 + insideDrop * 0.12 - brakeStraighten * 0.4) + steerAngle * 0.12,
+        1.03 - smoothTuck * 0.22 - insideDrop * 0.13 + brakeStraighten + roadMicroBuzz,
+        0.28 + smoothTuck * 0.09 - brakeStraighten * 0.3
       );
 
       solveTwoBoneIK(
@@ -2860,20 +2996,26 @@ export function buildDetailedSuperbike3D(
       );
     }
 
-    // 2. Solve Exact 2-Bone IK for Left & Right Legs (Zero-Intersection Outer-Surface Corridor!)
+    // 2. Solve Exact 2-Bone IK for Left & Right Legs (Apex Knee-Out Hang-Off + Stationary Left Foot Plant!)
     for (let i = 0; i < legRigs.length; i++) {
       const leg = legRigs[i];
       const s = leg.side;
 
       const footActuation = s === 1 ? smoothClutch * 0.16 : smoothBrake * 0.12;
-      leg.bootGroup.rotation.x = 0.14 + footActuation;
+      const isPlantLeg = s === 1 ? smoothStopPlant : 0;
+      leg.bootGroup.position.set(
+        s * (0.266 + isPlantLeg * 0.125),
+        0.45 - isPlantLeg * 0.28,
+        -0.105 + isPlantLeg * 0.14
+      );
+      leg.bootGroup.rotation.x = THREE.MathUtils.lerp(0.14 + footActuation, 0.02, isPlantLeg);
 
-      const targetInsideOpen = Math.max(0, steerAngle * s);
+      const targetInsideOpen = Math.max(0, steerAngle * s) * (1 - isPlantLeg * 0.8);
       leg.smoothInsideOpen =
         dt > 0
           ? THREE.MathUtils.damp(leg.smoothInsideOpen, targetInsideOpen, 12, dt)
           : targetInsideOpen;
-      leg.bootGroup.rotation.y = s * (0.06 + leg.smoothInsideOpen * 0.28);
+      leg.bootGroup.rotation.y = s * (0.06 + leg.smoothInsideOpen * 0.34 + isPlantLeg * 0.18);
       leg.bootGroup.updateMatrix();
 
       _hipPos.copy(leg.hipLocal).applyMatrix4(riderPelvisGroup.matrix);
@@ -2885,12 +3027,12 @@ export function buildDetailedSuperbike3D(
       }
 
       const openAmt = leg.smoothInsideOpen;
-      const rawPoleOut = 0.344 + openAmt * 0.42 + s * steerAngle * 0.04;
-      const safePoleOut = Math.max(0.342, rawPoleOut);
+      const rawPoleOut = 0.348 + openAmt * 0.54 + s * steerAngle * 0.05 + isPlantLeg * 0.12;
+      const safePoleOut = Math.max(0.344, rawPoleOut);
       _kneePole.set(
         s * safePoleOut,
-        0.795 - openAmt * 0.16,
-        0.34 - openAmt * 0.09
+        0.795 - openAmt * 0.24 - isPlantLeg * 0.22,
+        0.34 - openAmt * 0.12 + isPlantLeg * 0.14
       );
 
       solveTwoBoneIK(
@@ -2986,16 +3128,21 @@ export function buildDetailedSuperbike3D(
         1 + breathWave * 0.016
       );
 
+      const targetStopPlant = riderMounted && speedAbs < 3.5 && altitudeMeters < 0.05 ? 1 : 0;
+      smoothStopPlant =
+        dt > 0 ? THREE.MathUtils.damp(smoothStopPlant, targetStopPlant, 10, dt) : targetStopPlant;
+
       const targetTuck =
-        clamp((speedAbs - 68) / 165, 0, 1) * 0.14 +
-        (isBoosting ? 0.08 : 0) +
-        smoothThrottle * 0.03 -
-        smoothBrake * 0.11 -
-        wheelieAngle * 0.2;
+        clamp((speedAbs - 55) / 150, 0, 1) * 0.22 +
+        (isBoosting ? 0.12 : 0) +
+        smoothThrottle * 0.045 -
+        smoothBrake * 0.15 -
+        smoothStopPlant * 0.06 -
+        wheelieAngle * 0.24;
       smoothTuck = THREE.MathUtils.damp(smoothTuck, targetTuck, 10, dt);
 
-      const targetShiftX = steerAngle * 0.135;
-      const targetPelvisRoll = steerAngle * 0.14;
+      const targetShiftX = steerAngle * 0.21 + smoothStopPlant * 0.03;
+      const targetPelvisRoll = steerAngle * 0.22;
       riderPelvisGroup.position.x = THREE.MathUtils.damp(
         riderPelvisGroup.position.x,
         targetShiftX,
@@ -3009,37 +3156,43 @@ export function buildDetailedSuperbike3D(
         dt
       );
 
+      riderTorsoGroup.position.x = THREE.MathUtils.damp(
+        riderTorsoGroup.position.x,
+        steerAngle * 0.045,
+        12,
+        dt
+      );
       riderTorsoGroup.rotation.x = smoothTuck;
       riderTorsoGroup.rotation.z = THREE.MathUtils.damp(
         riderTorsoGroup.rotation.z,
-        steerAngle * 0.14,
+        steerAngle * 0.2,
         12,
         dt
       );
       riderTorsoGroup.rotation.y = THREE.MathUtils.damp(
         riderTorsoGroup.rotation.y,
-        -steerAngle * 0.14,
+        -steerAngle * 0.19,
         12,
         dt
       );
 
       const idleScanYaw =
         Math.abs(steerAngle) < 0.015 && speedAbs < 55
-          ? Math.sin(timeSec * 0.85) * 0.07
+          ? Math.sin(timeSec * 0.85) * 0.085
           : 0;
       helmetGroup.rotation.y = THREE.MathUtils.damp(
         helmetGroup.rotation.y,
-        -steerAngle * 0.36 + idleScanYaw,
+        -steerAngle * 0.44 + idleScanYaw,
         12,
         dt
       );
       helmetGroup.rotation.z = THREE.MathUtils.damp(
         helmetGroup.rotation.z,
-        -steerAngle * 0.26,
+        -steerAngle * 0.34,
         12,
         dt
       );
-      helmetGroup.rotation.x = -smoothTuck * 0.78 + smoothBrake * 0.06;
+      helmetGroup.rotation.x = -smoothTuck * 0.82 + smoothBrake * 0.08;
 
       if (riderMounted) {
         solveAllRiderLimbs(steerAngle, speedAbs, timeSec, dt);

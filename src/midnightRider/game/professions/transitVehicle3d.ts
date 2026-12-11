@@ -167,3 +167,86 @@ export function createTransitStopBeaconRig(): TransitStopBeaconRig {
     },
   };
 }
+
+export interface WayfinderArrowRig {
+  group: THREE.Group;
+  update: (
+    visible: boolean,
+    anchorX: number,
+    anchorY: number,
+    anchorZ: number,
+    targetX: number,
+    targetZ: number,
+    accentHex: string,
+    elapsedSec: number
+  ) => void;
+  dispose: () => void;
+}
+
+export function createWayfinderArrowRig(): WayfinderArrowRig {
+  const group = new THREE.Group();
+  group.visible = false;
+
+  const arrowShape = new THREE.Shape();
+  // Pointing along -Z once rotated -PI/2 on X
+  arrowShape.moveTo(0, 0.56);
+  arrowShape.lineTo(0.42, -0.34);
+  arrowShape.lineTo(0, -0.14);
+  arrowShape.lineTo(-0.42, -0.34);
+  arrowShape.closePath();
+
+  const extrudeGeo = new THREE.ExtrudeGeometry(arrowShape, {
+    depth: 0.1,
+    bevelEnabled: true,
+    bevelSize: 0.025,
+    bevelThickness: 0.025,
+    bevelSegments: 1,
+  });
+  extrudeGeo.rotateX(-Math.PI / 2);
+
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: '#4ade80',
+    transparent: true,
+    opacity: 0.92,
+  });
+  const arrowMesh = new THREE.Mesh(extrudeGeo, coreMat);
+  group.add(arrowMesh);
+
+  const haloRingGeo = new THREE.RingGeometry(0.5, 0.62, 24);
+  haloRingGeo.rotateX(-Math.PI / 2);
+  const haloRingMat = new THREE.MeshBasicMaterial({
+    color: '#4ade80',
+    transparent: true,
+    opacity: 0.38,
+    side: THREE.DoubleSide,
+  });
+  const haloRing = new THREE.Mesh(haloRingGeo, haloRingMat);
+  haloRing.position.y = -0.05;
+  group.add(haloRing);
+
+  return {
+    group,
+    update: (visible, anchorX, anchorY, anchorZ, targetX, targetZ, accentHex, elapsedSec) => {
+      group.visible = visible;
+      if (!visible) return;
+      const dx = targetX - anchorX;
+      const dz = targetZ - anchorZ;
+      if (dx * dx + dz * dz < 1) {
+        group.visible = false;
+        return;
+      }
+      const bob = Math.sin(elapsedSec * 4.2) * 0.07;
+      group.position.set(anchorX, anchorY + bob, anchorZ);
+      group.rotation.y = Math.atan2(-dx, -dz);
+      coreMat.color.set(accentHex || '#4ade80');
+      haloRingMat.color.set(accentHex || '#4ade80');
+      haloRing.scale.setScalar(1 + Math.sin(elapsedSec * 5.0) * 0.08);
+    },
+    dispose: () => {
+      extrudeGeo.dispose();
+      coreMat.dispose();
+      haloRingGeo.dispose();
+      haloRingMat.dispose();
+    },
+  };
+}

@@ -94,11 +94,12 @@ export function createPersonalMobilityRig(
   let suspensionYGroup: THREE.Group | null = null;
   let boardFlipGroup: THREE.Group | null = null;
   let riderGroup: THREE.Group | null = null;
-  let riderRightLeg: THREE.Group | null = null;
-  let riderLeftLeg: THREE.Group | null = null;
+  let riderHeadGroup: THREE.Group | null = null;
+  let riderRightLeg: { hip: THREE.Group; knee: THREE.Group; shoe: THREE.Group } | null = null;
+  let riderLeftLeg: { hip: THREE.Group; knee: THREE.Group; shoe: THREE.Group } | null = null;
   let riderTorso: THREE.Group | null = null;
-  let riderLeftArm: THREE.Group | null = null;
-  let riderRightArm: THREE.Group | null = null;
+  let riderLeftArm: { shoulder: THREE.Group; elbow: THREE.Group } | null = null;
+  let riderRightArm: { shoulder: THREE.Group; elbow: THREE.Group } | null = null;
   let kickstandMesh: THREE.Mesh | null = null;
 
   const box = (w: number, h: number, d: number, mat: THREE.Material) =>
@@ -139,85 +140,169 @@ export function createPersonalMobilityRig(
 
     const torso = new THREE.Group();
     torso.position.set(0, hipY, stance === 'seated_quad' ? 0.1 : 0.04);
-    const chest = box(0.38, 0.48, 0.22, jacketMat);
+    const chest = box(0.43, 0.49, 0.25, jacketMat);
     chest.position.set(0, 0.26, 0);
-    const stripe = box(0.39, 0.07, 0.23, neonMat);
+    const stripe = box(0.44, 0.07, 0.26, neonMat);
     stripe.position.set(0, 0.34, 0);
-    const neck = cyl(0.055, 0.06, 0.08, 10, skinMat);
-    neck.position.set(0, 0.53, 0);
+
+    const headGroup = new THREE.Group();
+    headGroup.position.set(0, 0.51, 0);
+    const neck = cyl(0.062, 0.068, 0.08, 10, skinMat);
+    neck.position.set(0, 0.03, 0);
     const head = new THREE.Mesh(track(new THREE.SphereGeometry(0.145, 16, 12)), helmetMat);
-    head.position.set(0, 0.66, -0.02);
+    head.position.set(0, 0.15, -0.02);
     const visor = box(0.22, 0.09, 0.12, darkMetalMat);
-    visor.position.set(0, 0.65, -0.12);
-    torso.add(chest, stripe, neck, head, visor);
+    visor.position.set(0, 0.14, -0.12);
+    headGroup.add(neck, head, visor);
+    torso.add(chest, stripe, headGroup);
+
+    const bicepLathe = new THREE.LatheGeometry(
+      [
+        new THREE.Vector2(0.0001, -0.268),
+        new THREE.Vector2(0.045, -0.245),
+        new THREE.Vector2(0.068, -0.195),
+        new THREE.Vector2(0.086, -0.13),
+        new THREE.Vector2(0.078, -0.065),
+        new THREE.Vector2(0.062, -0.015),
+        new THREE.Vector2(0.0001, 0.008),
+      ],
+      18
+    );
+    bicepLathe.scale(1.06, 1.0, 1.12);
+    bicepLathe.computeVertexNormals();
+    track(bicepLathe);
 
     const makeArm = (sx: number) => {
-      const ag = new THREE.Group();
-      ag.position.set(sx * 0.23, 0.44, 0);
-      const upper = cyl(0.045, 0.04, 0.27, 8, jacketMat);
-      upper.position.set(0, -0.13, 0);
-      const fore = cyl(0.038, 0.032, 0.26, 8, jacketMat);
-      fore.position.set(0, -0.34, -0.1);
-      fore.rotation.x = 0.7;
-      ag.add(upper, fore);
-      return ag;
+      const shoulder = new THREE.Group();
+      shoulder.position.set(sx * 0.268, 0.44, 0);
+      const deltoidCap = new THREE.Mesh(track(new THREE.SphereGeometry(0.072, 12, 10)), jacketMat);
+      deltoidCap.position.set(0, -0.015, 0);
+      const upper = new THREE.Mesh(bicepLathe, jacketMat);
+      const elbow = new THREE.Group();
+      elbow.position.set(0, -0.25, 0);
+      const fore = cyl(0.049, 0.04, 0.25, 10, jacketMat);
+      fore.position.set(0, -0.12, 0);
+      const fistBall = new THREE.Mesh(track(new THREE.SphereGeometry(0.045, 14, 12)), skinMat);
+      fistBall.scale.set(0.95, 1.0, 1.06);
+      fistBall.position.set(0, -0.246, -0.002);
+      const fistKnuckleRoll = new THREE.Mesh(track(new THREE.SphereGeometry(0.038, 12, 10)), skinMat);
+      fistKnuckleRoll.scale.set(0.88, 0.74, 0.94);
+      fistKnuckleRoll.position.set(-sx * 0.008, -0.268, -0.004);
+      const fistThumbRoll = new THREE.Mesh(track(new THREE.SphereGeometry(0.02, 10, 8)), skinMat);
+      fistThumbRoll.scale.set(0.86, 1.12, 0.9);
+      fistThumbRoll.position.set(-sx * 0.022, -0.25, -0.02);
+      elbow.add(fore, fistBall, fistKnuckleRoll, fistThumbRoll);
+      shoulder.add(deltoidCap, upper, elbow);
+      return { shoulder, elbow };
     };
     const lArm = makeArm(-1);
     const rArm = makeArm(1);
-    torso.add(lArm, rArm);
+    torso.add(lArm.shoulder, rArm.shoulder);
 
     const makeLeg = (sx: number) => {
-      const lg = new THREE.Group();
-      lg.position.set(sx * 0.12, hipY, stance === 'skater' ? (sx < 0 ? -0.16 : 0.18) : 0.04);
-      const thigh = cyl(0.065, 0.055, 0.38, 8, pantsMat);
-      thigh.position.set(0, -0.18, 0);
-      const shin = cyl(0.052, 0.042, 0.36, 8, pantsMat);
-      shin.position.set(0, -0.5, 0);
-      const shoe = box(0.11, 0.08, 0.22, shoeMat);
-      shoe.position.set(0, -0.7, -0.04);
-      lg.add(thigh, shin, shoe);
-      return lg;
+      const hip = new THREE.Group();
+      hip.position.set(sx * 0.13, hipY, stance === 'skater' ? (sx < 0 ? -0.16 : 0.18) : 0.04);
+      const thigh = cyl(0.072, 0.06, 0.37, 10, pantsMat);
+      thigh.position.set(0, -0.185, 0);
+      const knee = new THREE.Group();
+      knee.position.set(0, -0.36, 0);
+      const shin = cyl(0.057, 0.046, 0.36, 10, pantsMat);
+      shin.position.set(0, -0.18, 0);
+
+      const shoe = new THREE.Group();
+      shoe.position.set(0, -0.36, 0);
+      for (const lugZ of [0.050, 0.024, -0.040, -0.064, -0.086]) {
+        const lug = box(lugZ < 0 ? 0.098 : 0.094, 0.012, 0.016, darkMetalMat);
+        lug.position.set(0, -0.046, lugZ);
+        shoe.add(lug);
+      }
+      const shoeHeel = box(0.096, 0.030, 0.060, darkMetalMat);
+      shoeHeel.position.set(0, -0.028, 0.036);
+      const shoeArch = box(0.072, 0.016, 0.040, darkMetalMat);
+      shoeArch.position.set(0, -0.022, -0.010);
+      const shoeForeSole = box(0.100, 0.024, 0.074, darkMetalMat);
+      shoeForeSole.position.set(0, -0.032, -0.060);
+      const shoeInstep = new THREE.Mesh(
+        track(new THREE.CapsuleGeometry(0.046, 0.062, 6, 12)),
+        shoeMat
+      );
+      shoeInstep.scale.set(1.04, 1.0, 0.90);
+      shoeInstep.rotation.x = Math.PI * 0.5 - 0.46;
+      shoeInstep.position.set(0, 0.024, -0.016);
+      const shoeToe = new THREE.Mesh(
+        track(new THREE.SphereGeometry(0.047, 12, 10)),
+        shoeMat
+      );
+      shoeToe.scale.set(1.08, 0.78, 1.00);
+      shoeToe.position.set(0, -0.004, -0.064);
+      const shoeShaft = cyl(0.058, 0.054, 0.185, 14, shoeMat);
+      shoeShaft.scale.set(0.96, 1.0, 1.06);
+      shoeShaft.position.set(0, 0.096, 0.004);
+      const shoeBuckleStrap = box(0.114, 0.024, 0.110, darkMetalMat);
+      shoeBuckleStrap.position.set(0, 0.118, 0.002);
+      shoe.add(shoeHeel, shoeArch, shoeForeSole, shoeInstep, shoeToe, shoeShaft, shoeBuckleStrap);
+
+      knee.add(shin, shoe);
+      hip.add(thigh, knee);
+      return { hip, knee, shoe };
     };
     const lLeg = makeLeg(-1);
     const rLeg = makeLeg(1);
 
     if (stance === 'seated_moped') {
-      torso.rotation.x = -0.14;
-      lArm.rotation.x = 0.92;
-      rArm.rotation.x = 0.92;
-      lLeg.position.set(-0.14, 0.72, 0.08);
-      rLeg.position.set(0.14, 0.72, 0.08);
-      lLeg.rotation.x = 0.55;
-      rLeg.rotation.x = 0.55;
+      torso.rotation.x = -0.16;
+      lArm.shoulder.rotation.set(0.65, 0, -0.06);
+      rArm.shoulder.rotation.set(0.65, 0, 0.06);
+      lArm.elbow.rotation.x = 0.65;
+      rArm.elbow.rotation.x = 0.65;
+      lLeg.hip.position.set(-0.15, 0.72, 0.08);
+      rLeg.hip.position.set(0.15, 0.72, 0.08);
+      lLeg.hip.rotation.x = 1.05;
+      rLeg.hip.rotation.x = 1.05;
+      lLeg.knee.rotation.x = -1.02;
+      rLeg.knee.rotation.x = -1.02;
     } else if (stance === 'seated_quad') {
-      torso.rotation.x = -0.22;
-      lArm.rotation.x = 0.98;
-      rArm.rotation.x = 0.98;
-      lLeg.position.set(-0.22, 0.78, 0.08);
-      rLeg.position.set(0.22, 0.78, 0.08);
-      lLeg.rotation.set(0.45, 0, -0.18);
-      rLeg.rotation.set(0.45, 0, 0.18);
+      torso.rotation.x = -0.24;
+      lArm.shoulder.rotation.set(0.68, 0, -0.2);
+      rArm.shoulder.rotation.set(0.68, 0, 0.2);
+      lArm.elbow.rotation.x = 0.68;
+      rArm.elbow.rotation.x = 0.68;
+      lLeg.hip.position.set(-0.23, 0.78, 0.08);
+      rLeg.hip.position.set(0.23, 0.78, 0.08);
+      lLeg.hip.rotation.set(0.95, 0, -0.22);
+      rLeg.hip.rotation.set(0.95, 0, 0.22);
+      lLeg.knee.rotation.x = -0.92;
+      rLeg.knee.rotation.x = -0.92;
     } else if (stance === 'standing_scooter') {
-      torso.rotation.x = -0.1;
-      lArm.rotation.x = 1.05;
-      rArm.rotation.x = 1.05;
-      lLeg.position.set(-0.04, 0.92, -0.12);
-      rLeg.position.set(0.04, 0.92, 0.18);
-      lLeg.rotation.x = 0.06;
-      rLeg.rotation.x = -0.08;
+      torso.rotation.x = -0.12;
+      lArm.shoulder.rotation.set(0.72, 0, -0.07);
+      rArm.shoulder.rotation.set(0.72, 0, 0.07);
+      lArm.elbow.rotation.x = 0.66;
+      rArm.elbow.rotation.x = 0.66;
+      lLeg.hip.position.set(-0.04, 0.92, -0.12);
+      rLeg.hip.position.set(0.04, 0.92, 0.18);
+      lLeg.hip.rotation.x = 0.22;
+      rLeg.hip.rotation.x = -0.05;
+      lLeg.knee.rotation.x = -0.26;
+      rLeg.knee.rotation.x = -0.18;
     } else {
-      // skater sideways stance
-      torso.rotation.set(-0.12, Math.PI * 0.36, 0);
-      lArm.rotation.set(0.1, 0, -0.35);
-      rArm.rotation.set(-0.1, 0, 0.35);
-      lLeg.position.set(-0.02, 0.82, -0.2);
-      rLeg.position.set(0.02, 0.82, 0.22);
-      lLeg.rotation.set(0.12, Math.PI * 0.25, 0);
-      rLeg.rotation.set(-0.14, Math.PI * 0.25, 0);
+      // Athletic surfer / skater sideways crouch stance
+      torso.rotation.set(-0.18, Math.PI * 0.36, 0);
+      lArm.shoulder.rotation.set(0.18, 0, -0.46);
+      rArm.shoulder.rotation.set(-0.14, 0, 0.46);
+      lArm.elbow.rotation.x = 0.42;
+      rArm.elbow.rotation.x = 0.42;
+      lLeg.hip.position.set(-0.02, 0.82, -0.2);
+      rLeg.hip.position.set(0.02, 0.82, 0.22);
+      lLeg.hip.rotation.set(0.28, Math.PI * 0.25, 0);
+      rLeg.hip.rotation.set(-0.08, Math.PI * 0.25, 0);
+      lLeg.knee.rotation.x = -0.34;
+      rLeg.knee.rotation.x = -0.36;
     }
 
-    rg.add(torso, lLeg, rLeg);
+    rg.add(torso, lLeg.hip, rLeg.hip);
     riderGroup = rg;
+    riderHeadGroup = headGroup;
     riderTorso = torso;
     riderLeftArm = lArm;
     riderRightArm = rArm;
@@ -257,7 +342,7 @@ export function createPersonalMobilityRig(
     const stem = cyl(0.035, 0.042, 0.48, 10, darkMetalMat);
     stem.position.set(0, 0.22, 0.02);
     stem.rotation.x = 0.22;
-    const bar = cyl(0.018, 0.018, 0.56, 8, chromeMat);
+    const bar = cyl(0.018, 0.018, 0.62, 8, chromeMat);
     bar.rotation.z = Math.PI / 2;
     bar.position.set(0, 0.44, 0.06);
     const headLight = cyl(0.085, 0.075, 0.12, 12, headLampMat);
@@ -320,7 +405,7 @@ export function createPersonalMobilityRig(
     steerAssembly.position.set(0, 0.72, -0.26);
     const stem = cyl(0.025, 0.028, 0.32, 8, darkMetalMat);
     stem.position.set(0, 0.15, 0);
-    const bar = cyl(0.02, 0.02, 0.72, 8, chromeMat);
+    const bar = cyl(0.02, 0.02, 0.76, 8, chromeMat);
     bar.rotation.z = Math.PI / 2;
     bar.position.set(0, 0.32, 0.02);
     steerAssembly.add(stem, bar);
@@ -376,7 +461,7 @@ export function createPersonalMobilityRig(
     const neckTube = cyl(0.03, 0.036, 0.96, 10, paintMat);
     neckTube.position.set(0, 0.48, 0.05);
     neckTube.rotation.x = 0.14;
-    const tBar = cyl(0.018, 0.018, 0.5, 8, chromeMat);
+    const tBar = cyl(0.018, 0.018, 0.56, 8, chromeMat);
     tBar.rotation.z = Math.PI / 2;
     tBar.position.set(0, 0.95, 0.12);
     const dash = box(0.12, 0.03, 0.07, neonMat);
@@ -445,6 +530,9 @@ export function createPersonalMobilityRig(
 
   let wheelSpinAccum = 0;
   let smoothSteer = 0;
+  let smoothStopStand = 0;
+  let smoothAccelLean = 0;
+  let smoothAirTuck = 0;
 
   return {
     kind,
@@ -473,34 +561,58 @@ export function createPersonalMobilityRig(
       timeSec,
       dt,
     }) {
-      smoothSteer += (steerAngle - smoothSteer) * Math.min(1, dt * 12);
+      const safeDt = Math.min(0.05, Math.max(0.001, dt));
+      smoothSteer += (steerAngle - smoothSteer) * Math.min(1, safeDt * 12);
+      const speedAbs = Math.abs(speedKmh);
+      const isStopped = speedAbs < 2.2 && altitudeMeters < 0.04;
+      smoothStopStand += ((isStopped ? 1 : 0) - smoothStopStand) * Math.min(1, safeDt * 8);
+      smoothAccelLean += ((throttle01 * 0.16 - clamp(-pitchAngle, -0.1, 0.25) * 0.4) - smoothAccelLean) * Math.min(1, safeDt * 10);
+      smoothAirTuck += (((altitudeMeters > 0.06 ? 1 : 0)) - smoothAirTuck) * Math.min(1, safeDt * 12);
+
       const forwardMps = speedKmh / 3.6;
 
       bodyTiltGroup.position.y = Math.max(0, altitudeMeters);
       bodyTiltGroup.rotation.z = leanAngle;
       bodyTiltGroup.rotation.x = pitchAngle;
 
+      const idleHeadLook = isStopped ? Math.sin(timeSec * 0.85) * 0.12 : 0;
+      const idleBreath = Math.sin(timeSec * 2.1) * 0.015;
+
       if (kind === 'skateboard' && boardFlipGroup) {
         deckOrChassisGroup.rotation.y = trickSpinYaw;
         boardFlipGroup.rotation.set(trickOlliePitch, isGrinding ? Math.PI * 0.44 : 0, trickFlipRoll);
         if (riderGroup) {
-          riderGroup.position.y = Math.max(0, Math.sin(Math.abs(trickOlliePitch)) * 0.08);
+          const crouchShift = isGrabbing ? -0.16 : isGrinding ? -0.08 : -smoothAirTuck * 0.08 - Math.abs(leanAngle) * 0.1;
+          riderGroup.position.y = Math.max(0, Math.sin(Math.abs(trickOlliePitch)) * 0.08) + crouchShift;
           if (riderTorso) {
-            riderTorso.rotation.x = isGrabbing ? -0.58 : isGrinding ? -0.24 : -0.12;
+            riderTorso.rotation.x =
+              (isGrabbing ? -0.62 : isGrinding ? -0.28 : -0.18 - smoothAirTuck * 0.16 - smoothAccelLean * 0.45) + idleBreath;
+            riderTorso.rotation.z = leanAngle * 0.52;
+          }
+          if (riderHeadGroup) {
+            riderHeadGroup.rotation.y = clamp(-smoothSteer * 0.45 - Math.PI * 0.24 + idleHeadLook, -0.95, 0.5);
+            riderHeadGroup.rotation.x = isGrabbing ? 0.28 : 0.08;
           }
           if (riderLeftArm && riderRightArm) {
-            riderLeftArm.rotation.z = isGrabbing ? 0.3 : altitudeMeters > 0.08 ? -0.68 : -0.35;
-            riderRightArm.rotation.z = isGrabbing ? -0.3 : altitudeMeters > 0.08 ? 0.68 : 0.35;
+            riderLeftArm.shoulder.rotation.z = isGrabbing ? 0.32 : altitudeMeters > 0.08 ? -0.88 : -0.46 - leanAngle * 0.55;
+            riderRightArm.shoulder.rotation.z = isGrabbing ? -0.32 : altitudeMeters > 0.08 ? 0.88 : 0.46 - leanAngle * 0.55;
+            riderLeftArm.elbow.rotation.x = isGrabbing ? 0.95 : 0.42 + smoothAirTuck * 0.35;
+            riderRightArm.elbow.rotation.x = isGrabbing ? 0.95 : 0.42 + smoothAirTuck * 0.35;
           }
-          // Push-kick leg animation while accelerating under 22 km/h on ground!
-          if (riderRightLeg) {
+          if (riderLeftLeg && riderRightLeg) {
             const pushing =
               altitudeMeters < 0.04 && !isGrinding && throttle01 > 0.25 && speedKmh > 1 && speedKmh < 24;
-            riderRightLeg.rotation.x = pushing
-              ? Math.sin(timeSec * 8.5) * 0.62 - 0.15
+            const carveBend = clamp(Math.abs(leanAngle) * 0.9 + smoothAirTuck * 0.55 + (isGrabbing ? 0.65 : 0), 0, 1.15);
+            riderLeftLeg.hip.rotation.x = 0.28 + carveBend * 0.38;
+            riderLeftLeg.knee.rotation.x = -0.34 - carveBend * 0.72;
+            riderRightLeg.hip.rotation.x = pushing
+              ? Math.sin(timeSec * 8.8) * 0.65 - 0.15
               : isGrabbing
                 ? -0.45
-                : -0.14;
+                : -0.08 + carveBend * 0.34;
+            riderRightLeg.knee.rotation.x = pushing
+              ? -0.24 - Math.max(0, Math.sin(timeSec * 8.8)) * 0.55
+              : -0.36 - carveBend * 0.72;
           }
         }
       } else {
@@ -510,11 +622,68 @@ export function createPersonalMobilityRig(
         }
         if (suspensionYGroup) {
           const bump =
-            Math.abs(speedKmh) > 5 ? Math.sin(timeSec * 16) * 0.015 * Math.min(1, speedKmh / 45) : 0;
+            speedAbs > 5 ? Math.sin(timeSec * 16) * 0.015 * Math.min(1, speedAbs / 45) : 0;
           suspensionYGroup.position.y = bump;
         }
-        if (riderTorso && kind === 'quad') {
-          riderTorso.rotation.z = -leanAngle * 0.45;
+
+        if (riderTorso) {
+          if (kind === 'quad') {
+            riderTorso.rotation.x = -0.24 - smoothAccelLean - clamp(speedAbs / 90, 0, 0.14) + idleBreath;
+            riderTorso.rotation.z = -leanAngle * 0.68 - smoothSteer * 0.28;
+            riderTorso.rotation.y = smoothSteer * 0.18;
+          } else if (kind === 'moped') {
+            riderTorso.rotation.x = -0.16 - smoothAccelLean * 0.8 + smoothStopStand * 0.08 + idleBreath;
+            riderTorso.rotation.z = leanAngle * 0.35;
+            riderTorso.rotation.y = smoothSteer * 0.22;
+          } else if (kind === 'escooter') {
+            const standCrouch = clamp(speedAbs / 55, 0, 0.14) + smoothAirTuck * 0.2;
+            riderTorso.rotation.x = -0.12 - smoothAccelLean * 0.7 - standCrouch + idleBreath;
+            riderTorso.rotation.z = leanAngle * 0.32;
+            riderTorso.rotation.y = smoothSteer * 0.2;
+          }
+        }
+
+        if (riderHeadGroup) {
+          riderHeadGroup.rotation.y = smoothSteer * 0.55 + idleHeadLook;
+          riderHeadGroup.rotation.z = -leanAngle * 0.28;
+          riderHeadGroup.rotation.x = smoothAccelLean * 0.55;
+        }
+
+        if (riderLeftArm && riderRightArm) {
+          const armBase = kind === 'escooter' ? 0.72 : kind === 'quad' ? 0.68 : 0.65;
+          riderLeftArm.shoulder.rotation.x = armBase + smoothSteer * 0.28 - smoothAccelLean * 0.35;
+          riderRightArm.shoulder.rotation.x = armBase - smoothSteer * 0.28 - smoothAccelLean * 0.35;
+          const elbowBend = 0.64 - smoothAccelLean * 0.22;
+          riderLeftArm.elbow.rotation.x = elbowBend - smoothSteer * 0.18;
+          riderRightArm.elbow.rotation.x = elbowBend + smoothSteer * 0.18;
+        }
+
+        if (riderLeftLeg && riderRightLeg) {
+          if (kind === 'moped') {
+            // Left foot stabilizes on the asphalt when stopped or creeping; lifted cleanly onto floorboard at speed
+            riderLeftLeg.hip.rotation.x = THREE.MathUtils.lerp(1.05, 0.28, smoothStopStand);
+            riderLeftLeg.hip.rotation.z = -smoothStopStand * 0.24;
+            riderLeftLeg.knee.rotation.x = THREE.MathUtils.lerp(-1.02, -0.32, smoothStopStand);
+          } else if (kind === 'escooter') {
+            const scPush =
+              altitudeMeters < 0.03 && throttle01 > 0.25 && speedKmh > 0.8 && speedKmh < 14;
+            const bumpAbsorb = clamp(speedAbs / 60, 0, 0.24) + smoothAirTuck * 0.52;
+            riderLeftLeg.hip.rotation.x = 0.22 + bumpAbsorb * 0.42;
+            riderLeftLeg.knee.rotation.x = -0.26 - bumpAbsorb * 0.75;
+            riderRightLeg.hip.rotation.x = scPush
+              ? Math.sin(timeSec * 8.2) * 0.55 - 0.12
+              : THREE.MathUtils.lerp(-0.05 + bumpAbsorb * 0.38, -0.18, smoothStopStand);
+            riderRightLeg.hip.rotation.z = scPush ? 0.1 : smoothStopStand * 0.22;
+            riderRightLeg.knee.rotation.x = scPush
+              ? -0.25 - Math.max(0, Math.sin(timeSec * 8.2)) * 0.45
+              : THREE.MathUtils.lerp(-0.18 - bumpAbsorb * 0.72, -0.12, smoothStopStand);
+          } else if (kind === 'quad') {
+            const activeBump = speedAbs > 8 ? Math.max(0, Math.sin(timeSec * 16)) * 0.08 : 0;
+            riderLeftLeg.hip.rotation.x = 0.95 - activeBump;
+            riderRightLeg.hip.rotation.x = 0.95 - activeBump;
+            riderLeftLeg.knee.rotation.x = -0.92 + activeBump * 0.7;
+            riderRightLeg.knee.rotation.x = -0.92 + activeBump * 0.7;
+          }
         }
       }
 

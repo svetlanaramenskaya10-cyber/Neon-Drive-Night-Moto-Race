@@ -55,6 +55,7 @@ export interface PlayerCharacterRig {
     worldZ: number;
     headingYaw: number;
     signedSpeedMps: number;
+    lateralSpeedMps?: number;
     isRunning: boolean;
     turnRateRad: number;
     timeSec: number;
@@ -64,6 +65,8 @@ export interface PlayerCharacterRig {
     isGrounded?: boolean;
     crouch01?: number;
     landingImpact01?: number;
+    camLookRelYaw?: number;
+    camLookRelPitch?: number;
     sitState?: CharacterSitPose | null;
   }) => { footstepEvent: boolean; isSprintStep: boolean };
   dispose: () => void;
@@ -159,6 +162,8 @@ const _handTargetTorso = new THREE.Vector3();
 const _handTargetClav = new THREE.Vector3();
 const _elbowPoleClav = new THREE.Vector3();
 const _invClavQ = new THREE.Quaternion();
+const _pronationAxis = new THREE.Vector3(0, -1, 0);
+const _pronationQ = new THREE.Quaternion();
 const _headAngles = { yaw: 0, pitch: 0 };
 
 /**
@@ -283,6 +288,29 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     ];
     const g = new THREE.LatheGeometry(pts, segs);
     if (sx !== 1 || sz !== 1) g.scale(sx, 1, sz);
+    g.computeVertexNormals();
+    return track(g);
+  };
+
+  /**
+   * Spherical bulging muscular x1.5 bicep/tricep upper-arm mesh (`y = 0` to `y = -length`).
+   */
+  const getRoundBicepGeo = (length: number, sx = 1.08, sz = 1.14, segs = 22) => {
+    const pts = [
+      new THREE.Vector2(0.0001, -length - 0.012),
+      new THREE.Vector2(0.039, -length - 0.003),
+      new THREE.Vector2(0.052, -length * 0.92),
+      new THREE.Vector2(0.07, -length * 0.78),
+      new THREE.Vector2(0.09, -length * 0.62),
+      new THREE.Vector2(0.095, -length * 0.46),
+      new THREE.Vector2(0.088, -length * 0.3),
+      new THREE.Vector2(0.072, -length * 0.14),
+      new THREE.Vector2(0.058, -length * 0.04),
+      new THREE.Vector2(0.044, 0.005),
+      new THREE.Vector2(0.0001, 0.017),
+    ];
+    const g = new THREE.LatheGeometry(pts, segs);
+    g.scale(sx, 1, sz);
     g.computeVertexNormals();
     return track(g);
   };
@@ -785,15 +813,15 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   /* ==========================================================================
      1. HIERARCHICAL PELVIS & GLUTES / HIPS & SPINE -> THORAX -> NECK -> HEAD
      ========================================================================== */
-  const HIP_REST_Y = 0.966;
-  const ANKLE_HEIGHT = 0.088;
+  const HIP_REST_Y = 0.968;
+  const ANKLE_HEIGHT = 0.114;
   const FOOT_SURFACE_CLEARANCE = 0.012; // 12mm cleanly clears road (0.002) & intersection plaza (0.005)
-  const BOOT_TOE_Z = 0.198;
-  const BOOT_HEEL_BACK_Z = 0.072;
+  const BOOT_TOE_Z = 0.118;
+  const BOOT_HEEL_BACK_Z = 0.068;
   const THIGH_LEN = 0.42;
   const SHIN_LEN = 0.415;
-  const UPPER_ARM_LEN = 0.315;
-  const FOREARM_LEN = 0.295;
+  const UPPER_ARM_LEN = 0.272;
+  const FOREARM_LEN = 0.246;
 
   const hipsGroup = new THREE.Group();
   hipsGroup.position.set(0, HIP_REST_Y, 0);
@@ -802,14 +830,14 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   // Sculpted Anatomical Pelvis Core + Waist Taper
   const pelvisLathePts = [
     new THREE.Vector2(0.001, -0.056),
-    new THREE.Vector2(0.088, -0.044),
-    new THREE.Vector2(0.132, -0.008),
-    new THREE.Vector2(0.141, 0.04),
-    new THREE.Vector2(0.135, 0.084),
+    new THREE.Vector2(0.092, -0.044),
+    new THREE.Vector2(0.136, -0.008),
+    new THREE.Vector2(0.145, 0.04),
+    new THREE.Vector2(0.138, 0.084),
     new THREE.Vector2(0.001, 0.092),
   ];
   const pelvisCoreGeo = track(new THREE.LatheGeometry(pelvisLathePts, 24));
-  pelvisCoreGeo.scale(1.0, 1.0, 0.72);
+  pelvisCoreGeo.scale(1.02, 1.0, 0.75);
   pelvisCoreGeo.computeVertexNormals();
   pelvisPantsMeshes.push(
     addPart(pelvisCoreGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, hipsGroup)
@@ -817,33 +845,33 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
 
   // MotoGP Tailbone belt & carbon tail armor
   pelvisMotoBeltRibMeshes.push(
-    addPart(getSphere(0.136, 1.02, 0.3, 0.72, 16, 12), suitCrimsonMat, 0, 0.064, -0.018, 0.06, 0, 0, hipsGroup),
-    addPart(getSphere(0.139, 1.03, 0.1, 0.73, 16, 10), suitWhitePipingMat, 0, 0.079, -0.015, 0.06, 0, 0, hipsGroup)
+    addPart(getSphere(0.141, 1.04, 0.3, 0.76, 16, 12), suitCrimsonMat, 0, 0.064, -0.02, 0.06, 0, 0, hipsGroup),
+    addPart(getSphere(0.144, 1.05, 0.1, 0.77, 16, 10), suitWhitePipingMat, 0, 0.079, -0.017, 0.06, 0, 0, hipsGroup)
   );
   pelvisMotoDetailMeshes.push(
-    addPart(getSphere(0.098, 0.8, 0.3, 0.64, 14, 10), riderCarbonArmorMat, 0, 0.054, -0.048, 0.08, 0, 0, hipsGroup)
+    addPart(getSphere(0.102, 0.84, 0.3, 0.68, 14, 10), riderCarbonArmorMat, 0, 0.054, -0.052, 0.08, 0, 0, hipsGroup)
   );
 
   // Anatomical Twin Gluteal Lobes (Ягодицы) + Hamstring Bridge + Sleek Side Hip Armor
   for (const side of [-1, 1] as Array<-1 | 1>) {
     pelvisPantsMeshes.push(
       addPart(
-        getSphere(0.076, 0.94, 1.06, 0.96, 18, 14),
+        getSphere(0.080, 0.96, 1.08, 0.98, 18, 14),
         suitLeatherMat,
-        side * 0.062,
+        side * 0.064,
         -0.014,
-        -0.042,
+        -0.044,
         -0.14,
         -side * 0.14,
         0,
         hipsGroup
       ),
       addPart(
-        getSphere(0.068, 0.94, 0.96, 0.92, 14, 12),
+        getSphere(0.072, 0.96, 0.98, 0.94, 14, 12),
         suitSmoothBlackMat,
-        side * 0.072,
+        side * 0.075,
         -0.045,
-        -0.022,
+        -0.024,
         -0.08,
         0,
         0,
@@ -851,8 +879,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       )
     );
     pelvisMotoDetailMeshes.push(
-      addPart(getSphere(0.048, 0.44, 0.88, 1.06, 12, 10), suitCrimsonMat, side * 0.136, 0.02, -0.004, 0, 0, -side * 0.08, hipsGroup),
-      addPart(getSphere(0.04, 0.42, 0.74, 0.92, 12, 10), riderCarbonArmorMat, side * 0.141, 0.02, -0.004, 0, 0, -side * 0.08, hipsGroup)
+      addPart(getSphere(0.050, 0.44, 0.88, 1.06, 12, 10), suitCrimsonMat, side * 0.142, 0.02, -0.004, 0, 0, -side * 0.08, hipsGroup),
+      addPart(getSphere(0.042, 0.42, 0.74, 0.92, 12, 10), riderCarbonArmorMat, side * 0.147, 0.02, -0.004, 0, 0, -side * 0.08, hipsGroup)
     );
   }
 
@@ -869,7 +897,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   for (let r = 0; r < 5; r++) {
     const ribMat = r === 2 ? suitCrimsonMat : r === 1 || r === 3 ? suitWhitePipingMat : suitFlexRibMat;
     shirtPrimaryMeshes.push(
-      addPart(getSphere(0.128, 1.01, 0.14, 0.67, 16, 10), ribMat, 0, 0.012 + r * 0.02, 0, 0, 0, 0, spineLumbarGroup)
+      addPart(getSphere(0.133, 1.03, 0.14, 0.71, 16, 10), ribMat, 0, 0.012 + r * 0.02, 0, 0, 0, 0, spineLumbarGroup)
     );
   }
 
@@ -888,19 +916,19 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   const characterNeckChainRig = buildCharacterNeckChainRig();
   torsoBreathingGroup.add(characterNeckChainRig.group);
 
-  // Refined Athletic Torso Profile: Natural Trapezius Shoulder Slope & Harmonized Chest Width
+  // Sculpted Athletic V-Taper Torso: Broad Pectorals, Muscular Lats & Trapezius Frame
   const torsoLathePts = [
     new THREE.Vector2(0.001, -0.028),
-    new THREE.Vector2(0.135, 0.0),
-    new THREE.Vector2(0.145, 0.082),
-    new THREE.Vector2(0.172, 0.185),
-    new THREE.Vector2(0.192, 0.278),
-    new THREE.Vector2(0.166, 0.348),
-    new THREE.Vector2(0.094, 0.386),
-    new THREE.Vector2(0.001, 0.402),
+    new THREE.Vector2(0.138, 0.0),
+    new THREE.Vector2(0.153, 0.082),
+    new THREE.Vector2(0.191, 0.185),
+    new THREE.Vector2(0.214, 0.278),
+    new THREE.Vector2(0.184, 0.348),
+    new THREE.Vector2(0.104, 0.386),
+    new THREE.Vector2(0.001, 0.404),
   ];
   const sculptedTorsoGeo = track(new THREE.LatheGeometry(torsoLathePts, 24));
-  sculptedTorsoGeo.scale(1.0, 1.0, 0.72);
+  sculptedTorsoGeo.scale(1.02, 1.0, 0.77);
   sculptedTorsoGeo.computeVertexNormals();
   shirtPrimaryMeshes.push(
     addPart(sculptedTorsoGeo, suitLeatherMat, 0, -0.02, 0, 0, 0, 0, torsoBreathingGroup)
@@ -909,76 +937,76 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   for (const side of [-1, 1]) {
     torsoMotoDetailMeshes.push(
       addPart(
-        getSphere(0.106, 1.12, 0.5, 0.8, 16, 12),
+        getSphere(0.116, 1.16, 0.52, 0.84, 16, 12),
         suitCrimsonMat,
-        side * 0.092,
-        0.305,
-        0.0,
+        side * 0.102,
+        0.308,
+        0.004,
         0,
         side * 0.1,
         -side * 0.24,
         torsoBreathingGroup
       ),
       addPart(
-        getCapsule(0.0095, 0.138, 1, 1, 0.85, 5, 10),
+        getCapsule(0.010, 0.148, 1, 1, 0.85, 5, 10),
         suitWhitePipingMat,
-        side * 0.096,
-        0.246,
-        0.044,
+        side * 0.106,
+        0.248,
+        0.056,
         0,
         side * 0.22,
         Math.PI * 0.36 * side,
         torsoBreathingGroup
       ),
       addPart(
-        getSphere(0.096, 0.96, 0.84, 0.52, 16, 12),
+        getSphere(0.106, 0.98, 0.84, 0.54, 16, 12),
         riderCarbonArmorMat,
-        side * 0.076,
-        0.242,
-        0.088,
+        side * 0.086,
+        0.244,
+        0.104,
         0,
         side * 0.15,
         -side * 0.08,
         torsoBreathingGroup
       ),
       addPart(
-        getCapsule(0.0084, 0.082, 1, 1, 0.75, 5, 8),
+        getCapsule(0.0088, 0.088, 1, 1, 0.75, 5, 8),
         suitWhitePipingMat,
-        side * 0.064,
-        0.278,
-        0.122,
+        side * 0.070,
+        0.280,
+        0.142,
         0,
         side * 0.14,
         side * 1.18,
         torsoBreathingGroup
       ),
       addPart(
-        getCapsule(0.0076, 0.07, 1, 1, 0.75, 5, 8),
+        getCapsule(0.008, 0.075, 1, 1, 0.75, 5, 8),
         suitCrimsonMat,
-        side * 0.064,
-        0.258,
-        0.124,
+        side * 0.070,
+        0.260,
+        0.144,
         0,
         side * 0.14,
         side * 1.18,
         torsoBreathingGroup
       ),
       addPart(
-        getCapsule(0.023, 0.17, 0.72, 1.0, 0.86, 6, 10),
+        getCapsule(0.025, 0.175, 0.72, 1.0, 0.86, 6, 10),
         suitCrimsonMat,
-        side * 0.156,
-        0.18,
-        0.006,
+        side * 0.176,
+        0.182,
+        0.008,
         0,
         0,
         -side * 0.14,
         torsoBreathingGroup
       ),
       addPart(
-        getCapsule(0.009, 0.18, 0.85, 1.0, 0.9, 5, 8),
+        getCapsule(0.0095, 0.185, 0.85, 1.0, 0.9, 5, 8),
         suitWhitePipingMat,
-        side * 0.168,
-        0.18,
+        side * 0.190,
+        0.182,
         -0.004,
         0,
         0,
@@ -990,89 +1018,89 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
 
   // Front titanium zipper seam & Dorsal MotoGP Aero Speed Hump
   torsoMotoDetailMeshes.push(
-    addPart(getCapsule(0.01, 0.215, 1, 1, 0.7, 5, 10), brushedTitaniumMat, 0, 0.208, 0.132, 0, 0, 0, torsoBreathingGroup),
-    addPart(getSphere(0.136, 0.86, 1.3, 0.6, 18, 14), suitCrimsonMat, 0, 0.242, -0.088, 0.06, 0, 0, torsoBreathingGroup),
-    addPart(getSphere(0.124, 0.68, 1.26, 0.58, 16, 12), suitWhitePipingMat, 0, 0.245, -0.098, 0.06, 0, 0, torsoBreathingGroup),
-    addPart(getSphere(0.115, 0.54, 1.2, 0.54, 16, 12), riderCarbonArmorMat, 0, 0.248, -0.106, 0.06, 0, 0, torsoBreathingGroup)
+    addPart(getCapsule(0.011, 0.22, 1, 1, 0.72, 5, 10), brushedTitaniumMat, 0, 0.208, 0.152, 0, 0, 0, torsoBreathingGroup),
+    addPart(getSphere(0.142, 0.88, 1.32, 0.62, 18, 14), suitCrimsonMat, 0, 0.244, -0.104, 0.06, 0, 0, torsoBreathingGroup),
+    addPart(getSphere(0.13, 0.70, 1.28, 0.60, 16, 12), suitWhitePipingMat, 0, 0.247, -0.114, 0.06, 0, 0, torsoBreathingGroup),
+    addPart(getSphere(0.121, 0.56, 1.22, 0.56, 16, 12), riderCarbonArmorMat, 0, 0.250, -0.122, 0.06, 0, 0, torsoBreathingGroup)
   );
   for (const cSide of [-1, 1]) {
     torsoMotoDetailMeshes.push(
-      addPart(getCapsule(0.0075, 0.056, 1, 1, 0.8, 5, 8), suitWhitePipingMat, cSide * 0.026, 0.264, -0.138, 0.06, 0, cSide * 0.78, torsoBreathingGroup)
+      addPart(getCapsule(0.008, 0.06, 1, 1, 0.8, 5, 8), suitWhitePipingMat, cSide * 0.028, 0.266, -0.156, 0.06, 0, cSide * 0.78, torsoBreathingGroup)
     );
   }
 
   // Tailored 3D Polo Shirt Details (Folded collar, placket, buttons, subtle chest crest)
-  const poloCollarGeo = track(new THREE.TorusGeometry(0.088, 0.019, 8, 20, Math.PI * 1.62));
-  const poloCollarMesh = addPart(poloCollarGeo, casualShirtMat, 0, 0.378, 0.01, Math.PI * 0.5 + 0.14, 0, Math.PI * 0.69, torsoBreathingGroup);
-  const poloPlacket = addPart(getRoundedBox(0.036, 0.118, 0.016, 0.004, 1), casualShirtMat, 0, 0.292, 0.125, -0.14, 0, 0, torsoBreathingGroup);
-  const poloCrest = addPart(getRoundedBox(0.022, 0.022, 0.008, 0.003, 1), casualAccentMat, 0.072, 0.274, 0.129, -0.06, 0.22, 0, torsoBreathingGroup);
+  const poloCollarGeo = track(new THREE.TorusGeometry(0.095, 0.020, 8, 20, Math.PI * 1.62));
+  const poloCollarMesh = addPart(poloCollarGeo, casualShirtMat, 0, 0.380, 0.012, Math.PI * 0.5 + 0.14, 0, Math.PI * 0.69, torsoBreathingGroup);
+  const poloPlacket = addPart(getRoundedBox(0.038, 0.120, 0.016, 0.004, 1), casualShirtMat, 0, 0.292, 0.144, -0.14, 0, 0, torsoBreathingGroup);
+  const poloCrest = addPart(getRoundedBox(0.024, 0.024, 0.008, 0.003, 1), casualAccentMat, 0.080, 0.274, 0.149, -0.06, 0.22, 0, torsoBreathingGroup);
   torsoPoloMeshes.push(poloCollarMesh, poloPlacket, poloCrest);
   for (let pb = 0; pb < 3; pb++) {
     torsoPoloMeshes.push(
-      addPart(getCyl(0.0045, 0.0045, 0.006, 8), casualAccentMat, 0, 0.335 - pb * 0.03, 0.128 + pb * 0.003, Math.PI * 0.5, 0, 0, torsoBreathingGroup)
+      addPart(getCyl(0.0045, 0.0045, 0.006, 8), casualAccentMat, 0, 0.335 - pb * 0.03, 0.147 + pb * 0.003, Math.PI * 0.5, 0, 0, torsoBreathingGroup)
     );
   }
 
   // Tailored 3D Pullover Hoodie w/ Draped Hood, Drawstrings & Kangaroo Front Pocket
-  const hoodieCowl = addPart(track(new THREE.TorusGeometry(0.095, 0.032, 10, 22)), casualShirtMat, 0, 0.368, -0.002, Math.PI * 0.5 + 0.12, 0, 0, torsoBreathingGroup);
-  const hoodieHoodBackGeo = track(new THREE.SphereGeometry(0.115, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62));
-  hoodieHoodBackGeo.scale(1.06, 0.92, 1.12);
-  const hoodieHoodBack = addPart(hoodieHoodBackGeo, casualShirtMat, 0, 0.352, -0.098, -1.06, 0, 0, torsoBreathingGroup);
-  const hoodiePocket = addPart(getRoundedBox(0.21, 0.125, 0.044, 0.016, 2), casualShirtMat, 0, 0.088, 0.108, 0.04, 0, 0, torsoBreathingGroup);
-  const hoodiePocketTrim = addPart(getRoundedBox(0.18, 0.012, 0.048, 0.004, 1), casualAccentMat, 0, 0.145, 0.107, 0.04, 0, 0, torsoBreathingGroup);
+  const hoodieCowl = addPart(track(new THREE.TorusGeometry(0.102, 0.034, 10, 22)), casualShirtMat, 0, 0.370, -0.002, Math.PI * 0.5 + 0.12, 0, 0, torsoBreathingGroup);
+  const hoodieHoodBackGeo = track(new THREE.SphereGeometry(0.122, 18, 12, 0, Math.PI * 2, 0, Math.PI * 0.62));
+  hoodieHoodBackGeo.scale(1.08, 0.92, 1.14);
+  const hoodieHoodBack = addPart(hoodieHoodBackGeo, casualShirtMat, 0, 0.354, -0.110, -1.06, 0, 0, torsoBreathingGroup);
+  const hoodiePocket = addPart(getRoundedBox(0.23, 0.128, 0.048, 0.016, 2), casualShirtMat, 0, 0.088, 0.126, 0.04, 0, 0, torsoBreathingGroup);
+  const hoodiePocketTrim = addPart(getRoundedBox(0.198, 0.012, 0.052, 0.004, 1), casualAccentMat, 0, 0.145, 0.125, 0.04, 0, 0, torsoBreathingGroup);
   torsoHoodieMeshes.push(hoodieCowl, hoodieHoodBack, hoodiePocket, hoodiePocketTrim);
   for (const dSide of [-1, 1]) {
     torsoHoodieMeshes.push(
-      addPart(getCapsule(0.0048, 0.11, 1, 1, 1, 4, 8), casualAccentMat, dSide * 0.025, 0.282, 0.129, -0.08, 0, dSide * 0.04, torsoBreathingGroup),
-      addPart(getCyl(0.006, 0.006, 0.016, 8), brushedTitaniumMat, dSide * 0.028, 0.218, 0.136, 0, 0, 0, torsoBreathingGroup)
+      addPart(getCapsule(0.005, 0.112, 1, 1, 1, 4, 8), casualAccentMat, dSide * 0.028, 0.282, 0.149, -0.08, 0, dSide * 0.04, torsoBreathingGroup),
+      addPart(getCyl(0.0062, 0.0062, 0.016, 8), brushedTitaniumMat, dSide * 0.031, 0.218, 0.156, 0, 0, 0, torsoBreathingGroup)
     );
   }
 
   // Tailored 3D Bomber / Leather Jacket (Inner White Tee + Zipper Seam + Stand Collar + Lapels)
-  const jacketInnerStrip = addPart(getRoundedBox(0.068, 0.34, 0.022, 0.006, 1), jacketInnerTeeMat, 0, 0.205, 0.123, -0.04, 0, 0, torsoBreathingGroup);
-  const jacketCollar = addPart(track(new THREE.TorusGeometry(0.09, 0.022, 8, 20, Math.PI * 1.56)), casualShirtMat, 0, 0.376, -0.002, Math.PI * 0.5 + 0.08, 0, Math.PI * 0.72, torsoBreathingGroup);
-  const jacketHem = addPart(track(new THREE.TorusGeometry(0.136, 0.018, 8, 22)), darkTrimMat, 0, -0.002, 0, Math.PI * 0.5, 0, 0, torsoBreathingGroup);
-  jacketHem.scale.set(1.0, 0.74, 1.0);
+  const jacketInnerStrip = addPart(getRoundedBox(0.074, 0.34, 0.024, 0.006, 1), jacketInnerTeeMat, 0, 0.205, 0.142, -0.04, 0, 0, torsoBreathingGroup);
+  const jacketCollar = addPart(track(new THREE.TorusGeometry(0.097, 0.023, 8, 20, Math.PI * 1.56)), casualShirtMat, 0, 0.378, -0.002, Math.PI * 0.5 + 0.08, 0, Math.PI * 0.72, torsoBreathingGroup);
+  const jacketHem = addPart(track(new THREE.TorusGeometry(0.140, 0.018, 8, 22)), darkTrimMat, 0, -0.002, 0, Math.PI * 0.5, 0, 0, torsoBreathingGroup);
+  jacketHem.scale.set(1.02, 0.78, 1.0);
   torsoJacketMeshes.push(jacketInnerStrip, jacketCollar, jacketHem);
   for (const jSide of [-1, 1]) {
     torsoJacketMeshes.push(
-      addPart(getRoundedBox(0.046, 0.31, 0.026, 0.008, 1), casualShirtMat, jSide * 0.056, 0.21, 0.124, -0.04, jSide * 0.16, 0, torsoBreathingGroup),
-      addPart(getCapsule(0.0055, 0.29, 1, 1, 0.7, 4, 8), brushedTitaniumMat, jSide * 0.034, 0.205, 0.135, -0.04, 0, 0, torsoBreathingGroup),
-      addPart(getRoundedBox(0.054, 0.014, 0.022, 0.004, 1), casualAccentMat, jSide * 0.096, 0.096, 0.118, 0.06, jSide * 0.32, jSide * 0.22, torsoBreathingGroup)
+      addPart(getRoundedBox(0.052, 0.31, 0.028, 0.008, 1), casualShirtMat, jSide * 0.062, 0.21, 0.143, -0.04, jSide * 0.16, 0, torsoBreathingGroup),
+      addPart(getCapsule(0.0055, 0.29, 1, 1, 0.7, 4, 8), brushedTitaniumMat, jSide * 0.038, 0.205, 0.154, -0.04, 0, 0, torsoBreathingGroup),
+      addPart(getRoundedBox(0.058, 0.014, 0.024, 0.004, 1), casualAccentMat, jSide * 0.108, 0.096, 0.136, 0.06, jSide * 0.32, jSide * 0.22, torsoBreathingGroup)
     );
   }
 
   // Classic 3-Piece Tailored Suit (Dress Shirt V, Silk Tie, 4-Button Waistcoat Vest, Jacket Lapels, Pocket Square)
-  const suitShirtFront = addPart(getRoundedBox(0.088, 0.19, 0.026, 0.006, 1), suitDressShirtMat, 0, 0.295, 0.118, -0.08, 0, 0, torsoBreathingGroup);
-  const suitShirtCollar = addPart(track(new THREE.TorusGeometry(0.084, 0.019, 8, 18, Math.PI * 1.65)), suitDressShirtMat, 0, 0.378, 0.005, Math.PI * 0.5 + 0.16, 0, Math.PI * 0.675, torsoBreathingGroup);
-  const suitTieKnot = addPart(getRoundedBox(0.026, 0.028, 0.018, 0.005, 1), suitTieMat, 0, 0.342, 0.131, -0.1, 0, 0, torsoBreathingGroup);
-  const suitTieBlade = addPart(getRoundedBox(0.026, 0.155, 0.012, 0.004, 1), suitTieMat, 0, 0.258, 0.133, -0.05, 0, 0, torsoBreathingGroup);
-  const suitVestPanel = addPart(getRoundedBox(0.118, 0.24, 0.032, 0.008, 2), suitVestMat, 0, 0.136, 0.119, 0.02, 0, 0, torsoBreathingGroup);
-  const suitPocketSq = addPart(getRoundedBox(0.036, 0.016, 0.01, 0.003, 1), suitDressShirtMat, 0.088, 0.258, 0.132, -0.06, 0.22, 0.08, torsoBreathingGroup);
+  const suitShirtFront = addPart(getRoundedBox(0.094, 0.19, 0.028, 0.006, 1), suitDressShirtMat, 0, 0.295, 0.138, -0.08, 0, 0, torsoBreathingGroup);
+  const suitShirtCollar = addPart(track(new THREE.TorusGeometry(0.091, 0.020, 8, 18, Math.PI * 1.65)), suitDressShirtMat, 0, 0.380, 0.006, Math.PI * 0.5 + 0.16, 0, Math.PI * 0.675, torsoBreathingGroup);
+  const suitTieKnot = addPart(getRoundedBox(0.026, 0.028, 0.018, 0.005, 1), suitTieMat, 0, 0.342, 0.151, -0.1, 0, 0, torsoBreathingGroup);
+  const suitTieBlade = addPart(getRoundedBox(0.026, 0.155, 0.012, 0.004, 1), suitTieMat, 0, 0.258, 0.153, -0.05, 0, 0, torsoBreathingGroup);
+  const suitVestPanel = addPart(getRoundedBox(0.130, 0.24, 0.034, 0.008, 2), suitVestMat, 0, 0.136, 0.138, 0.02, 0, 0, torsoBreathingGroup);
+  const suitPocketSq = addPart(getRoundedBox(0.038, 0.016, 0.01, 0.003, 1), suitDressShirtMat, 0.096, 0.258, 0.150, -0.06, 0.22, 0.08, torsoBreathingGroup);
   torsoSuitMeshes.push(suitShirtFront, suitShirtCollar, suitTieKnot, suitTieBlade, suitVestPanel, suitPocketSq);
   for (let vb = 0; vb < 4; vb++) {
     torsoSuitMeshes.push(
-      addPart(getCyl(0.0055, 0.0055, 0.008, 8), darkTrimMat, 0, 0.205 - vb * 0.042, 0.136, Math.PI * 0.5, 0, 0, torsoBreathingGroup)
+      addPart(getCyl(0.0055, 0.0055, 0.008, 8), darkTrimMat, 0, 0.205 - vb * 0.042, 0.156, Math.PI * 0.5, 0, 0, torsoBreathingGroup)
     );
   }
   for (const sSide of [-1, 1]) {
     // Sculpted notched suit jacket lapels & lower blazer flap
     torsoSuitMeshes.push(
-      addPart(getRoundedBox(0.052, 0.28, 0.032, 0.008, 1), casualShirtMat, sSide * 0.068, 0.224, 0.124, -0.05, sSide * 0.18, sSide * 0.14, torsoBreathingGroup),
-      addPart(getRoundedBox(0.086, 0.15, 0.03, 0.008, 1), casualShirtMat, sSide * 0.078, 0.042, 0.116, 0.04, sSide * 0.2, 0, torsoBreathingGroup)
+      addPart(getRoundedBox(0.056, 0.28, 0.034, 0.008, 1), casualShirtMat, sSide * 0.075, 0.224, 0.143, -0.05, sSide * 0.18, sSide * 0.14, torsoBreathingGroup),
+      addPart(getRoundedBox(0.092, 0.15, 0.032, 0.008, 1), casualShirtMat, sSide * 0.088, 0.042, 0.133, 0.04, sSide * 0.2, 0, torsoBreathingGroup)
     );
   }
 
   // Neck Collar -> Neck -> Open-Eyeport MotoGP Helmet OR Balanced Sculpted Human Head
   const neckGroup = new THREE.Group();
-  neckGroup.position.set(0, 0.374, 0.01);
+  neckGroup.position.set(0, 0.376, 0.01);
   spineThoraxGroup.add(neckGroup);
 
   shirtPrimaryMeshes.push(
-    addPart(track(new THREE.TorusGeometry(0.078, 0.02, 10, 22)), suitFlexRibMat, 0, 0.0, 0, Math.PI * 0.5, 0, 0, neckGroup)
+    addPart(track(new THREE.TorusGeometry(0.085, 0.021, 10, 22)), suitFlexRibMat, 0, 0.0, 0, Math.PI * 0.5, 0, 0, neckGroup)
   );
   const neckCylinderMesh = addPart(
-    getTaperedLimb(0.066, 0.071, 0.078, 0.118, 0.96, 1.0, 14),
+    getTaperedLimb(0.069, 0.074, 0.082, 0.118, 0.98, 1.02, 14),
     riderBalaclavaMat,
     0,
     0.05,
@@ -1416,8 +1444,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   }
   const armRigs: CharArmRig[] = [];
 
-  const upperArmLimbGeo = getDownwardLimbGeo(0.055, 0.05, 0.042, UPPER_ARM_LEN, 0.96, 1.02, 18);
-  const forearmLimbGeo = getDownwardLimbGeo(0.043, 0.04, 0.035, FOREARM_LEN, 0.96, 1.02, 18);
+  const upperArmLimbGeo = getRoundBicepGeo(UPPER_ARM_LEN, 1.08, 1.14, 22);
+  const forearmLimbGeo = getDownwardLimbGeo(0.052, 0.048, 0.039, FOREARM_LEN, 1.00, 1.06, 18);
 
   const wristWatchGroup = new THREE.Group();
   const classicWatchGroup = new THREE.Group();
@@ -1426,35 +1454,35 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
 
   for (const side of [-1, 1] as Array<-1 | 1>) {
     const clavicleGroup = new THREE.Group();
-    clavicleGroup.position.set(side * 0.044, 0.312, 0.0);
+    clavicleGroup.position.set(side * 0.048, 0.328, 0.0);
     spineThoraxGroup.add(clavicleGroup);
 
-    // Smooth clavicle/trapezius shoulder slope sleeve bridging neck base to arm socket (zero upward ball)
+    // Broad muscular clavicle/trapezius shoulder yoke
     shirtPrimaryMeshes.push(
       addPart(
-        getCapsule(0.041, 0.105, 0.85, 0.78, 0.88, 6, 12),
+        getCapsule(0.045, 0.110, 0.90, 0.82, 0.92, 6, 12),
         suitLeatherMat,
-        side * 0.072,
-        -0.009,
+        side * 0.075,
+        -0.006,
         0.0,
         0,
         0,
-        Math.PI * 0.5 + side * 0.18,
+        Math.PI * 0.5 + side * 0.035,
         clavicleGroup
       )
     );
 
     const upperArmGroup = new THREE.Group();
-    upperArmGroup.position.set(side * 0.144, -0.014, 0.0);
+    upperArmGroup.position.set(side * 0.150, -0.010, 0.0);
     clavicleGroup.add(upperArmGroup);
 
-    // Tapered downward deltoid contour tucked smoothly under clavicle line (zero top ball bump!)
+    // Athletic rounded deltoid cap tucked cleanly under broadened shoulder yoke
     armUpperShirtMeshes.push(
       addPart(
-        getTaperedLimb(0.046, 0.056, 0.05, 0.105, 0.94, 1.02, 16),
+        getTaperedLimb(0.056, 0.072, 0.068, 0.116, 1.04, 1.1, 16),
         suitCrimsonMat,
-        -side * 0.004,
-        -0.028,
+        -side * 0.003,
+        -0.030,
         0.0,
         0,
         0,
@@ -1463,21 +1491,21 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       )
     );
     armMotoDetailMeshes.push(
-      addPart(getSphere(0.052, 0.88, 0.86, 0.98, 14, 10), suitWhitePipingMat, side * 0.008, -0.022, 0.006, 0, 0, 0, upperArmGroup),
-      addPart(getSphere(0.048, 0.84, 0.82, 0.94, 14, 10), riderCarbonArmorMat, side * 0.012, -0.024, 0.009, 0, 0, 0, upperArmGroup),
-      addPart(getSphere(0.028, 0.68, 0.84, 0.8, 12, 8), brushedTitaniumMat, side * 0.04, -0.022, 0.008, 0, 0, 0, upperArmGroup)
+      addPart(getSphere(0.065, 0.94, 0.90, 1.04, 14, 10), suitWhitePipingMat, side * 0.010, -0.024, 0.006, 0, 0, 0, upperArmGroup),
+      addPart(getSphere(0.060, 0.90, 0.86, 1.0, 14, 10), riderCarbonArmorMat, side * 0.015, -0.026, 0.010, 0, 0, 0, upperArmGroup),
+      addPart(getSphere(0.034, 0.74, 0.86, 0.84, 12, 8), brushedTitaniumMat, side * 0.051, -0.024, 0.008, 0, 0, 0, upperArmGroup)
     );
 
-    // Upper arm bicep/tricep (short sleeve T-shirt) + crimson lateral slash + white piping
+    // Round x1.5 muscular bicep/tricep shaft + lateral MotoGP trim hugging outer curve
     armUpperShirtMeshes.push(
       addPart(upperArmLimbGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, upperArmGroup)
     );
     armMotoDetailMeshes.push(
-      addPart(getCapsule(0.019, UPPER_ARM_LEN * 0.52, 0.82, 1.0, 0.95, 5, 10), suitCrimsonMat, side * 0.034, -UPPER_ARM_LEN * 0.52, 0, 0, 0, 0, upperArmGroup)
+      addPart(getCapsule(0.026, UPPER_ARM_LEN * 0.50, 0.88, 1.0, 1.04, 5, 10), suitCrimsonMat, side * 0.076, -UPPER_ARM_LEN * 0.48, 0, 0, 0, 0, upperArmGroup)
     );
     for (const pSide of [-1, 1]) {
       armMotoDetailMeshes.push(
-        addPart(getCapsule(0.007, UPPER_ARM_LEN * 0.54, 0.85, 1.0, 0.85, 4, 8), suitWhitePipingMat, side * 0.038, -UPPER_ARM_LEN * 0.52, pSide * 0.02, 0, 0, 0, upperArmGroup)
+        addPart(getCapsule(0.0085, UPPER_ARM_LEN * 0.52, 0.88, 1.0, 0.9, 4, 8), suitWhitePipingMat, side * 0.082, -UPPER_ARM_LEN * 0.48, pSide * 0.028, 0, 0, 0, upperArmGroup)
       );
     }
 
@@ -1486,18 +1514,18 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     forearmGroup.position.set(0, -UPPER_ARM_LEN, 0);
     upperArmGroup.add(forearmGroup);
 
-    // Slim recessed anatomical elbow transition (NO protruding spheres!)
+    // Muscular elbow transition & brachioradialis fullness
     armForearmSkinMeshes.push(
-      addPart(getSphere(0.041, 0.88, 0.94, 0.92, 14, 10), suitSmoothBlackMat, 0, -0.003, -0.002, 0, 0, 0, forearmGroup)
+      addPart(getSphere(0.049, 0.94, 0.96, 0.96, 14, 10), suitSmoothBlackMat, 0, -0.003, -0.002, 0, 0, 0, forearmGroup)
     );
     for (let er = -1; er <= 1; er++) {
       armForearmRibMeshes.push(
         addPart(
-          getSphere(0.043, 0.94, 0.16, 0.92, 12, 8),
+          getSphere(0.051, 0.98, 0.16, 0.96, 12, 8),
           er === 0 ? suitWhitePipingMat : suitFlexRibMat,
           0,
           -0.018 + er * 0.013,
-          -0.008,
+          -0.009,
           0,
           0,
           0,
@@ -1506,78 +1534,73 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       );
     }
     armMotoDetailMeshes.push(
-      addPart(getSphere(0.038, 0.84, 1.18, 0.68, 12, 10), suitCrimsonMat, 0, -0.012, -0.028, 0, 0, 0, forearmGroup),
-      addPart(getSphere(0.032, 0.78, 1.08, 0.62, 12, 10), brushedTitaniumMat, 0, -0.012, -0.037, 0, 0, 0, forearmGroup)
+      addPart(getSphere(0.045, 0.88, 1.20, 0.72, 12, 10), suitCrimsonMat, 0, -0.012, -0.032, 0, 0, 0, forearmGroup),
+      addPart(getSphere(0.038, 0.82, 1.10, 0.66, 12, 10), brushedTitaniumMat, 0, -0.012, -0.042, 0, 0, 0, forearmGroup)
     );
 
     armForearmSkinMeshes.push(
       addPart(forearmLimbGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, forearmGroup)
     );
     armLongSleeveCuffMeshes.push(
-      addPart(track(new THREE.TorusGeometry(0.036, 0.009, 8, 16)), darkTrimMat, 0, -FOREARM_LEN + 0.02, 0, Math.PI * 0.5, 0, 0, forearmGroup)
+      addPart(track(new THREE.TorusGeometry(0.041, 0.010, 8, 16)), darkTrimMat, 0, -FOREARM_LEN + 0.02, 0, Math.PI * 0.5, 0, 0, forearmGroup)
     );
     armSuitShirtCuffMeshes.push(
-      addPart(getTaperedLimb(0.036, 0.035, 0.034, 0.028, 0.98, 1.0, 14), suitDressShirtMat, 0, -FOREARM_LEN + 0.008, 0, 0, 0, 0, forearmGroup)
+      addPart(getTaperedLimb(0.042, 0.041, 0.040, 0.028, 1.0, 1.04, 14), suitDressShirtMat, 0, -FOREARM_LEN + 0.008, 0, 0, 0, 0, forearmGroup)
     );
     armMotoDetailMeshes.push(
-      addPart(getCapsule(0.019, FOREARM_LEN * 0.44, 0.75, 1.0, 0.92, 5, 10), riderCarbonArmorMat, side * 0.032, -FOREARM_LEN * 0.45, 0, 0, 0, 0, forearmGroup),
-      addPart(getTaperedLimb(0.046, 0.044, 0.039, 0.095, 1.02, 1.0, 14), suitCrimsonMat, 0, -FOREARM_LEN + 0.052, 0, 0, 0, 0, forearmGroup),
-      addPart(track(new THREE.TorusGeometry(0.038, 0.0055, 8, 16)), suitWhitePipingMat, 0, -FOREARM_LEN + 0.012, 0, Math.PI * 0.5, 0, 0, forearmGroup)
+      addPart(getCapsule(0.021, FOREARM_LEN * 0.46, 0.80, 1.0, 0.96, 5, 10), riderCarbonArmorMat, side * 0.040, -FOREARM_LEN * 0.45, 0, 0, 0, 0, forearmGroup),
+      addPart(getTaperedLimb(0.054, 0.052, 0.046, 0.098, 1.04, 1.04, 14), suitCrimsonMat, 0, -FOREARM_LEN + 0.052, 0, 0, 0, 0, forearmGroup),
+      addPart(track(new THREE.TorusGeometry(0.044, 0.006, 8, 16)), suitWhitePipingMat, 0, -FOREARM_LEN + 0.012, 0, Math.PI * 0.5, 0, 0, forearmGroup)
     );
 
-    // 3D Luxury Classic Watch & Colored OLED Smartwatch on left wrist (side === 1 in characterCore +Z space)
+    // 3D Luxury Classic Watch & Colored OLED Smartwatch fitted cleanly onto beefier wrist
     if (side === 1) {
       wristWatchGroup.position.set(0, -FOREARM_LEN + 0.048, 0);
       // Classic round chronograph
-      addPart(track(new THREE.TorusGeometry(0.037, 0.008, 8, 18)), watchStrapMat, 0, 0, 0, Math.PI * 0.5, 0, 0, classicWatchGroup);
-      const wCase = addPart(getCyl(0.022, 0.022, 0.011, 18), watchCaseMat, 0.035, 0, 0.004, 0, 0, Math.PI * 0.5, classicWatchGroup);
-      const wDial = addPart(getCyl(0.017, 0.017, 0.004, 16), watchDialMat, 0.041, 0, 0.004, 0, 0, Math.PI * 0.5, classicWatchGroup);
-      addPart(getRoundedBox(0.004, 0.011, 0.003, 0.001), watchHandMat, 0.0435, 0.004, 0.004, 0, 0, 0, classicWatchGroup);
-      addPart(getRoundedBox(0.004, 0.003, 0.01, 0.001), watchHandMat, 0.0435, 0, 0.009, 0, 0, 0, classicWatchGroup);
-      addPart(getCyl(0.004, 0.004, 0.006, 8), watchCaseMat, 0.036, 0, 0.026, Math.PI * 0.5, 0, 0, classicWatchGroup);
+      addPart(track(new THREE.TorusGeometry(0.0425, 0.0085, 8, 18)), watchStrapMat, 0, 0, 0, Math.PI * 0.5, 0, 0, classicWatchGroup);
+      const wCase = addPart(getCyl(0.022, 0.022, 0.011, 18), watchCaseMat, 0.041, 0, 0.004, 0, 0, Math.PI * 0.5, classicWatchGroup);
+      const wDial = addPart(getCyl(0.017, 0.017, 0.004, 16), watchDialMat, 0.047, 0, 0.004, 0, 0, Math.PI * 0.5, classicWatchGroup);
+      addPart(getRoundedBox(0.004, 0.011, 0.003, 0.001), watchHandMat, 0.0495, 0.004, 0.004, 0, 0, 0, classicWatchGroup);
+      addPart(getRoundedBox(0.004, 0.003, 0.01, 0.001), watchHandMat, 0.0495, 0, 0.009, 0, 0, 0, classicWatchGroup);
+      addPart(getCyl(0.004, 0.004, 0.006, 8), watchCaseMat, 0.042, 0, 0.026, Math.PI * 0.5, 0, 0, classicWatchGroup);
       wCase.renderOrder = 1;
       wDial.renderOrder = 2;
 
       // Colored OLED Smartwatch
-      addPart(track(new THREE.TorusGeometry(0.038, 0.009, 8, 18)), smartWatchStrapMat, 0, 0, 0, Math.PI * 0.5, 0, 0, smartWatchGroup);
-      addPart(getRoundedBox(0.012, 0.042, 0.034, 0.006), smartWatchCaseMat, 0.037, 0, 0.003, 0, 0, 0, smartWatchGroup);
-      addPart(getRoundedBox(0.004, 0.034, 0.026, 0.004), darkTrimMat, 0.0425, 0, 0.003, 0, 0, 0, smartWatchGroup);
-      addPart(getRoundedBox(0.003, 0.026, 0.019, 0.003), smartWatchScreenMat, 0.0445, 0, 0.003, 0, 0, 0, smartWatchGroup);
-      addPart(getCyl(0.004, 0.004, 0.007, 8), smartWatchCaseMat, 0.038, 0.005, 0.023, Math.PI * 0.5, 0, 0, smartWatchGroup);
+      addPart(track(new THREE.TorusGeometry(0.0435, 0.0095, 8, 18)), smartWatchStrapMat, 0, 0, 0, Math.PI * 0.5, 0, 0, smartWatchGroup);
+      addPart(getRoundedBox(0.012, 0.042, 0.034, 0.006), smartWatchCaseMat, 0.043, 0, 0.003, 0, 0, 0, smartWatchGroup);
+      addPart(getRoundedBox(0.004, 0.034, 0.026, 0.004), darkTrimMat, 0.0485, 0, 0.003, 0, 0, 0, smartWatchGroup);
+      addPart(getRoundedBox(0.003, 0.026, 0.019, 0.003), smartWatchScreenMat, 0.0505, 0, 0.003, 0, 0, 0, smartWatchGroup);
+      addPart(getCyl(0.004, 0.004, 0.007, 8), smartWatchCaseMat, 0.044, 0.005, 0.023, Math.PI * 0.5, 0, 0, smartWatchGroup);
 
       forearmGroup.add(wristWatchGroup);
     }
 
-    // Sculpted 5-finger armored MotoGP Glove at wrist (`y = -FOREARM_LEN`)
+    // Tightly Clenched Round Athletic Fist / Compact MotoGP Glove at wrist (zero protruding fingers!)
     const handGroup = new THREE.Group();
     handGroup.position.set(0, -FOREARM_LEN, 0);
+    handGroup.scale.setScalar(1.06);
     forearmGroup.add(handGroup);
 
-    // Wrist joint & Palm (switches to bare skin in casual T-shirt outfits)
+    // Smooth wrist transition, full rounded fist mass, tightly curled closed knuckle roll & tucked thumb
     handGlovePrimaryMeshes.push(
-      addPart(getSphere(0.034, 0.94, 0.88, 0.96, 12, 10), gloveMat, 0, 0, 0, 0, 0, 0, handGroup),
-      addPart(getSphere(0.04, 0.54, 1.08, 0.92, 14, 10), gloveMat, 0, -0.046, 0.004, 0, 0, 0, handGroup)
+      addPart(getSphere(0.037, 0.96, 0.88, 0.98, 12, 10), gloveMat, 0, -0.002, 0, 0, 0, 0, handGroup),
+      addPart(getSphere(0.044, 0.94, 0.96, 1.04, 16, 12), gloveMat, -side * 0.003, -0.036, 0.002, 0, 0, 0, handGroup),
+      addPart(getSphere(0.038, 0.86, 0.72, 0.95, 16, 12), gloveMat, -side * 0.012, -0.062, 0.002, 0, 0, 0, handGroup)
+    );
+    handGloveAccentMeshes.push(
+      addPart(getSphere(0.020, 0.85, 1.15, 0.88, 12, 10), gloveMat, -side * 0.022, -0.042, 0.024, 0.42, 0, -side * 0.48, handGroup)
     );
     armMotoDetailMeshes.push(
-      addPart(getCapsule(0.011, 0.052, 0.84, 1.0, 0.95, 5, 10), riderCarbonArmorMat, side * 0.022, -0.048, 0.006, 0, 0, 0, handGroup),
-      addPart(getCapsule(0.0065, 0.048, 0.8, 1.0, 0.9, 4, 8), suitCrimsonMat, side * 0.02, -0.034, 0.004, 0, 0, 0, handGroup)
+      addPart(getCapsule(0.012, 0.048, 0.86, 1.0, 0.95, 5, 10), riderCarbonArmorMat, side * 0.024, -0.040, 0.004, 0, 0, 0, handGroup),
+      addPart(getCapsule(0.007, 0.044, 0.84, 1.0, 0.92, 4, 8), suitCrimsonMat, side * 0.021, -0.026, 0.003, 0, 0, 0, handGroup)
     );
     for (let k = 0; k < 4; k++) {
-      const kz = (1.5 - k) * 0.0165;
+      const kz = (1.5 - k) * 0.0155;
       armMotoDetailMeshes.push(
-        addPart(getSphere(0.0078, 1.08, 0.95, 0.95, 8, 6), brushedTitaniumMat, side * 0.029, -0.066, kz + 0.005, 0, 0, 0, handGroup)
-      );
-      const fingerTargetList = k < 2 ? handGloveAccentMeshes : handGlovePrimaryMeshes;
-      fingerTargetList.push(
-        addPart(getCapsule(0.0072, 0.031, 1, 1, 1, 4, 8), k < 2 ? suitCrimsonMat : gloveMat, -side * 0.004, -0.092, kz + 0.005, 0, 0, -side * 0.16, handGroup)
-      );
-      handGlovePrimaryMeshes.push(
-        addPart(getCapsule(0.0065, 0.023, 1, 1, 1, 4, 8), gloveMat, -side * 0.012, -0.116, kz + 0.005, 0, 0, -side * 0.36, handGroup)
+        addPart(getSphere(0.0075, 0.9, 1.0, 0.95, 8, 6), brushedTitaniumMat, side * 0.028, -0.056, kz + 0.003, 0, 0, 0, handGroup)
       );
     }
-    handGlovePrimaryMeshes.push(
-      addPart(getCapsule(0.0088, 0.03, 1, 1, 1, 4, 8), gloveMat, -side * 0.015, -0.044, 0.036, 0.22, 0, -side * 0.2, handGroup)
-    );
 
     armRigs.push({
       side,
@@ -1585,7 +1608,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       upperArmGroup,
       forearmGroup,
       handGroup,
-      shoulderBaseInThorax: new THREE.Vector3(side * 0.188, 0.298, 0.0),
+      shoulderBaseInThorax: new THREE.Vector3(side * 0.198, 0.318, 0.0),
     });
   }
 
@@ -1601,13 +1624,13 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   }
   const legRigs: CharLegRig[] = [];
 
-  const thighLimbGeo = getDownwardLimbGeo(0.082, 0.074, 0.059, THIGH_LEN, 0.92, 1.04, 18);
-  const shortsThighGeo = getDownwardLimbGeo(0.086, 0.08, 0.072, THIGH_LEN * 0.62, 0.95, 1.06, 18);
-  const bareKneeThighGeo = getDownwardLimbGeo(0.07, 0.064, 0.057, THIGH_LEN, 0.91, 1.03, 16);
-  const shinLimbGeo = getDownwardLimbGeo(0.059, 0.055, 0.044, SHIN_LEN, 0.92, 1.04, 18);
+  const thighLimbGeo = getDownwardLimbGeo(0.088, 0.081, 0.064, THIGH_LEN, 0.95, 1.06, 18);
+  const shortsThighGeo = getDownwardLimbGeo(0.092, 0.086, 0.077, THIGH_LEN * 0.62, 0.98, 1.08, 18);
+  const bareKneeThighGeo = getDownwardLimbGeo(0.074, 0.068, 0.061, THIGH_LEN, 0.94, 1.05, 16);
+  const shinLimbGeo = getDownwardLimbGeo(0.064, 0.061, 0.047, SHIN_LEN, 0.95, 1.06, 18);
 
   for (const side of [-1, 1] as Array<-1 | 1>) {
-    const hipLocal = new THREE.Vector3(side * 0.092, -0.032, 0.0);
+    const hipLocal = new THREE.Vector3(side * 0.096, -0.032, 0.0);
     const thighGroup = new THREE.Group();
     thighGroup.position.copy(hipLocal);
     hipsGroup.add(thighGroup);
@@ -1664,47 +1687,86 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       addPart(getSphere(0.062, 0.9, 1.02, 1.02, 14, 12), riderCarbonArmorMat, 0, -0.005, 0.014, 0, 0, 0, shinGroup),
       addPart(getSphere(0.048, 0.64, 1.18, 1.04, 12, 10), suitCrimsonMat, side * 0.04, -0.018, 0.022, 0, side * 0.24, 0, shinGroup),
       addPart(getSphere(0.038, 0.58, 1.04, 0.88, 12, 10), brushedTitaniumMat, side * 0.052, -0.018, 0.029, 0, side * 0.24, 0, shinGroup),
-      addPart(getCapsule(0.025, SHIN_LEN * 0.5, 0.92, 1.0, 0.66, 5, 10), riderCarbonArmorMat, 0, -SHIN_LEN * 0.44, 0.038, 0, 0, 0, shinGroup),
-      addPart(getCapsule(0.0075, SHIN_LEN * 0.46, 0.85, 1.0, 0.85, 4, 8), suitWhitePipingMat, side * 0.024, -SHIN_LEN * 0.44, 0.04, 0, 0, 0, shinGroup),
-      addPart(getTaperedLimb(0.054, 0.05, 0.046, 0.12, 0.98, 1.04, 14), suitCrimsonMat, 0, -SHIN_LEN + 0.068, 0.002, 0, 0, 0, shinGroup),
-      addPart(track(new THREE.TorusGeometry(0.05, 0.0055, 8, 16)), suitWhitePipingMat, 0, -SHIN_LEN + 0.124, 0.002, Math.PI * 0.5, 0, 0, shinGroup)
+      addPart(getCapsule(0.025, SHIN_LEN * 0.42, 0.92, 1.0, 0.66, 5, 10), riderCarbonArmorMat, 0, -SHIN_LEN * 0.32, 0.038, 0, 0, 0, shinGroup),
+      addPart(getCapsule(0.0075, SHIN_LEN * 0.38, 0.85, 1.0, 0.85, 4, 8), suitWhitePipingMat, side * 0.024, -SHIN_LEN * 0.32, 0.04, 0, 0, 0, shinGroup)
     );
     legPantsStripeMeshes.push(
       addPart(getCapsule(0.012, SHIN_LEN * 0.54, 0.72, 1.0, 1.0, 4, 8), suitWhitePipingMat, side * 0.045, -SHIN_LEN * 0.45, 0.005, 0, 0, 0, shinGroup)
     );
 
-    // Ankle & Hinged Multi-Style Footwear (`y = 0` at ankle joint; sole touches `y = -ANKLE_HEIGHT`!)
+    // Tall Brutal Armored Boot Shaft + Dual Ratchet Buckles + Shin Plate on Lower Shin (`y = -SHIN_LEN .. -SHIN_LEN + 0.23`)
+    const bootShaftMesh = addPart(
+      getTaperedLimb(0.064, 0.060, 0.055, 0.228, 0.98, 1.08, 16),
+      bootMat,
+      0,
+      -SHIN_LEN + 0.228,
+      0.002,
+      0,
+      0,
+      0,
+      shinGroup
+    );
+    bootUpperMeshes.push(bootShaftMesh);
+    motoBootBaseMeshes.push(
+      bootShaftMesh,
+      addPart(track(new THREE.TorusGeometry(0.061, 0.011, 8, 18)), bootMat, 0, -SHIN_LEN + 0.226, 0.002, Math.PI * 0.5, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.074, 0.145, 0.024, 0.007, 2), riderCarbonArmorMat, 0, -SHIN_LEN + 0.152, 0.053, -0.06, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.118, 0.022, 0.114, 0.006, 2), riderCarbonArmorMat, 0, -SHIN_LEN + 0.104, 0.003, 0, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.120, 0.022, 0.116, 0.006, 2), riderCarbonArmorMat, 0, -SHIN_LEN + 0.178, 0.004, 0, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.016, 0.028, 0.036, 0.004, 1), brushedTitaniumMat, side * 0.060, -SHIN_LEN + 0.104, 0.006, 0, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.016, 0.028, 0.036, 0.004, 1), brushedTitaniumMat, side * 0.061, -SHIN_LEN + 0.178, 0.006, 0, 0, 0, shinGroup)
+    );
+    bootMotoDetailMeshes.push(
+      addPart(track(new THREE.TorusGeometry(0.063, 0.006, 8, 18)), suitWhitePipingMat, 0, -SHIN_LEN + 0.229, 0.002, Math.PI * 0.5, 0, 0, shinGroup),
+      addPart(getCapsule(0.014, 0.135, 0.65, 1.0, 0.9, 5, 10), suitCrimsonMat, side * 0.034, -SHIN_LEN + 0.145, 0.038, 0, 0, 0, shinGroup),
+      addPart(getRoundedBox(0.044, 0.095, 0.014, 0.004, 1), suitCrimsonMat, 0, -SHIN_LEN + 0.155, 0.062, -0.06, 0, 0, shinGroup)
+    );
+
+    // Ankle & Hinged Multi-Style Footwear (`y = 0` at ankle joint; deep lugs touch `y = -ANKLE_HEIGHT`!)
     const footGroup = new THREE.Group();
     footGroup.position.set(0, -SHIN_LEN, 0);
     shinGroup.add(footGroup);
 
     legMotoArmorMeshes.push(
-      addPart(getSphere(0.044, 0.94, 0.98, 1.02, 12, 10), riderCarbonArmorMat, 0, 0, 0, 0, 0, 0, footGroup),
-      addPart(getSphere(0.018, 0.62, 1.0, 1.0, 10, 8), brushedTitaniumMat, side * 0.042, -0.012, 0.0, 0, 0, 0, footGroup)
+      addPart(getSphere(0.048, 0.94, 0.98, 1.02, 12, 10), riderCarbonArmorMat, 0, 0, 0, 0, 0, 0, footGroup),
+      addPart(getSphere(0.022, 0.62, 1.0, 1.0, 10, 8), brushedTitaniumMat, side * 0.049, -0.010, 0.0, 0, 0, 0, footGroup)
     );
 
     const soleBaseY = -ANKLE_HEIGHT;
+    const bootAnkleCollar = addPart(getSphere(0.056, 1.0, 0.96, 1.06, 14, 10), bootMat, 0, -0.006, -0.002, 0, 0, 0, footGroup);
+    bootUpperMeshes.push(bootAnkleCollar);
     motoBootBaseMeshes.push(
-      addPart(getRoundedBox(0.08, 0.022, 0.078, 0.006, 2), rubberGripMat, 0, soleBaseY + 0.011, -0.032, 0, 0, 0, footGroup),
-      addPart(getRoundedBox(0.084, 0.016, 0.195, 0.006, 2), rubberGripMat, 0, soleBaseY + 0.008, 0.098, 0, 0, 0, footGroup)
+      bootAnkleCollar,
+      // Deep commando outsole lugs (heel + forefoot cleat teeth)
+      addPart(getRoundedBox(0.094, 0.012, 0.016, 0.003, 1), rubberGripMat, 0, soleBaseY + 0.006, -0.052, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.094, 0.012, 0.016, 0.003, 1), rubberGripMat, 0, soleBaseY + 0.006, -0.026, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.098, 0.012, 0.016, 0.003, 1), rubberGripMat, 0, soleBaseY + 0.006, 0.042, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.098, 0.012, 0.016, 0.003, 1), rubberGripMat, 0, soleBaseY + 0.006, 0.067, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.092, 0.012, 0.016, 0.003, 1), rubberGripMat, 0, soleBaseY + 0.006, 0.092, 0, 0, 0, footGroup),
+      // Thick brutal stacked heel, recessed arch bridge & chunky forefoot platform
+      addPart(getRoundedBox(0.096, 0.032, 0.062, 0.006, 2), rubberGripMat, 0, soleBaseY + 0.024, -0.036, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.074, 0.018, 0.044, 0.004, 1), rubberGripMat, 0, soleBaseY + 0.030, 0.012, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.100, 0.024, 0.080, 0.006, 2), rubberGripMat, 0, soleBaseY + 0.020, 0.066, 0, 0, 0, footGroup),
+      addPart(getRoundedBox(0.092, 0.020, 0.030, 0.006, 2), rubberGripMat, 0, soleBaseY + 0.024, 0.096, 0.12, 0, 0, footGroup),
+      addPart(getSphere(0.050, 1.04, 1.04, 1.02, 12, 10), riderCarbonArmorMat, 0, soleBaseY + 0.060, -0.032, 0, 0, 0, footGroup)
     );
-    const bootUpperA = addPart(getCapsule(0.038, 0.102, 0.96, 0.82, 0.82, 6, 14), bootMat, 0, soleBaseY + 0.056, 0.044, Math.PI * 0.5 + 0.18, 0, 0, footGroup);
-    const bootUpperB = addPart(getCapsule(0.035, 0.114, 1.0, 0.65, 0.72, 6, 14), bootMat, 0, soleBaseY + 0.041, 0.132, Math.PI * 0.5 + 0.03, 0, 0, footGroup);
+    const bootUpperA = addPart(getCapsule(0.046, 0.064, 0.98, 0.92, 0.90, 6, 14), bootMat, 0, soleBaseY + 0.082, 0.018, Math.PI * 0.5 + 0.48, 0, 0, footGroup);
+    const bootUpperB = addPart(getSphere(0.047, 1.08, 0.78, 1.02, 14, 10), bootMat, 0, soleBaseY + 0.050, 0.068, 0, 0, 0, footGroup);
     bootUpperMeshes.push(bootUpperA, bootUpperB);
     motoBootBaseMeshes.push(bootUpperA, bootUpperB);
 
     for (let ib = 0; ib < 4; ib++) {
       const ibMat = ib === 1 ? suitWhitePipingMat : ib === 2 ? suitCrimsonMat : suitFlexRibMat;
       bootMotoDetailMeshes.push(
-        addPart(getSphere(0.039, 0.94, 0.18, 0.62, 10, 8), ibMat, 0, soleBaseY + 0.065 - ib * 0.006, 0.042 + ib * 0.015, 0.48, 0, 0, footGroup)
+        addPart(getSphere(0.044, 0.98, 0.2, 0.64, 10, 8), ibMat, 0, soleBaseY + 0.088 - ib * 0.007, 0.014 + ib * 0.011, 0.58, 0, 0, footGroup)
       );
     }
     bootMotoDetailMeshes.push(
-      addPart(getCapsule(0.015, 0.118, 0.52, 1.0, 0.95, 5, 8), suitCrimsonMat, side * 0.034, soleBaseY + 0.036, 0.072, Math.PI * 0.5 + 0.12, 0, 0, footGroup),
-      addPart(getCapsule(0.006, 0.134, 1, 1, 1, 4, 8), suitWhitePipingMat, side * 0.039, soleBaseY + 0.043, 0.08, Math.PI * 0.5 + 0.12, 0, 0, footGroup),
-      addPart(getRoundedBox(0.07, 0.012, 0.064, 0.004, 2), riderCarbonArmorMat, 0, soleBaseY + 0.042, 0.158, 0.14, 0, 0, footGroup),
-      addPart(getSphere(0.046, 1.0, 0.96, 1.08, 12, 10), suitCrimsonMat, 0, soleBaseY + 0.045, -0.03, 0, 0, 0, footGroup),
-      addPart(getSphere(0.026, 0.66, 0.58, 1.56, 10, 8), brushedTitaniumMat, side * 0.04, soleBaseY + 0.023, 0.178, 0, side * 0.2, 0, footGroup)
+      addPart(getCapsule(0.017, 0.078, 0.55, 1.0, 0.95, 5, 8), suitCrimsonMat, side * 0.040, soleBaseY + 0.054, 0.032, Math.PI * 0.5 + 0.24, 0, 0, footGroup),
+      addPart(getCapsule(0.007, 0.088, 1, 1, 1, 4, 8), suitWhitePipingMat, side * 0.046, soleBaseY + 0.062, 0.036, Math.PI * 0.5 + 0.24, 0, 0, footGroup),
+      addPart(getRoundedBox(0.078, 0.014, 0.048, 0.005, 2), riderCarbonArmorMat, 0, soleBaseY + 0.062, 0.076, 0.16, 0, 0, footGroup),
+      addPart(getSphere(0.052, 1.04, 1.02, 1.04, 12, 10), suitCrimsonMat, 0, soleBaseY + 0.062, -0.032, 0, 0, 0, footGroup),
+      addPart(getSphere(0.026, 0.68, 0.62, 1.32, 10, 8), brushedTitaniumMat, side * 0.045, soleBaseY + 0.038, 0.094, 0, side * 0.2, 0, footGroup)
     );
 
     const shoeRig = buildCharacterShoeRig(side, soleBaseY);
@@ -1717,22 +1779,26 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   /* ==========================================================================
      4. BIOMECHANICS STATE & SECOND-ORDER SPRINGS (ZERO HEAP ALLOCATIONS)
      ========================================================================== */
-  const hipsYSpring = new SecondOrderSpring(5.4, 0.72, 0.15, HIP_REST_Y);
-  const hipsXSpring = new SecondOrderSpring(4.5, 0.78, 0.1, 0);
-  const spinePitchSpring = new SecondOrderSpring(4.8, 0.74, 0.15, 0.02);
-  const spineYawSpring = new SecondOrderSpring(5.0, 0.76, 0.12, 0);
-  const spineRollSpring = new SecondOrderSpring(4.8, 0.78, 0.1, 0);
-  const headYawSpring = new SecondOrderSpring(4.2, 0.72, 0.18, 0);
-  const headPitchSpring = new SecondOrderSpring(4.2, 0.75, 0.1, 0);
+  const hipsYSpring = new SecondOrderSpring(4.8, 0.64, 0.55, HIP_REST_Y);
+  const hipsXSpring = new SecondOrderSpring(3.6, 0.76, 0.38, 0);
+  const spinePitchSpring = new SecondOrderSpring(4.2, 0.68, 0.68, 0);
+  const spineYawSpring = new SecondOrderSpring(5.0, 0.74, 0.75, 0);
+  const spineRollSpring = new SecondOrderSpring(4.4, 0.74, 0.62, 0);
+  const headYawSpring = new SecondOrderSpring(4.4, 0.74, 0.45, 0);
+  const headPitchSpring = new SecondOrderSpring(4.2, 0.75, 0.35, 0);
 
-  const leftHandSpring = new SecondOrderSpringVec3(5.6, 0.78, 0.15, new THREE.Vector3(-0.218, -0.304, 0.022));
-  const rightHandSpring = new SecondOrderSpringVec3(5.6, 0.78, 0.15, new THREE.Vector3(0.218, -0.304, 0.022));
+  const leftHandSpring = new SecondOrderSpringVec3(6.4, 0.76, 0.68, new THREE.Vector3(0.28, -0.172, 0.072));
+  const rightHandSpring = new SecondOrderSpringVec3(6.4, 0.76, 0.68, new THREE.Vector3(-0.28, -0.172, 0.042));
 
   let stridePhase = 0;
   let lastStepHalfCycle = -1;
   let smoothGait01 = 0;
+  let smoothJog01 = 0;
   let smoothRun01 = 0;
   let smoothSpeedMps = 0;
+  let smoothLatSpeedMps = 0;
+  let prevPlanarSpeedMps = 0;
+  let smoothAccelBias = 0;
   let firstPersonActive = false;
   let mirrorPassActive = false;
   let bagCarriedOnHero = true;
@@ -1971,15 +2037,28 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     handTargetInThorax: THREE.Vector3,
     gait01: number,
     run01: number,
-    dynamicBendBias: number,
-    wristFollowPitch: number
+    dynamicMinBendRad: number,
+    wristFollowPitch: number,
+    wristYawBias: number,
+    pronationRad: number,
+    clavSwingElevBias: number,
+    air01: number,
+    crouch01: number
   ) => {
     const s = arm.side;
-    // Gentle scapulohumeral rhythm: clavicle follows natural downward arm hang
+    // Dynamic scapulohumeral shoulder poise: lifted athletic rest (+0.032),
+    // rolling freely up/down and forward/back with every walk stride & arm swing
     const dy = handTargetInThorax.y - arm.shoulderBaseInThorax.y;
     const dz = handTargetInThorax.z - arm.shoulderBaseInThorax.z;
-    arm.clavicleGroup.rotation.z = s * clamp((dy + 0.56) * 0.14, -0.09, 0.12);
-    arm.clavicleGroup.rotation.y = -s * clamp(dz * 0.18, -0.14, 0.15);
+    const clavElev = clamp(
+      0.034 + (dy + 0.48) * 0.42 + clavSwingElevBias + air01 * 0.14,
+      -0.01,
+      0.34
+    );
+    const clavProtract = clamp(dz * 0.68, -0.32, 0.36);
+    arm.clavicleGroup.rotation.z = s * clavElev;
+    arm.clavicleGroup.rotation.y = -s * clavProtract;
+    arm.clavicleGroup.rotation.x = clamp(dz * 0.24, -0.13, 0.13);
 
     // Transform hand target from spineThorax space into clavicle local space
     _invClavQ.copy(arm.clavicleGroup.quaternion).invert();
@@ -1988,11 +2067,11 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       .sub(arm.clavicleGroup.position)
       .applyQuaternion(_invClavQ);
 
-    // Directional elbow pole pointing backward (-Z), relaxed downward (-Y), soft outward carry
+    // Expressive outward-rear elbow pole keeps rounder x1.5 biceps & elbows free of torso
     _elbowPoleClav.set(
-      s * (0.08 + run01 * 0.05 + gait01 * 0.015),
-      -0.25,
-      -0.88
+      s * (0.37 + gait01 * 0.06 + run01 * 0.08 + crouch01 * 0.05 + air01 * 0.11),
+      -0.19 + air01 * 0.10,
+      -0.90 + run01 * 0.06
     );
 
     solveTwoBoneIK(
@@ -2003,13 +2082,17 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       -1,
       UPPER_ARM_LEN,
       FOREARM_LEN,
-      0.04 + dynamicBendBias + run01 * 0.72,
-      2.02
+      clamp(dynamicMinBendRad, 0.14, 1.92),
+      2.24
     );
+    if (Math.abs(pronationRad) > 0.001) {
+      _pronationQ.setFromAxisAngle(_pronationAxis, pronationRad);
+      arm.forearmGroup.quaternion.multiply(_pronationQ);
+    }
     arm.handGroup.rotation.set(
-      0.03 + run01 * 0.07 + wristFollowPitch,
-      0,
-      -s * (0.025 + run01 * 0.04)
+      0.02 + run01 * 0.06 + wristFollowPitch,
+      s * wristYawBias,
+      -s * (0.04 + run01 * 0.045)
     );
   };
 
@@ -2026,21 +2109,50 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     air01: number,
     verticalVelY: number,
     crouch01: number,
-    minKneeBendRad: number
+    minKneeBendRad: number,
+    idleWeightShift: number,
+    lateralRatio: number,
+    turnRateRad: number
   ) => {
     const s = leg.side;
+    const swingClearance = (0.022 + run01 * 0.016) * gait01 * s;
     const footPitch = computeStrideFootTarget(
       footPhase,
       strideLen,
       liftHeight,
       run01,
-      _footTargetRoot
+      _footTargetRoot,
+      swingClearance
     );
 
-    // Blend airborne knee-tuck pose during jump so feet rise naturally off the ground
-    const airLegStagger = s === 1 ? 0.065 : -0.055;
-    const airLift = 0.17 + clamp(verticalVelY * 0.02, -0.05, 0.09) + (s === 1 ? 0.06 : 0);
-    const airPitch = clamp(-verticalVelY * 0.055, -0.25, 0.32);
+    // Relaxed swagger contrapposto idle stance with open toe-out & staggered foot balance
+    const idleStaggerZ = s === 1 ? -0.076 + idleWeightShift * 0.026 : 0.082 + idleWeightShift * 0.026;
+    const idleSpreadX = s * (0.132 + Math.abs(idleWeightShift) * 0.012);
+    const idleToeYaw = s * (s === 1 ? 0.24 : 0.36);
+
+    // Expressive athletic jump stages: ascent drive knee up, apex split, descent reach down
+    const asc01 = clamp(verticalVelY / 6.0, 0, 1);
+    const desc01 = clamp(-verticalVelY / 6.2, 0, 1);
+    const airLegStagger =
+      s === 1
+        ? THREE.MathUtils.lerp(0.11, 0.05, desc01) + asc01 * 0.065
+        : THREE.MathUtils.lerp(-0.14, -0.04, desc01) - asc01 * 0.055;
+    const airLift =
+      s === 1
+        ? 0.24 + asc01 * 0.14 - desc01 * 0.09
+        : 0.13 + asc01 * 0.04 - desc01 * 0.04;
+    const airPitch =
+      s === 1
+        ? 0.18 + desc01 * 0.18 - asc01 * 0.26
+        : 0.24 + desc01 * 0.16 + asc01 * 0.12;
+
+    // Subtle lateral / diagonal stride vector blending when strafing or rounding tight turns
+    const swingProgress = Math.max(0, Math.min(1, _footTargetRoot.y / Math.max(0.03, liftHeight)));
+    const latStepX =
+      lateralRatio * Math.sin(footPhase * Math.PI * 2) * (0.12 + run01 * 0.09) * gait01 +
+      s * Math.abs(lateralRatio) * 0.03 * gait01;
+    const turnArcX =
+      clamp(turnRateRad * 0.018, -0.045, 0.045) * swingProgress * gait01;
 
     const appliedPitch = THREE.MathUtils.lerp(footPitch * gait01, airPitch, air01);
     const cosP = Math.cos(appliedPitch);
@@ -2051,12 +2163,19 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     );
     const minAnkleY = -lowestBootLocalY + FOOT_SURFACE_CLEARANCE;
 
-    // Root-space ankle position (clean hip alignment, straight natural stance width)
-    const stanceWidth = THREE.MathUtils.lerp(0.098, 0.092, gait01) + crouch01 * 0.032;
-    _footTargetRoot.x = s * stanceWidth;
-    const groundAnkleY = minAnkleY + Math.max(0, _footTargetRoot.y);
+    // Root-space ankle position smoothly blending idle contrapposto -> directional stride -> jump
+    const movingWidth = THREE.MathUtils.lerp(0.116, 0.096, run01) + crouch01 * 0.038;
+    const baseStanceX = THREE.MathUtils.lerp(idleSpreadX, s * movingWidth, gait01);
+    _footTargetRoot.x =
+      THREE.MathUtils.lerp(
+        baseStanceX + _footTargetRoot.x * gait01 + latStepX + turnArcX,
+        s * 0.118,
+        air01
+      );
+    const groundAnkleY = minAnkleY + Math.max(0, _footTargetRoot.y) * gait01;
     _footTargetRoot.y = THREE.MathUtils.lerp(groundAnkleY, minAnkleY + airLift, air01);
-    _footTargetRoot.z = THREE.MathUtils.lerp(_footTargetRoot.z, airLegStagger, air01);
+    const baseZ = THREE.MathUtils.lerp(idleStaggerZ * (1 - crouch01 * 0.35), _footTargetRoot.z, gait01);
+    _footTargetRoot.z = THREE.MathUtils.lerp(baseZ, airLegStagger, air01);
 
     // Transform desired root-space ankle point into hipsGroup local space
     _invHipsQ.copy(hipsGroup.quaternion).invert();
@@ -2065,9 +2184,11 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       .sub(hipsGroup.position)
       .applyQuaternion(_invHipsQ);
 
-    // Pure sagittal forward knee pole (+Z in characterCore root space -> hip local space)
+    // Knees track naturally outward over slightly turned-out toes
+    const kneeOutX =
+      s * (0.046 + (1 - gait01) * 0.052 + crouch01 * 0.048 + air01 * 0.025);
     _kneePoleHip
-      .set(s * (0.008 + crouch01 * 0.028), 0, 1.0)
+      .set(kneeOutX, 0, 1.0)
       .applyQuaternion(_invHipsQ);
 
     solveTwoBoneIK(
@@ -2079,16 +2200,20 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       THIGH_LEN,
       SHIN_LEN,
       minKneeBendRad,
-      2.48
+      2.52
     );
 
-    // Ground-align foot quaternion by canceling cumulative hip * thigh * shin orientation
+    // Free natural foot orientation: relaxed outward V-angle in idle & swagger walk (narrowing slightly at sprint)
+    const walkToeOut = s * (0.165 - run01 * 0.08 + crouch01 * 0.08);
+    const moveYaw = THREE.MathUtils.lerp(idleToeYaw, walkToeOut, gait01);
+    const swingToeWave = Math.sin(footPhase * Math.PI * 2) * 0.034 * gait01 * s;
+    const turnToeYaw = clamp(-turnRateRad * 0.065 * gait01, -0.20, 0.20);
     _legChainQ
       .copy(hipsGroup.quaternion)
       .multiply(leg.thighGroup.quaternion)
       .multiply(leg.shinGroup.quaternion)
       .invert();
-    _desiredFootEuler.set(appliedPitch, s * (0.035 + crouch01 * 0.07), 0, 'YXZ');
+    _desiredFootEuler.set(appliedPitch, moveYaw + swingToeWave + turnToeYaw, 0, 'YXZ');
     _desiredFootQ.setFromEuler(_desiredFootEuler);
     leg.footGroup.quaternion.copy(_legChainQ).multiply(_desiredFootQ);
   };
@@ -2099,6 +2224,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     worldZ,
     headingYaw,
     signedSpeedMps,
+    lateralSpeedMps = 0,
     isRunning,
     turnRateRad,
     timeSec,
@@ -2108,6 +2234,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     isGrounded = true,
     crouch01 = 0,
     landingImpact01 = 0,
+    camLookRelYaw = 0,
+    camLookRelPitch = 0,
     sitState = null,
   }: {
     worldX: number;
@@ -2115,6 +2243,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     worldZ: number;
     headingYaw: number;
     signedSpeedMps: number;
+    lateralSpeedMps?: number;
     isRunning: boolean;
     turnRateRad: number;
     timeSec: number;
@@ -2124,6 +2253,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     isGrounded?: boolean;
     crouch01?: number;
     landingImpact01?: number;
+    camLookRelYaw?: number;
+    camLookRelPitch?: number;
     sitState?: CharacterSitPose | null;
   }): { footstepEvent: boolean; isSprintStep: boolean } => {
     const safeDt = Math.max(0.0001, Math.min(dt, 0.05));
@@ -2146,6 +2277,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       spineLumbarGroup.rotation.set(0.03, 0, 0);
       spineThoraxGroup.rotation.set(0.05, 0, 0);
       neckGroup.rotation.set(0.24, Math.sin(timeSec * 0.35) * 0.05, 0);
+      helmetGroup.rotation.set(0, 0, 0);
 
       for (let i = 0; i < legRigs.length; i++) {
         const leg = legRigs[i];
@@ -2175,9 +2307,9 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       for (let i = 0; i < armRigs.length; i++) {
         const arm = armRigs[i];
         const s = arm.side;
-        _handTargetTorso.set(s * 0.255, -0.255, 0.045 + Math.sin(timeSec * 0.8 + s) * 0.006);
+        _handTargetTorso.set(s * 0.24, -0.16, 0.05 + Math.sin(timeSec * 0.8 + s) * 0.006);
         const spring = s === -1 ? leftHandSpring : rightHandSpring;
-        applyArmIK(arm, spring.update(safeDt, _handTargetTorso), 0, 0, 0.08, 0);
+        applyArmIK(arm, spring.update(safeDt, _handTargetTorso), 0, 0, 0.18, 0, 0.06, 0, 0, 0, 0);
       }
 
       return { footstepEvent: false, isSprintStep: false };
@@ -2205,11 +2337,10 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       spineLumbarGroup.rotation.set(spPitch * 0.48, spYaw * 0.4, spRoll * 0.5);
       spineThoraxGroup.rotation.set(spPitch * 0.52, spYaw * 0.6, spRoll * 0.5);
 
-      neckGroup.rotation.set(
-        headPitchSpring.update(safeDt, (sitState.onDesk ? -0.03 : 0.04) - spPitch * 0.45),
-        headYawSpring.update(safeDt, Math.sin(timeSec * 0.6) * 0.06),
-        0
-      );
+      const sitHeadYaw = headYawSpring.update(safeDt, Math.sin(timeSec * 0.6) * 0.06);
+      const sitHeadPitch = headPitchSpring.update(safeDt, (sitState.onDesk ? -0.03 : 0.04) - spPitch * 0.45);
+      neckGroup.rotation.set(sitHeadPitch * 0.35, sitHeadYaw * 0.35, 0);
+      helmetGroup.rotation.set(sitHeadPitch * 0.65, sitHeadYaw * 0.65, 0);
 
       for (let i = 0; i < legRigs.length; i++) {
         const leg = legRigs[i];
@@ -2247,12 +2378,12 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
         const arm = armRigs[i];
         const s = arm.side;
         if (sitState.onDesk) {
-          _handTargetTorso.set(s * 0.19, -0.05, 0.32);
+          _handTargetTorso.set(s * 0.18, -0.04, 0.29);
         } else {
-          _handTargetTorso.set(s * 0.27, -0.17 - r * 0.03, 0.15 + r * 0.04);
+          _handTargetTorso.set(s * 0.25, -0.125 - r * 0.025, 0.14 + r * 0.035);
         }
         const spring = s === -1 ? leftHandSpring : rightHandSpring;
-        applyArmIK(arm, spring.update(safeDt, _handTargetTorso), 0, 0, 0.12, 0);
+        applyArmIK(arm, spring.update(safeDt, _handTargetTorso), 0, 0, 0.18, 0, 0.05, 0, 0, 0, 0);
       }
 
       return { footstepEvent: false, isSprintStep: false };
@@ -2262,38 +2393,61 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     // characterCore already rotates internal +Z rig by Math.PI to face MidnightRiderApp's -Z forward
     rootGroup.rotation.set(0, headingYaw, 0);
 
-    smoothSpeedMps = THREE.MathUtils.damp(smoothSpeedMps, signedSpeedMps, 11, safeDt);
+    smoothSpeedMps = THREE.MathUtils.damp(smoothSpeedMps, signedSpeedMps, 12, safeDt);
+    smoothLatSpeedMps = THREE.MathUtils.damp(smoothLatSpeedMps, lateralSpeedMps, 12, safeDt);
     smoothCrouch01 = THREE.MathUtils.damp(smoothCrouch01, crouch01, 14, safeDt);
     smoothAir01 = THREE.MathUtils.damp(smoothAir01, isGrounded ? 0 : 1, isGrounded ? 18 : 14, safeDt);
 
-    const absSpd = Math.abs(smoothSpeedMps);
-    const targetGait01 = isGrounded ? clamp(absSpd / 1.25, 0, 1) : 0;
+    const planarSpd = Math.hypot(smoothSpeedMps, smoothLatSpeedMps);
+    const rawAccel = (planarSpd - prevPlanarSpeedMps) / safeDt;
+    prevPlanarSpeedMps = planarSpd;
+    smoothAccelBias = THREE.MathUtils.damp(
+      smoothAccelBias,
+      clamp(rawAccel * 0.012, -0.09, 0.11),
+      10,
+      safeDt
+    );
+
+    const lateralRatio = planarSpd > 0.15 ? clamp(smoothLatSpeedMps / planarSpd, -1, 1) : 0;
+    const targetGait01 = isGrounded ? clamp(planarSpd / 1.15, 0, 1) : 0;
+    const targetJog01 =
+      isGrounded && smoothCrouch01 < 0.45 ? clamp((planarSpd - 1.85) / 1.75, 0, 1) : 0;
     const targetRun01 =
-      isGrounded && isRunning && smoothCrouch01 < 0.35 && absSpd > 2.2
-        ? clamp((absSpd - 2.1) / 2.6, 0, 1)
+      isGrounded && isRunning && smoothCrouch01 < 0.35 && planarSpd > 2.2
+        ? clamp((planarSpd - 2.3) / 2.8, 0, 1)
         : 0;
 
-    smoothGait01 = THREE.MathUtils.damp(smoothGait01, targetGait01, 10, safeDt);
+    smoothGait01 = THREE.MathUtils.damp(smoothGait01, targetGait01, 11, safeDt);
+    smoothJog01 = THREE.MathUtils.damp(smoothJog01, targetJog01, 10, safeDt);
     smoothRun01 = THREE.MathUtils.damp(smoothRun01, targetRun01, 9, safeDt);
 
-    // Livelier natural everyday stride & elastic athletic sprint stride
-    const rawStrideLen = THREE.MathUtils.lerp(0.52, 1.06, smoothRun01) * smoothGait01;
+    // Progressive unhurried swagger walk -> brisk jog -> athletic sprint stride length & knee lift
+    const strideReachScale = smoothGait01;
+    const walkToJogStride = THREE.MathUtils.lerp(0.80, 0.98, smoothJog01);
+    const rawStrideLen = THREE.MathUtils.lerp(walkToJogStride, 1.24, smoothRun01) * strideReachScale;
     const strideLen = THREE.MathUtils.lerp(rawStrideLen, rawStrideLen * 0.64, smoothCrouch01);
+    const walkToJogLift = THREE.MathUtils.lerp(0.074, 0.165, smoothJog01);
     const liftHeight =
-      THREE.MathUtils.lerp(0.054, 0.21, smoothRun01) *
+      THREE.MathUtils.lerp(walkToJogLift, 0.285, smoothRun01) *
       smoothGait01 *
-      (1 - smoothCrouch01 * 0.3);
+      (1 - smoothCrouch01 * 0.28);
+
+    const gaitMorph01 = Math.max(smoothJog01 * 0.55, smoothRun01);
+    const swingFrac = THREE.MathUtils.lerp(0.41, 0.54, gaitMorph01);
 
     let footstepEvent = false;
-    if (isGrounded && absSpd > 0.18) {
-      const cycleFreq =
-        THREE.MathUtils.lerp(1.12, 2.18, smoothRun01) *
-        clamp(absSpd / (isRunning ? 4.75 : 1.7), 0.48, 1.26);
-      const dirSign = smoothSpeedMps >= 0 ? 1 : -1;
+    if (isGrounded && planarSpd > 0.14) {
+      // Exact stance ground-speed synchronization prevents foot ice-skating across all speeds
+      const matchedFreq =
+        strideLen > 0.18
+          ? (planarSpd * (1 - swingFrac)) / Math.max(0.28, strideLen)
+          : 0.88;
+      const cycleFreq = clamp(matchedFreq, 0.62, 2.75);
+      const dirSign = smoothSpeedMps >= -0.25 ? 1 : -1;
       stridePhase += dirSign * cycleFreq * safeDt;
 
-      // Detect planted foot strikes at phase 0.40 and 0.90
-      const shiftedHalf = Math.floor((stridePhase + 0.1) * 2);
+      // Detect planted foot strikes near phase 0.44 and 0.94
+      const shiftedHalf = Math.floor((stridePhase + 0.06) * 2);
       if (shiftedHalf !== lastStepHalfCycle) {
         if (lastStepHalfCycle !== -1) footstepEvent = true;
         lastStepHalfCycle = shiftedHalf;
@@ -2303,66 +2457,134 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     }
 
     const phaseRad = stridePhase * Math.PI * 2;
-    const idleWeightShift = (1 - smoothGait01) * (1 - smoothAir01) * Math.sin(timeSec * 0.95);
+    const idleMix = (1 - smoothGait01) * (1 - smoothAir01);
+    const breathWave = Math.sin(timeSec * (2.05 + smoothRun01 * 2.1));
+    // Smooth relaxed weight transfer between legs in swagger idle stance
+    const idleWeightShift = idleMix * Math.sin(timeSec * 0.68);
+    // Exact contralateral stride alignment: +1 at Left foot peak forward, -1 at Right foot peak forward
+    const strideAlignPhase = phaseRad - (swingFrac - 0.25) * Math.PI * 2;
+    const strideWave = Math.sin(strideAlignPhase);
 
-    // 1. Elastic spring-like vertical hip bounce & natural pelvic sway
-    const doubleBounce = -Math.cos(phaseRad * 2 + 0.22);
-    const bounceAmp = THREE.MathUtils.lerp(0.016, 0.044, smoothRun01) * smoothGait01 * (1 - smoothCrouch01 * 0.45);
-    const crouchDrop = smoothCrouch01 * 0.285;
-    const landSquat = landingImpact01 * 0.08;
-    const squatOffset = smoothGait01 * 0.012 + smoothRun01 * 0.032 + crouchDrop + landSquat;
-    const targetHipsY = HIP_REST_Y - squatOffset + doubleBounce * bounceAmp + smoothAir01 * 0.035;
+    // 1. Confident swagger pelvis motion (smooth cushioned bounce & hip sway):
+    const walkVault = Math.cos(phaseRad * 2 - 0.8 * Math.PI);
+    const runSpring = Math.cos(phaseRad * 2);
+    const runBounceMix = Math.max(smoothJog01 * 0.68, smoothRun01);
+    const doubleBounce = THREE.MathUtils.lerp(walkVault, runSpring, runBounceMix);
+    const bounceAmp =
+      THREE.MathUtils.lerp(0.027, 0.048, runBounceMix) *
+      smoothGait01 *
+      (1 - smoothCrouch01 * 0.45);
+    const crouchDrop = smoothCrouch01 * 0.295;
+    const landSquat = landingImpact01 * 0.115;
+    const squatOffset =
+      idleMix * (0.013 - Math.max(0, breathWave) * 0.008) +
+      smoothGait01 * 0.025 +
+      smoothJog01 * 0.022 +
+      smoothRun01 * 0.044 +
+      crouchDrop +
+      landSquat;
+    const targetHipsY = HIP_REST_Y - squatOffset + doubleBounce * bounceAmp + smoothAir01 * 0.048;
+
     const targetHipsX =
-      Math.sin(phaseRad + 0.18) * (0.028 * smoothGait01 * (1 - smoothRun01 * 0.3)) + idleWeightShift * 0.01;
+      idleWeightShift * 0.032 -
+      strideWave * (0.028 * smoothGait01 * (1 - smoothRun01 * 0.35));
 
     hipsGroup.position.set(
       hipsXSpring.update(safeDt, targetHipsX),
       hipsYSpring.update(safeDt, targetHipsY),
       0
     );
+    const straightRun01 = isRunning ? clamp(planarSpd / 1.35, 0, 1) : 0;
+    const runLock01 = clamp(Math.max(straightRun01, smoothJog01, smoothRun01), 0, 1);
+
+    const idlePelvisRoll = idleWeightShift * 0.042 * (1 - runLock01);
+    // Signature ~15-17 deg three-quarter swagger stance in idle; strictly straight & level during run/sprint
+    const idlePelvisYaw = (-idleMix * 0.215 - idleWeightShift * 0.052) * (1 - runLock01);
+    const pelvicYaw = -strideWave * (0.084 + gaitMorph01 * 0.065) * smoothGait01 * (1 - runLock01);
+    const pelvicRoll = strideWave * (0.034 + gaitMorph01 * 0.016) * smoothGait01 * (1 - runLock01);
     hipsGroup.rotation.set(
-      smoothGait01 * 0.022 + smoothRun01 * 0.068 + smoothCrouch01 * 0.08,
-      -Math.sin(phaseRad + 0.22) * (0.062 + smoothRun01 * 0.082) * smoothGait01,
-      -hipsGroup.position.x * 0.45 + Math.cos(phaseRad + 0.15) * 0.024 * smoothGait01
+      smoothCrouch01 * 0.095 + smoothAir01 * -0.04,
+      idlePelvisYaw + pelvicYaw,
+      idlePelvisRoll + pelvicRoll
     );
 
-    // 2. Livelier contralateral upper-body twist & breathing
-    const breathWave = Math.sin(timeSec * (2.0 + smoothRun01 * 2.0));
+    // 2. Completely Upright & Straight Spine in Run/Sprint + Relaxed Swagger in Idle/Walk
     torsoBreathingGroup.scale.set(
-      1 + breathWave * (0.008 + smoothRun01 * 0.013),
+      1 + breathWave * (0.010 + smoothRun01 * 0.014),
       1 + breathWave * 0.005,
-      1 + breathWave * (0.011 + smoothRun01 * 0.016)
+      1 + breathWave * (0.013 + smoothRun01 * 0.017)
     );
 
-    const targetSpinePitch =
-      0.012 +
-      smoothGait01 * 0.042 +
-      smoothRun01 * 0.21 +
-      smoothCrouch01 * 0.25 +
-      landingImpact01 * 0.13 +
-      (smoothSpeedMps < -0.2 ? -0.04 : 0);
-    const targetSpineYaw = Math.sin(phaseRad - 0.16) * (0.072 + smoothRun01 * 0.145) * smoothGait01;
-    const targetSpineRoll =
-      clamp(-turnRateRad * 0.055, -0.14, 0.14) -
-      Math.cos(phaseRad - 0.15) * 0.02 * smoothGait01 * (1 - smoothRun01 * 0.3);
+    const turnBankRoll =
+      clamp(
+        -turnRateRad * (0.055 + smoothJog01 * 0.035 + smoothRun01 * 0.055),
+        -0.22,
+        0.22
+      ) *
+      (1 - runLock01 * 0.9);
+    const thoraxCounterYaw = -pelvicYaw * 2.0;
+    const idleThoraxCounterYaw = (-idleMix * 0.065 + idleWeightShift * 0.042) * (1 - runLock01);
+    const walkShoulderRoll =
+      -strideWave * (0.038 + gaitMorph01 * 0.020) * smoothGait01 * (1 - runLock01);
+    const targetLumbarPitch =
+      breathWave * 0.008 * idleMix +
+      smoothCrouch01 * 0.275 +
+      landingImpact01 * 0.14 +
+      (smoothSpeedMps < -0.2 ? -0.035 : 0);
+    const targetThoraxExtraPitch = breathWave * 0.006 * idleMix;
+    const spPitch = spinePitchSpring.update(safeDt, targetLumbarPitch);
+    const spYaw = spineYawSpring.update(
+      safeDt,
+      (idleThoraxCounterYaw + thoraxCounterYaw) * (1 - runLock01)
+    );
+    const spRoll = spineRollSpring.update(safeDt, turnBankRoll + walkShoulderRoll);
 
-    const spPitch = spinePitchSpring.update(safeDt, targetSpinePitch);
-    const spYaw = spineYawSpring.update(safeDt, targetSpineYaw);
-    const spRoll = spineRollSpring.update(safeDt, targetSpineRoll);
+    const spineRollWeight = 1 - runLock01;
+    spineLumbarGroup.rotation.set(
+      spPitch,
+      spYaw * 0.24,
+      (-idleWeightShift * 0.026 - pelvicRoll * 0.85) * spineRollWeight
+    );
+    spineThoraxGroup.rotation.set(
+      targetThoraxExtraPitch,
+      spYaw * 0.76,
+      (spRoll - idleWeightShift * 0.018) * spineRollWeight
+    );
 
-    spineLumbarGroup.rotation.set(spPitch * 0.48, spYaw * 0.45, spRoll * 0.5);
-    spineThoraxGroup.rotation.set(spPitch * 0.52, spYaw * 0.55, spRoll * 0.5);
+    // 3. Stabilized Gaze & Locked Straight-Ahead Level Head/Neck During Run & Sprint
+    computeHeadLookAngles(
+      turnRateRad,
+      planarSpd,
+      timeSec,
+      _headAngles,
+      camLookRelYaw,
+      camLookRelPitch,
+      runLock01
+    );
+    const exactRootCounterYaw = -(idlePelvisYaw + pelvicYaw + spYaw);
+    const exactLevelPitch = -(spPitch + targetThoraxExtraPitch);
+    const headPitchTarget = THREE.MathUtils.lerp(
+      exactLevelPitch * 0.78 - breathWave * 0.022 * idleMix + _headAngles.pitch * 0.75,
+      exactLevelPitch,
+      runLock01
+    );
+    const headYawTarget = THREE.MathUtils.lerp(
+      -(idlePelvisYaw + spYaw) * 0.86 + _headAngles.yaw,
+      exactRootCounterYaw,
+      runLock01
+    );
+    const springHYaw = headYawSpring.update(safeDt, headYawTarget);
+    const springHPitch = headPitchSpring.update(safeDt, headPitchTarget);
+    const hYaw = THREE.MathUtils.lerp(springHYaw, exactRootCounterYaw, runLock01);
+    const hPitch = THREE.MathUtils.lerp(springHPitch, exactLevelPitch, runLock01);
+    const headRoll = -spRoll * 0.35 * (1 - runLock01);
+    neckGroup.rotation.set(hPitch * 0.35, hYaw * 0.35, headRoll);
+    helmetGroup.rotation.set(hPitch * 0.65, hYaw * 0.65, headRoll);
 
-    // 3. Head Gaze Tracking & Balance Stabilization
-    computeHeadLookAngles(turnRateRad, absSpd, timeSec, _headAngles);
-    const hYaw = headYawSpring.update(safeDt, _headAngles.yaw - spYaw * 0.68);
-    const hPitch = headPitchSpring.update(safeDt, _headAngles.pitch - spPitch * 0.68);
-    neckGroup.rotation.set(hPitch, hYaw, -spRoll * 0.55);
-
-    // 4. Legs (Straight relaxed knees in idle; lively crisp walk & sprint cycle)
+    // 4. Legs (Preserved ground-matched stride cadence & heel-toe rocker; natural free toe-out)
     const minKneeBend = THREE.MathUtils.lerp(
-      0.014,
-      0.055,
+      0.042,
+      0.075,
       Math.max(smoothGait01, smoothCrouch01, smoothAir01)
     );
     applyLegIK(
@@ -2371,11 +2593,14 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       strideLen,
       liftHeight,
       smoothGait01,
-      smoothRun01,
+      gaitMorph01,
       smoothAir01,
       verticalVelY,
       smoothCrouch01,
-      minKneeBend
+      minKneeBend,
+      idleWeightShift,
+      lateralRatio,
+      turnRateRad
     );
     applyLegIK(
       legRigs[1],
@@ -2383,79 +2608,136 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       strideLen,
       liftHeight,
       smoothGait01,
-      smoothRun01,
+      gaitMorph01,
       smoothAir01,
       verticalVelY,
       smoothCrouch01,
-      minKneeBend
+      minKneeBend,
+      idleWeightShift,
+      lateralRatio,
+      turnRateRad
     );
 
-    // 5. Livelier Arm Pendulum with Natural Elbow Swing & Wrist Lag
+    // 5. Free Swagger Shoulders & Broad Mocap-Curved Arm Swing (Idle_Loop + Walk_Loop + Sprint_Loop):
+    //    - Broad shoulder clearance around fuller chest/biceps
+    //    - Loose curved arm pendulum with natural wrist drag in swagger walk, coiling into sprint drive
+    const armBendBlend = Math.max(smoothJog01 * 0.52, smoothRun01);
+    const armReachFwd = 0.232 + armBendBlend * (0.078 + smoothRun01 * 0.065);
+    const armReachBack = -0.178 - armBendBlend * (0.07 + smoothRun01 * 0.055);
     for (let i = 0; i < armRigs.length; i++) {
       const arm = armRigs[i];
       const s = arm.side;
-      // Arms trail step phase slightly (~0.26 rad) so forearm lags naturally behind shoulder drive
-      const armPhase = phaseRad - 0.26 + (s === -1 ? 0 : Math.PI);
-      const swing = Math.sin(armPhase);
-      const wristFollowPitch = Math.cos(armPhase - 0.35) * (0.065 * smoothGait01 + 0.08 * smoothRun01);
+      const armPhase = strideAlignPhase - 0.18;
+      const armWave = -s * Math.sin(armPhase); // +1 forward, -1 backward
+      const fwd01 = clamp(armWave, 0, 1);
+      const back01 = clamp(-armWave, 0, 1);
 
-      const idleY = -0.308 + Math.sin(timeSec * 1.05 + s) * 0.005;
-      const walkY = idleY + Math.max(0, swing) * 0.034;
-      const walkZ = 0.03 + swing * 0.132;
-      const walkX = s * (0.214 - Math.max(0, swing) * 0.022);
+      const wristFollowPitch =
+        -s * Math.cos(armPhase - 0.28) * (0.105 * smoothGait01 + 0.11 * smoothRun01);
+      const wristYawBias = 0.09 - fwd01 * 0.15 * smoothGait01;
+      const pronationRad = s * ((0.08 + fwd01 * 0.11) * smoothGait01 + fwd01 * 0.20 * armBendBlend);
+      // Dynamic clavicle lift: gently raises leading & driving shoulders during stride
+      const clavSwingElevBias =
+        (fwd01 * 0.068 + back01 * 0.028) * smoothGait01 +
+        fwd01 * 0.085 * armBendBlend +
+        breathWave * 0.014 * idleMix;
+
+      const idleBreathY = breathWave * 0.008 * idleMix;
+      const idleY = -0.172 + idleBreathY + (s === -1 ? 0.010 : 0);
+      const idleX = s * (0.28 + idleWeightShift * 0.008 * s);
+      const idleZ = s === -1 ? 0.072 : 0.042;
+
+      // Swagger walk arms clear muscular chest/biceps and trace a fluid curved arc
+      const walkZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 + armWave * 0.5);
+      const walkY = -0.172 + fwd01 * 0.064 + armWave * armWave * 0.024;
+      const walkX = s * (0.284 - fwd01 * 0.038 + back01 * 0.018);
 
       const baseY = THREE.MathUtils.lerp(idleY, walkY, smoothGait01);
-      const baseZ = THREE.MathUtils.lerp(0.024, walkZ, smoothGait01);
-      const baseX = THREE.MathUtils.lerp(s * 0.218, walkX, smoothGait01);
+      const baseZ = THREE.MathUtils.lerp(idleZ, walkZ, smoothGait01);
+      const baseX = THREE.MathUtils.lerp(idleX, walkX, smoothGait01);
 
+      // Jog & Sprint: higher chest pump & brisk elbow drive aligned to upright torso
       const runY =
-        swing >= 0
-          ? THREE.MathUtils.lerp(-0.065, 0.072, swing)
-          : THREE.MathUtils.lerp(-0.065, -0.095, -swing);
-      const runZ = 0.066 + swing * 0.192;
-      const runX = s * (0.194 - Math.max(0, swing) * 0.036 + Math.max(0, -swing) * 0.018);
+        armWave >= 0
+          ? THREE.MathUtils.lerp(-0.085, 0.095, Math.pow(fwd01, 0.85))
+          : THREE.MathUtils.lerp(-0.085, -0.125, Math.pow(back01, 0.9)) - (1 - armWave * armWave) * 0.015;
+      const runZ = 0.01 + armWave * (0.215 + smoothRun01 * 0.05);
+      const runX = s * (0.248 - fwd01 * 0.065 + back01 * 0.025);
 
-      let targetY = THREE.MathUtils.lerp(baseY, runY, smoothRun01);
-      let targetZ = THREE.MathUtils.lerp(baseZ, runZ, smoothRun01);
-      let targetX = THREE.MathUtils.lerp(baseX, runX, smoothRun01);
+      let targetY = THREE.MathUtils.lerp(baseY, runY, armBendBlend);
+      let targetZ = THREE.MathUtils.lerp(baseZ, runZ, armBendBlend);
+      let targetX = THREE.MathUtils.lerp(baseX, runX, armBendBlend);
 
-      // Blend guarded crouch hands slightly forward
       if (smoothCrouch01 > 0.01) {
-        targetY = THREE.MathUtils.lerp(targetY, -0.15 + swing * 0.035 * smoothGait01, smoothCrouch01);
-        targetZ = THREE.MathUtils.lerp(targetZ, 0.13 + swing * 0.08 * smoothGait01, smoothCrouch01);
-        targetX = THREE.MathUtils.lerp(targetX, s * 0.21, smoothCrouch01);
+        targetY = THREE.MathUtils.lerp(
+          targetY,
+          -0.08 + armWave * 0.045 * smoothGait01,
+          smoothCrouch01
+        );
+        targetZ = THREE.MathUtils.lerp(
+          targetZ,
+          0.135 + armWave * 0.105 * smoothGait01,
+          smoothCrouch01
+        );
+        targetX = THREE.MathUtils.lerp(targetX, s * 0.244, smoothCrouch01);
       }
 
-      // Blend jump balance arms outward & forward
       if (smoothAir01 > 0.01) {
-        targetY = THREE.MathUtils.lerp(targetY, 0.02 + clamp(verticalVelY * 0.03, -0.06, 0.11), smoothAir01);
-        targetZ = THREE.MathUtils.lerp(targetZ, 0.2, smoothAir01);
-        targetX = THREE.MathUtils.lerp(targetX, s * 0.28, smoothAir01);
+        const armAirY = s === 1 ? 0.07 : 0.01;
+        const armAirZ = s === 1 ? 0.21 : 0.085;
+        targetY = THREE.MathUtils.lerp(
+          targetY,
+          armAirY + clamp(verticalVelY * 0.03, -0.07, 0.13),
+          smoothAir01
+        );
+        targetZ = THREE.MathUtils.lerp(targetZ, armAirZ, smoothAir01);
+        targetX = THREE.MathUtils.lerp(targetX, s * 0.30, smoothAir01);
+      } else if (landingImpact01 > 0.05) {
+        targetX += s * landingImpact01 * 0.05;
+        targetY -= landingImpact01 * 0.035;
       }
 
       _handTargetTorso.set(targetX, targetY, targetZ);
       const spring = s === -1 ? leftHandSpring : rightHandSpring;
       const smoothedHand = spring.update(safeDt, _handTargetTorso);
-      const forwardElbowFlex = (0.04 + Math.max(0, swing) * 0.17) * smoothGait01;
+
+      // Relaxed swagger ~30-42° elbow curve in idle & walk (Idle_Loop/Walk_Loop), crisp pump in sprint
+      const idleElbowMin = s === -1 ? 0.56 : 0.48;
+      const walkElbowMin = THREE.MathUtils.lerp(
+        idleElbowMin,
+        0.50 + fwd01 * 0.26 - back01 * 0.04,
+        smoothGait01
+      );
+      const runElbowMin = 0.66 + fwd01 * 0.68 - back01 * 0.14;
+      const dynamicArmMinBend =
+        THREE.MathUtils.lerp(walkElbowMin, runElbowMin, armBendBlend) +
+        smoothCrouch01 * 0.26 +
+        smoothAir01 * 0.22;
+
       applyArmIK(
         arm,
         smoothedHand,
         smoothGait01,
-        Math.max(smoothRun01, smoothAir01 * 0.65),
-        forwardElbowFlex,
-        wristFollowPitch
+        Math.max(armBendBlend, smoothAir01 * 0.65),
+        dynamicArmMinBend,
+        wristFollowPitch,
+        wristYawBias,
+        pronationRad,
+        clavSwingElevBias,
+        smoothAir01,
+        smoothCrouch01
       );
     }
 
     // Contact shadow stays pinned on the ground surface even while jumping
     shadowMesh.visible = !firstPersonActive;
     shadowMesh.position.y = -jumpOffsetY + 0.007;
-    const airScaleShrink = clamp(1 - jumpOffsetY * 0.36, 0.45, 1);
+    const airScaleShrink = clamp(1 - jumpOffsetY * 0.32, 0.42, 1);
     const sScale = (0.92 + Math.abs(doubleBounce) * 0.05 * smoothGait01 + smoothCrouch01 * 0.08) * airScaleShrink;
     shadowMesh.scale.set(sScale, sScale, 1);
-    shadowMat.opacity = clamp(1 - jumpOffsetY * 0.65, 0.25, 1);
+    shadowMat.opacity = clamp(1 - jumpOffsetY * 0.58, 0.22, 1);
 
-    return { footstepEvent, isSprintStep: smoothRun01 > 0.35 };
+    return { footstepEvent, isSprintStep: smoothRun01 > 0.32 };
   };
 
   // Pose cleanly at idle on construction
@@ -2465,6 +2747,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     worldZ: 0,
     headingYaw: 0,
     signedSpeedMps: 0,
+    lateralSpeedMps: 0,
     isRunning: false,
     turnRateRad: 0,
     timeSec: 0,

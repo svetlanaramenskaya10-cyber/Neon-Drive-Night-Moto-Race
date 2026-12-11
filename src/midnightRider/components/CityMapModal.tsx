@@ -11,6 +11,7 @@ import { PERSONAL_MOBILITY_SPECS, PersonalMobilityId } from '../game/autoBusines
 import {
   CANAL_BLOCK_Z,
   CITY_BLOCK_PITCH,
+  computeDynamicGpsGuidanceToWorld,
   evalEwRoadAtX,
   evalNsRoadAtZ,
   getDistrictName,
@@ -49,7 +50,8 @@ export interface CityMapModalProps {
     worldX: number;
     worldZ: number;
   } | null;
-  onSetWaypoint: (worldX: number, worldZ: number) => void;
+  onSetWaypoint: (worldX: number, worldZ: number, label?: string) => void;
+  onClearWaypoint?: () => void;
 }
 
 function formatParkedVehicleTitle(
@@ -125,6 +127,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
   homeAnchor,
   parkedVehicle,
   onSetWaypoint,
+  onClearWaypoint,
 }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -142,6 +145,10 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [showTransitLines, setShowTransitLines] = useState(true);
   const [selectedPlaceKey, setSelectedPlaceKey] = useState<string | null>(null);
+  const [activeRouteBanner, setActiveRouteBanner] = useState<{
+    label: string;
+    distMeters: number;
+  } | null>(null);
   const [playerSnap, setPlayerSnap] = useState({ x: 5.5, z: -48 });
   const [cursorCoords, setCursorCoords] = useState<{
     district: string;
@@ -163,6 +170,16 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
     viewRef.current.centerZ = st.playerWorldZ;
     setPlayerSnap({ x: st.playerWorldX, z: st.playerWorldZ });
     setSelectedPlaceKey(null);
+    if (st.customTargetActive && st.customTargetLabel) {
+      setActiveRouteBanner({
+        label: st.customTargetLabel,
+        distMeters: Math.round(
+          Math.hypot(st.waypointWorldX - st.playerWorldX, st.waypointWorldZ - st.playerWorldZ)
+        ),
+      });
+    } else {
+      setActiveRouteBanner(null);
+    }
   }, [isOpen, gpsRef]);
 
   // Build nearby searchable directory around player's current district radius (+/- 3 blocks = ~1.8 km coverage)
@@ -826,32 +843,192 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
         }
       }
 
-      // 7. Active GPS Waypoint Target & Line from Player
+      // 7. Active GPS Waypoint Road-Aligned Route + Animated Directional Arrows
       const isHomeWaypoint =
         Math.hypot(st.waypointWorldX - homeAnchor.worldX, st.waypointWorldZ - homeAnchor.worldZ) <
         16;
+      const dachaPosForRoute = getCountryDachaAnchor();
+      const isDachaWaypoint =
+        Math.hypot(
+          st.waypointWorldX - dachaPosForRoute.apronWorldX,
+          st.waypointWorldZ - dachaPosForRoute.apronWorldZ
+        ) < 24;
+      const hasHighlightedRoute = Boolean(
+        st.customTargetActive ||
+          st.homeTargetActive ||
+          st.missionTargetActive ||
+          st.pizzaTargetActive ||
+          st.taxiTargetActive ||
+          selectedKey
+      );
       {
-        const [px, py] = toScreen(st.playerWorldX, st.playerWorldZ);
-        const [wx, wy] = toScreen(st.waypointWorldX, st.waypointWorldZ);
-        ctx.strokeStyle = isHomeWaypoint ? 'rgba(16, 185, 129, 0.85)' : 'rgba(0, 242, 255, 0.45)';
-        ctx.lineWidth = isHomeWaypoint ? 2.4 : 1.8;
-        ctx.setLineDash([6, 4]);
-        ctx.beginPath();
-        ctx.moveTo(px, py);
-        ctx.lineTo(wx, wy);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const routeAxis =
+          Math.abs(Math.cos(st.playerHeadingYaw)) >= Math.abs(Math.sin(st.playerHeadingYaw))
+            ? 'ns'
+            : 'ew';
+        const dynGuidance = computeDynamicGpsGuidanceToWorld(
+          st.playerWorldX,
+          st.playerWorldZ,
+          st.playerHeadingYaw,
+          routeAxis,
+          st.waypointWorldX,
+          st.waypointWorldZ
+        );
+        const cornerX = dynGuidance.cornerWorldX;
+        const cornerZ = dynGuidance.cornerWorldZ;
 
+        const routePts: Array<[number, number]> = [toScreen(st.playerWorldX, st.playerWorldZ)];
+        const leg1Samples = 12;
+        for (let s = 1; s <= leg1Samples; s++) {
+          const t = s / leg1Samples;
+          let lx = st.playerWorldX + (cornerX - st.playerWorldX) * t;
+          let lz = st.playerWorldZ + (cornerZ - st.playerWorldZ) * t;
+          if (Math.abs(cornerX - st.playerWorldX) < 35) {
+            lx = evalNsRoadAtZ(Math.round(cornerX / CITY_BLOCK_PITCH), lz).centerX;
+          } else if (Math.abs(cornerZ - st.playerWorldZ) < 35) {
+            lz = evalEwRoadAtX(Math.round(cornerZ / CITY_BLOCK_PITCH), lx).centerZ;
+          }
+          routePts.push(toScreen(lx, lz));
+        }
+        const leg2Samples = 12;
+        for (let s = 1; s <= leg2Samples; s++) {
+          const t = s / leg2Samples;
+          let lx = cornerX + (st.waypointWorldX - cornerX) * t;
+          let lz = cornerZ + (st.waypointWorldZ - cornerZ) * t;
+          if (Math.abs(st.waypointWorldX - cornerX) < 12) {
+            lx = evalNsRoadAtZ(Math.round(st.waypointWorldX / CITY_BLOCK_PITCH), lz).centerX;
+          } else if (Math.abs(st.waypointWorldZ - cornerZ) < 12) {
+            lz = evalEwRoadAtX(Math.round(st.waypointWorldZ / CITY_BLOCK_PITCH), lx).centerZ;
+          }
+          routePts.push(toScreen(lx, lz));
+        }
+
+        const primaryRouteColor = isHomeWaypoint
+          ? '#10b981'
+          : isDachaWaypoint
+            ? '#4ade80'
+            : '#22d3ee';
+        const glowRouteColor = isHomeWaypoint
+          ? 'rgba(16, 185, 129, 0.28)'
+          : isDachaWaypoint
+            ? 'rgba(74, 222, 128, 0.30)'
+            : hasHighlightedRoute
+              ? 'rgba(34, 211, 238, 0.28)'
+              : 'rgba(34, 211, 238, 0.14)';
+
+        // Outer route glow
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.strokeStyle = glowRouteColor;
+        ctx.lineWidth = hasHighlightedRoute ? 9 : 6;
+        ctx.beginPath();
+        for (let i = 0; i < routePts.length; i++) {
+          if (i === 0) ctx.moveTo(routePts[i][0], routePts[i][1]);
+          else ctx.lineTo(routePts[i][0], routePts[i][1]);
+        }
+        ctx.stroke();
+
+        // Crisp inner route line
+        ctx.strokeStyle = hasHighlightedRoute ? primaryRouteColor : 'rgba(34, 211, 238, 0.65)';
+        ctx.lineWidth = hasHighlightedRoute ? 3.6 : 2.2;
+        ctx.beginPath();
+        for (let i = 0; i < routePts.length; i++) {
+          if (i === 0) ctx.moveTo(routePts[i][0], routePts[i][1]);
+          else ctx.lineTo(routePts[i][0], routePts[i][1]);
+        }
+        ctx.stroke();
+
+        // Animated directional chevrons flowing from player toward target!
+        if (hasHighlightedRoute) {
+          const arrowSpacing = 40;
+          const phaseOffset = (performance.now() * 0.048) % arrowSpacing;
+          let carry = -phaseOffset;
+          for (let i = 0; i < routePts.length - 1; i++) {
+            const [x0, y0] = routePts[i];
+            const [x1, y1] = routePts[i + 1];
+            const segLen = Math.hypot(x1 - x0, y1 - y0);
+            if (segLen < 1.5) continue;
+            const ang = Math.atan2(y1 - y0, x1 - x0);
+            let distOnSeg = carry < 0 ? carry + arrowSpacing : carry;
+            while (distOnSeg <= segLen) {
+              if (distOnSeg >= 14) {
+                const t = distOnSeg / segLen;
+                const ax = x0 + (x1 - x0) * t;
+                const ay = y0 + (y1 - y0) * t;
+                ctx.save();
+                ctx.translate(ax, ay);
+                ctx.rotate(ang);
+                ctx.fillStyle = '#ffffff';
+                ctx.strokeStyle = '#050914';
+                ctx.lineWidth = 1.4;
+                ctx.beginPath();
+                ctx.moveTo(6.2, 0);
+                ctx.lineTo(-4.2, -4.6);
+                ctx.lineTo(-1.8, 0);
+                ctx.lineTo(-4.2, 4.6);
+                ctx.closePath();
+                ctx.fill();
+                ctx.stroke();
+                ctx.restore();
+              }
+              distOnSeg += arrowSpacing;
+            }
+            carry = distOnSeg - segLen;
+          }
+        }
+        ctx.restore();
+
+        // Destination pulsing beacon & badge (when not Home badge which renders separately)
         if (!isHomeWaypoint) {
-          ctx.strokeStyle = '#00f2ff';
-          ctx.lineWidth = 2.2;
+          const [wx, wy] = toScreen(st.waypointWorldX, st.waypointWorldZ);
+          const pulse = (performance.now() * 0.0016) % 1;
+          const targetDistM = Math.round(
+            Math.hypot(st.waypointWorldX - st.playerWorldX, st.waypointWorldZ - st.playerWorldZ)
+          );
+          const targetDistText =
+            targetDistM >= 1000 ? `${(targetDistM / 1000).toFixed(1)} км` : `${targetDistM} м`;
+
+          ctx.save();
+          ctx.translate(wx, wy);
+          ctx.strokeStyle = isDachaWaypoint
+            ? `rgba(74, 222, 128, ${(1 - pulse) * 0.95})`
+            : `rgba(34, 211, 238, ${(1 - pulse) * 0.95})`;
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.arc(wx, wy, 8, 0, Math.PI * 2);
+          ctx.arc(0, 0, 10 + pulse * 20, 0, Math.PI * 2);
           ctx.stroke();
-          ctx.fillStyle = '#00f2ff';
+
+          ctx.strokeStyle = primaryRouteColor;
+          ctx.lineWidth = 2.6;
           ctx.beginPath();
-          ctx.arc(wx, wy, 3.2, 0, Math.PI * 2);
+          ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = primaryRouteColor;
+          ctx.beginPath();
+          ctx.arc(0, 0, 4.4, 0, Math.PI * 2);
           ctx.fill();
+
+          if (hasHighlightedRoute && !st.pizzaTargetActive && !st.taxiTargetActive) {
+            const lbl = st.customTargetLabel
+              ? `${st.customTargetLabel} · ${targetDistText}`
+              : isDachaWaypoint
+                ? `Дача · ${targetDistText}`
+                : `Цель · ${targetDistText}`;
+            ctx.font = 'bold 11px "Plus Jakarta Sans", sans-serif';
+            const lw = ctx.measureText(lbl).width + 14;
+            ctx.fillStyle = 'rgba(5, 9, 20, 0.94)';
+            ctx.strokeStyle = primaryRouteColor;
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(-lw * 0.5, -34, lw, 18);
+            ctx.strokeRect(-lw * 0.5, -34, lw, 18);
+            ctx.fillStyle = '#f8fafc';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(lbl, 0, -25);
+          }
+          ctx.restore();
         }
       }
 
@@ -1166,7 +1343,13 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             type="button"
             onClick={() => {
               focusLocation(homeAnchor.worldX, homeAnchor.worldZ, 'home_anchor', 0.68);
-              onSetWaypoint(homeAnchor.worldX, homeAnchor.worldZ);
+              onSetWaypoint(homeAnchor.worldX, homeAnchor.worldZ, 'Мой дом · Кв. 42');
+              setActiveRouteBanner({
+                label: 'Мой дом · Кв. 42',
+                distMeters: Math.round(
+                  Math.hypot(homeAnchor.worldX - gpsRef.current.playerWorldX, homeAnchor.worldZ - gpsRef.current.playerWorldZ)
+                ),
+              });
             }}
             className="px-3 py-1.5 rounded-md bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-xs font-semibold text-emerald-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1177,7 +1360,13 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             onClick={() => {
               const g = getPlayerGaragesAnchor();
               focusLocation(g.apronWorldX, g.apronWorldZ, 'player_garages_pin', 0.68);
-              onSetWaypoint(g.apronWorldX, g.apronWorldZ);
+              onSetWaypoint(g.apronWorldX, g.apronWorldZ, 'Мои гаражи (Мото и Авто)');
+              setActiveRouteBanner({
+                label: 'Мои гаражи (Мото и Авто)',
+                distMeters: Math.round(
+                  Math.hypot(g.apronWorldX - gpsRef.current.playerWorldX, g.apronWorldZ - gpsRef.current.playerWorldZ)
+                ),
+              });
             }}
             className="px-3 py-1.5 rounded-md bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/40 text-xs font-semibold text-sky-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1188,7 +1377,13 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             onClick={() => {
               const d = getCountryDachaAnchor();
               focusLocation(d.apronWorldX, d.apronWorldZ, 'country_dacha_pin', 0.62);
-              onSetWaypoint(d.apronWorldX, d.apronWorldZ);
+              onSetWaypoint(d.apronWorldX, d.apronWorldZ, 'Загородная дача на окраине');
+              setActiveRouteBanner({
+                label: 'Загородная дача на окраине',
+                distMeters: Math.round(
+                  Math.hypot(d.apronWorldX - gpsRef.current.playerWorldX, d.apronWorldZ - gpsRef.current.playerWorldZ)
+                ),
+              });
             }}
             className="px-3 py-1.5 rounded-md bg-lime-500/20 hover:bg-lime-500/35 border border-lime-400/40 text-xs font-semibold text-lime-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1199,7 +1394,13 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             onClick={() => {
               const m = getAutoMarketAnchor();
               focusLocation(m.apronWorldX, m.apronWorldZ, 'auto_market_pin', 0.65);
-              onSetWaypoint(m.apronWorldX, m.apronWorldZ);
+              onSetWaypoint(m.apronWorldX, m.apronWorldZ, 'Авторынок «Ночной Базар»');
+              setActiveRouteBanner({
+                label: 'Авторынок «Ночной Базар»',
+                distMeters: Math.round(
+                  Math.hypot(m.apronWorldX - gpsRef.current.playerWorldX, m.apronWorldZ - gpsRef.current.playerWorldZ)
+                ),
+              });
             }}
             className="px-3 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
@@ -1209,8 +1410,15 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             <button
               type="button"
               onClick={() => {
+                const title = formatParkedVehicleTitle(parkedVehicle.kind, true);
                 focusLocation(parkedVehicle.worldX, parkedVehicle.worldZ, 'parked_vehicle_pin', 0.72);
-                onSetWaypoint(parkedVehicle.worldX, parkedVehicle.worldZ);
+                onSetWaypoint(parkedVehicle.worldX, parkedVehicle.worldZ, title);
+                setActiveRouteBanner({
+                  label: title,
+                  distMeters: Math.round(
+                    Math.hypot(parkedVehicle.worldX - gpsRef.current.playerWorldX, parkedVehicle.worldZ - gpsRef.current.playerWorldZ)
+                  ),
+                });
               }}
               className="px-3 py-1.5 rounded-md bg-pink-500/20 hover:bg-pink-500/35 border border-pink-400/50 text-xs font-semibold text-pink-200 whitespace-nowrap shrink-0 cursor-pointer"
             >
@@ -1351,7 +1559,14 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                   >
                     <button
                       type="button"
-                      onClick={() => focusLocation(place.worldX, place.worldZ, place.key, 0.72)}
+                      onClick={() => {
+                        focusLocation(place.worldX, place.worldZ, place.key, 0.72);
+                        onSetWaypoint(place.worldX, place.worldZ, place.title);
+                        setActiveRouteBanner({
+                          label: place.title,
+                          distMeters: place.distMeters,
+                        });
+                      }}
                       className="min-w-0 flex-1 text-left cursor-pointer"
                     >
                       <div className="text-xs font-semibold text-white truncate">
@@ -1372,11 +1587,19 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                       type="button"
                       onClick={() => {
                         focusLocation(place.worldX, place.worldZ, place.key, 0.72);
-                        onSetWaypoint(place.worldX, place.worldZ);
+                        onSetWaypoint(place.worldX, place.worldZ, place.title);
+                        setActiveRouteBanner({
+                          label: place.title,
+                          distMeters: place.distMeters,
+                        });
                       }}
-                      className="px-2.5 py-1.5 rounded-md bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-[11px] font-semibold text-cyan-300 whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                      className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                        isSelected
+                          ? 'bg-cyan-400 text-slate-950'
+                          : 'bg-slate-800 hover:bg-cyan-400 hover:text-slate-950 text-cyan-300'
+                      }`}
                     >
-                      Маршрут
+                      {isSelected ? '✓ Маршрут' : 'Маршрут'}
                     </button>
                   </div>
                 );
@@ -1432,11 +1655,68 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                 const rect = canvasRef.current.getBoundingClientRect();
                 const sx = e.clientX - rect.left;
                 const sy = e.clientY - rect.top;
-                const wx =
-                  viewRef.current.centerX + (sx - rect.width * 0.5) / viewRef.current.pxPerMeter;
-                const wz =
-                  viewRef.current.centerZ + (sy - rect.height * 0.5) / viewRef.current.pxPerMeter;
-                onSetWaypoint(wx, wz);
+                const pxPerM = viewRef.current.pxPerMeter;
+                const wx = viewRef.current.centerX + (sx - rect.width * 0.5) / pxPerM;
+                const wz = viewRef.current.centerZ + (sy - rect.height * 0.5) / pxPerM;
+
+                const snapRadiusWorld = 24 / Math.max(0.16, pxPerM);
+                let bestMatch: { key: string | null; x: number; z: number; title: string; dist: number } | null =
+                  null;
+                const considerCandidate = (
+                  key: string | null,
+                  cx: number,
+                  cz: number,
+                  title: string
+                ) => {
+                  const d = Math.hypot(cx - wx, cz - wz);
+                  if (d <= snapRadiusWorld && (!bestMatch || d < bestMatch.dist)) {
+                    bestMatch = { key, x: cx, z: cz, title, dist: d };
+                  }
+                };
+
+                considerCandidate('home_anchor', homeAnchor.worldX, homeAnchor.worldZ, 'Мой дом · Кв. 42');
+                const gA = getPlayerGaragesAnchor();
+                considerCandidate('player_garages_pin', gA.apronWorldX, gA.apronWorldZ, 'Мои гаражи (Мото и Авто)');
+                const dA = getCountryDachaAnchor();
+                considerCandidate('country_dacha_pin', dA.apronWorldX, dA.apronWorldZ, 'Загородная дача на окраине');
+                const mA = getAutoMarketAnchor();
+                considerCandidate('auto_market_pin', mA.apronWorldX, mA.apronWorldZ, 'Авторынок «Ночной Базар»');
+                if (parkedVehicle) {
+                  considerCandidate(
+                    'parked_vehicle_pin',
+                    parkedVehicle.worldX,
+                    parkedVehicle.worldZ,
+                    formatParkedVehicleTitle(parkedVehicle.kind, false)
+                  );
+                }
+                const cachedPlots = plotCacheRef.current.plots;
+                for (let i = 0; i < cachedPlots.length; i++) {
+                  const p = cachedPlots[i];
+                  if (!p.isSearchable) continue;
+                  considerCandidate(p.key, p.worldX, p.worldZ, p.name);
+                }
+
+                if (bestMatch) {
+                  const chosen = bestMatch as { key: string | null; x: number; z: number; title: string };
+                  setSelectedPlaceKey(chosen.key);
+                  onSetWaypoint(chosen.x, chosen.z, chosen.title);
+                  setActiveRouteBanner({
+                    label: chosen.title,
+                    distMeters: Math.round(
+                      Math.hypot(chosen.x - gpsRef.current.playerWorldX, chosen.z - gpsRef.current.playerWorldZ)
+                    ),
+                  });
+                } else {
+                  setSelectedPlaceKey(null);
+                  const districtLbl = getDistrictName(wx, wz);
+                  onSetWaypoint(wx, wz, `Метка: ${districtLbl}`);
+                  setActiveRouteBanner({
+                    label: `Метка: ${districtLbl}`,
+                    distMeters: Math.round(
+                      Math.hypot(wx - gpsRef.current.playerWorldX, wz - gpsRef.current.playerWorldZ)
+                    ),
+                  });
+                }
               }
             }}
             onPointerLeave={() => {
@@ -1444,9 +1724,36 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             }}
           />
 
+          {/* Top Floating Route Confirmation Banner with Animated Arrow Cue */}
+          {activeRouteBanner && (
+            <div className="pointer-events-auto absolute top-3 left-1/2 -translate-x-1/2 flex items-center gap-3 px-4 py-2 rounded-xl bg-[#070c18]/96 border border-lime-400/60 shadow-2xl text-xs">
+              <span className="font-display font-bold text-lime-300">
+                ➜ Маршрут: {activeRouteBanner.label}
+              </span>
+              <span className="font-mono-num tabular-nums text-slate-300">
+                {activeRouteBanner.distMeters >= 1000
+                  ? `${(activeRouteBanner.distMeters / 1000).toFixed(1)} км`
+                  : `${activeRouteBanner.distMeters} м`}
+              </span>
+              {onClearWaypoint && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedPlaceKey(null);
+                    setActiveRouteBanner(null);
+                    onClearWaypoint();
+                  }}
+                  className="px-2.5 py-1 rounded-md bg-slate-800 hover:bg-rose-500/30 border border-white/15 text-[11px] font-semibold text-slate-200 cursor-pointer"
+                >
+                  Сбросить
+                </button>
+              )}
+            </div>
+          )}
+
           {/* Compact Bottom Legend & Live Coordinates */}
           <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 flex flex-wrap items-center gap-3 px-4 py-2 rounded-lg bg-[#070c18]/92 border border-white/10 text-[11px] text-slate-300">
-            <span>Клик по карте задаёт GPS</span>
+            <span>Клик по любому объекту или дороге строит маршрут и стрелку</span>
             <span aria-hidden="true">·</span>
             <span className="text-emerald-300 font-semibold">🏠 Мой дом</span>
             <span aria-hidden="true">·</span>

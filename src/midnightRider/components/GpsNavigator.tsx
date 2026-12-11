@@ -47,6 +47,8 @@ export interface GpsLiveState {
   taxiTargetWorldZ?: number;
   taxiTargetLabel?: string | null;
   homeTargetActive?: boolean;
+  customTargetActive?: boolean;
+  customTargetLabel?: string | null;
   transitRoute?: {
     accentHex: string;
     activeStopIndex: number;
@@ -69,6 +71,7 @@ interface GpsNavigatorProps {
   nextTurnMeters: number;
   nextStreetName: string;
   missionTargetLabel?: string | null;
+  customTargetLabel?: string | null;
   pizzaTargetLabel?: string | null;
   taxiTargetLabel?: string | null;
   transitTargetLabel?: string | null;
@@ -83,6 +86,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
   nextTurnMeters,
   nextStreetName,
   missionTargetLabel,
+  customTargetLabel,
   pizzaTargetLabel,
   taxiTargetLabel,
   transitTargetLabel,
@@ -302,13 +306,24 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         ctx.restore();
       }
 
-      // 4. Active 2D GPS Route Line & Destination Waypoint Marker
+      // 4. Active 2D GPS Route Line & Destination Waypoint Marker + Edge Directional Arrow
       const isTransitRoute = Boolean(st.transitRoute);
       const isTaxiRoute = !isTransitRoute && Boolean(st.taxiTargetActive);
       const isPizzaRoute = !isTransitRoute && !isTaxiRoute && Boolean(st.pizzaTargetActive);
       const isHomeRoute = !isTransitRoute && !isTaxiRoute && !isPizzaRoute && Boolean(st.homeTargetActive);
+      const isCustomRoute =
+        !isTransitRoute &&
+        !isTaxiRoute &&
+        !isPizzaRoute &&
+        !isHomeRoute &&
+        Boolean(st.customTargetActive);
       const isMissionRoute =
-        !isTransitRoute && !isTaxiRoute && !isPizzaRoute && !isHomeRoute && Boolean(st.missionTargetActive);
+        !isTransitRoute &&
+        !isTaxiRoute &&
+        !isPizzaRoute &&
+        !isHomeRoute &&
+        !isCustomRoute &&
+        Boolean(st.missionTargetActive);
       const isTaxiPickupSide =
         st.taxiTargetPhase === 'to_pickup' || st.taxiTargetPhase === 'boarding';
       const routeHex = isTransitRoute
@@ -321,15 +336,13 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
             ? '#fb923c'
             : isHomeRoute
               ? '#10b981'
-              : isMissionRoute
-                ? '#f59e0b'
-                : '#00f2ff';
-      ctx.strokeStyle = routeHex;
-      ctx.lineWidth = isTaxiRoute || isPizzaRoute || isHomeRoute ? 3.2 : 3.0;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      ctx.beginPath();
-      ctx.moveTo(bikeCx, bikeCy);
+              : isCustomRoute
+                ? '#4ade80'
+                : isMissionRoute
+                  ? '#f59e0b'
+                  : '#00f2ff';
+
+      const routeScreenPts: Array<[number, number]> = [[bikeCx, bikeCy]];
 
       // Sample Leg 1: player -> corner
       const leg1Steps = 8;
@@ -342,8 +355,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         } else if (Math.abs(st.cornerWorldZ - st.playerWorldZ) < 35) {
           lz = evalEwRoadAtX(Math.round(st.cornerWorldZ / CITY_BLOCK_PITCH), lx).centerZ;
         }
-        const [mx, my] = projectWorld(lx, lz);
-        ctx.lineTo(mx, my);
+        routeScreenPts.push(projectWorld(lx, lz));
       }
 
       // Sample Leg 2: corner -> waypoint
@@ -357,28 +369,94 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         } else if (Math.abs(st.waypointWorldZ - st.cornerWorldZ) < 10) {
           lz = evalEwRoadAtX(Math.round(st.waypointWorldZ / CITY_BLOCK_PITCH), lx).centerZ;
         }
-        const [mx, my] = projectWorld(lx, lz);
-        ctx.lineTo(mx, my);
+        routeScreenPts.push(projectWorld(lx, lz));
+      }
+
+      ctx.strokeStyle = routeHex;
+      ctx.lineWidth = isTaxiRoute || isPizzaRoute || isHomeRoute || isCustomRoute ? 3.2 : 3.0;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      for (let i = 0; i < routeScreenPts.length; i++) {
+        const [rx, ry] = routeScreenPts[i];
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
       }
       ctx.stroke();
 
-      // Waypoint bullseye (suppress circular dot if destination is Home — the 🏠 badge marks it)
+      // Animated mini directional chevrons along the minimap route
+      {
+        const chevronSpacing = 22;
+        let carry = -((st.elapsedSec * 28) % chevronSpacing);
+        ctx.save();
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 1.4;
+        for (let i = 0; i < routeScreenPts.length - 1; i++) {
+          const [x0, y0] = routeScreenPts[i];
+          const [x1, y1] = routeScreenPts[i + 1];
+          const segLen = Math.hypot(x1 - x0, y1 - y0);
+          if (segLen < 1) continue;
+          const ang = Math.atan2(y1 - y0, x1 - x0);
+          let distOnSeg = carry < 0 ? carry + chevronSpacing : carry;
+          while (distOnSeg <= segLen) {
+            if (distOnSeg >= 6) {
+              const t = distOnSeg / segLen;
+              const cx = x0 + (x1 - x0) * t;
+              const cy = y0 + (y1 - y0) * t;
+              if (Math.hypot(cx - R, cy - R) < R - 10) {
+                ctx.save();
+                ctx.translate(cx, cy);
+                ctx.rotate(ang);
+                ctx.beginPath();
+                ctx.moveTo(-2.5, -2.5);
+                ctx.lineTo(1.8, 0);
+                ctx.lineTo(-2.5, 2.5);
+                ctx.stroke();
+                ctx.restore();
+              }
+            }
+            distOnSeg += chevronSpacing;
+          }
+          carry = distOnSeg - segLen;
+        }
+        ctx.restore();
+      }
+
+      // Waypoint bullseye or Edge Directional Pointer Arrow when destination is outside radar radius
       if (!isHomeRoute) {
         const [wpx, wpy] = projectWorld(st.waypointWorldX, st.waypointWorldZ);
         const wpRelX = wpx - R;
         const wpRelY = wpy - R;
         const wpRadarDist = Math.hypot(wpRelX, wpRelY);
-        const maxRadarR = R - 10;
-        const drawWpX = wpRadarDist > maxRadarR ? R + (wpRelX / wpRadarDist) * maxRadarR : wpx;
-        const drawWpY = wpRadarDist > maxRadarR ? R + (wpRelY / wpRadarDist) * maxRadarR : wpy;
-
-        ctx.fillStyle = routeHex;
-        ctx.beginPath();
-        ctx.arc(drawWpX, drawWpY, isTaxiRoute || isPizzaRoute || isMissionRoute ? 5.2 : 4.2, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 1.4;
-        ctx.stroke();
+        const maxRadarR = R - 11;
+        if (wpRadarDist > maxRadarR) {
+          const edgeAngle = Math.atan2(wpRelY, wpRelX);
+          const drawWpX = R + Math.cos(edgeAngle) * maxRadarR;
+          const drawWpY = R + Math.sin(edgeAngle) * maxRadarR;
+          ctx.save();
+          ctx.translate(drawWpX, drawWpY);
+          ctx.rotate(edgeAngle + Math.PI / 2);
+          ctx.fillStyle = routeHex;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.moveTo(0, -6.5);
+          ctx.lineTo(5.2, 4.8);
+          ctx.lineTo(0, 2.2);
+          ctx.lineTo(-5.2, 4.8);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else {
+          ctx.fillStyle = routeHex;
+          ctx.beginPath();
+          ctx.arc(wpx, wpy, isTaxiRoute || isPizzaRoute || isMissionRoute || isCustomRoute ? 5.2 : 4.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
+        }
       }
 
       // 5. Live Intersection Traffic Light Dots (showing phase along rider's primary axis)
@@ -799,9 +877,11 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
                 ? 'text-yellow-300'
                 : pizzaTargetLabel
                   ? 'text-orange-300'
-                  : missionTargetLabel
-                    ? 'text-amber-300'
-                    : 'text-cyan-300'
+                  : customTargetLabel
+                    ? 'text-lime-300'
+                    : missionTargetLabel
+                      ? 'text-amber-300'
+                      : 'text-cyan-300'
           }`}
         >
           <span>{arrowGlyph}</span>
@@ -814,9 +894,11 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
               ? taxiTargetLabel
               : pizzaTargetLabel
                 ? pizzaTargetLabel
-                : missionTargetLabel
-                  ? `Цель: ${missionTargetLabel}`
-                  : `${districtName} · ${nextTurnDir !== 0 ? nextStreetName : currentStreet}`}
+                : customTargetLabel
+                  ? `Цель: ${customTargetLabel}`
+                  : missionTargetLabel
+                    ? `Цель: ${missionTargetLabel}`
+                    : `${districtName} · ${nextTurnDir !== 0 ? nextStreetName : currentStreet}`}
         </div>
         <div className="text-[10px] text-slate-400 whitespace-nowrap mt-0.5">
           <span className="text-amber-300">◆</span> Салон ·{' '}

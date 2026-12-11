@@ -436,7 +436,7 @@ export const GarageFleetModal: React.FC<GarageFleetModalProps> = ({
                             {/* Put on Consignment or Online Sale */}
                             <div className="pt-2 border-t border-white/10 space-y-2">
                               <div className="text-xs font-semibold text-amber-300">
-                                Выставить на комиссию или АвтоНочь.ру
+                                Выставить на комиссию или АвтоНочь.com
                               </div>
                               <div className="flex flex-wrap items-center gap-2">
                                 <select

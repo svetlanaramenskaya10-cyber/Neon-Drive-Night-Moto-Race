@@ -137,6 +137,15 @@ export interface PlayerApartmentRig {
     key: SmartHomeToggleKey,
     audio?: InteriorAudioCallbacks
   ) => SmartHomeState;
+  getWardrobeCamPose?: () => {
+    camX: number;
+    camY: number;
+    camZ: number;
+    lookX: number;
+    lookY: number;
+    lookZ: number;
+  };
+  isNearPcDesk?: (x: number, z: number, currentY: number) => boolean;
   update: (dt: number, elapsedSec: number, playerY: number, playerZ?: number) => void;
   dispose: () => void;
 }
@@ -3227,7 +3236,7 @@ export function buildPlayerResidentialInteriorRig(
           : '[E] Встать с кресла · [F] Разложить в диван';
       }
       if (activeSeatId === 'pc_chair') {
-        return '[E] Встать из-за ПК · [F] Открыть АвтоНочь.ру и гаражи';
+        return '[E] Встать из-за ПК · [F] Открыть АвтоНочь.com и гаражи';
       }
       return '[E] Встать с дивана';
     }
@@ -3801,6 +3810,16 @@ export function buildPlayerResidentialInteriorRig(
     selectElevatorFloor,
     getSmartHomeState,
     setSmartHomeSetting,
+    getWardrobeCamPose: () => ({
+      camX: -5.95,
+      camY: TOP_FLOOR_Y + 1.28,
+      camZ: -0.58,
+      lookX: -4.65,
+      lookY: TOP_FLOOR_Y + 1.0,
+      lookZ: -1.28,
+    }),
+    isNearPcDesk: (x: number, z: number, currentY: number) =>
+      currentY > 8.8 && Math.hypot(x - 0.82, z - -9.05) < 2.2,
     update,
     dispose: () => {
       for (const d of disposables) d.dispose();

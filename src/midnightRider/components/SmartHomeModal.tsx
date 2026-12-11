@@ -4,6 +4,7 @@ import { SmartHomeState, SmartHomeToggleKey } from '../game/playerApartment3d';
 
 interface SmartHomeModalProps {
   state: SmartHomeState;
+  interiorKind?: 'apartment' | 'dacha';
   onToggle: (key: SmartHomeToggleKey) => void;
   onClose: () => void;
 }
@@ -17,8 +18,18 @@ const TV_CHANNEL_LABELS = [
   'CyberCore 5 Ultra',
 ];
 
+const DACHA_TV_CHANNEL_LABELS = [
+  'Выключен',
+  'Камин и джаз 4K',
+  'Сосновый бор и дождь',
+  'Ночной дозор кино',
+  'АвтоНочь.com LIVE',
+  'Северное сияние 4K',
+];
+
 export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
   state,
+  interiorKind = 'apartment',
   onToggle,
   onClose,
 }) => {
@@ -34,7 +45,9 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [onClose]);
 
-  const tvLabel = TV_CHANNEL_LABELS[state.tvChannel] ?? 'Выключен';
+  const isDacha = interiorKind === 'dacha';
+  const tvList = isDacha ? DACHA_TV_CHANNEL_LABELS : TV_CHANNEL_LABELS;
+  const tvLabel = tvList[state.tvChannel] ?? 'Выключен';
   const isNightMode = !state.daylightOn;
 
   const controls: Array<{
@@ -49,7 +62,7 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
       key: 'allLightsOff',
       title: 'Ночной режим · Выкл. весь свет',
       statusText: isNightMode
-        ? 'Свет выключен · Горят только гирлянды и шар'
+        ? 'Свет выключен · Горят только гирлянды и лампы'
         : 'Выключить все лампы, ТВ и ПК на ночь',
       active: isNightMode,
       accent: 'border-indigo-400 bg-indigo-500/20 text-indigo-100',
@@ -57,16 +70,16 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
     },
     {
       key: 'daylightOn',
-      title: 'Лампы дневного света',
-      statusText: state.daylightOn ? 'Включены · 5500K Белый свет' : 'Выключены · Полумрак ночи',
+      title: isDacha ? 'Деревянные светильники и люстра' : 'Лампы дневного света',
+      statusText: state.daylightOn ? 'Включены · Тёплый общий свет' : 'Выключены · Уют ночи',
       active: state.daylightOn,
       accent: 'border-cyan-400 bg-cyan-500/15 text-cyan-200',
       icon: <Lightbulb className="h-4 w-4 text-cyan-300" />,
     },
     {
       key: 'neonGarlandOn',
-      title: 'Сине-розовая гирлянда',
-      statusText: state.neonGarlandOn ? 'Переливается · Потолок и пол' : 'Подсветка выключена',
+      title: isDacha ? 'Тёплые гирлянды шале' : 'Сине-розовая гирлянда',
+      statusText: state.neonGarlandOn ? 'Переливается · Балки и конёк' : 'Подсветка выключена',
       active: state.neonGarlandOn,
       accent: 'border-pink-400 bg-pink-500/15 text-pink-200',
       icon: <Sparkles className="h-4 w-4 text-pink-300" />,
@@ -74,22 +87,26 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
     {
       key: 'curtainsOpen',
       title: 'Моторизованные шторы',
-      statusText: state.curtainsOpen ? 'Открыты · Панорамный вид' : 'Закрыты · Приватный блэкаут',
+      statusText: state.curtainsOpen
+        ? isDacha
+          ? 'Открыты · Сосновый лес за окном'
+          : 'Открыты · Панорамный вид'
+        : 'Закрыты · Приватный блэкаут',
       active: state.curtainsOpen,
       accent: 'border-sky-400 bg-sky-500/15 text-sky-200',
       icon: <PanelTopClose className="h-4 w-4 text-sky-300" />,
     },
     {
       key: 'acOn',
-      title: 'Климат-контроль 21°C',
-      statusText: state.acOn ? 'Работает · Охлаждение 21°C' : 'Кондиционер выключен',
+      title: isDacha ? 'Климат и вентиляция шале 21°C' : 'Климат-контроль 21°C',
+      statusText: state.acOn ? 'Работает · Комфортные 21°C' : 'Климат-контроль выключен',
       active: state.acOn,
       accent: 'border-emerald-400 bg-emerald-500/15 text-emerald-200',
       icon: <Wind className="h-4 w-4 text-emerald-300" />,
     },
     {
       key: 'tvToggle',
-      title: '70" OLED Smart TV',
+      title: isDacha ? '65" Smart TV у камина' : '70" OLED Smart TV',
       statusText: state.tvChannel > 0 ? `Канал: ${tvLabel}` : 'Режим ожидания',
       active: state.tvChannel > 0,
       accent: 'border-violet-400 bg-violet-500/15 text-violet-200',
@@ -106,10 +123,10 @@ export const SmartHomeModal: React.FC<SmartHomeModalProps> = ({
         <div className="flex items-start justify-between gap-3 border-b border-white/10 pb-3">
           <div>
             <div className="text-[11px] font-bold tracking-[0.18em] text-cyan-300 uppercase">
-              SMART HOME · ПЕНТХАУС №42
+              {isDacha ? 'SMART HOME · ЗАГОРОДНАЯ ДАЧА' : 'SMART HOME · ПЕНТХАУС №42'}
             </div>
             <h2 className="font-display text-lg font-black text-white mt-0.5">
-              Умный дом у входа
+              {isDacha ? 'Панель управления дачей' : 'Умный дом у входа'}
             </h2>
           </div>
           <button

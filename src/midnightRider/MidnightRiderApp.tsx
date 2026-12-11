@@ -59,6 +59,7 @@ import {
   findNearestGasStationAnchor,
   getAutoMarketAnchor,
   getCountryDachaAnchor,
+  getDachaEntranceAnchor,
   getNearbyRadarVenuePois,
   getNearbyServiceBayTargets,
   getPlayerGaragesAnchor,
@@ -137,6 +138,7 @@ import {
   SmartHomeState,
   SmartHomeToggleKey,
 } from './game/playerApartment3d';
+import { buildPlayerDachaInteriorRig } from './game/playerDachaInterior3d';
 import {
   CITY_BLOCK_PITCH,
   computeDynamicGpsGuidance,
@@ -207,6 +209,7 @@ import { NightMotoSavesModal } from './components/NightMotoSavesModal';
 const PLAYER_HOME_ANCHOR = getPlayerHomeAnchor();
 const PLAYER_GARAGES_ANCHOR = getPlayerGaragesAnchor();
 const COUNTRY_DACHA_ANCHOR = getCountryDachaAnchor();
+const DACHA_ENTRANCE_ANCHOR = getDachaEntranceAnchor();
 const AUTO_MARKET_ANCHOR = getAutoMarketAnchor();
 import { portalBridge } from '../save/portal-bridge';
 import { MissionGaragePanel } from './components/MissionGaragePanel';
@@ -301,8 +304,10 @@ import {
 import {
   createPlayerMarshrutkaRig,
   createTransitStopBeaconRig,
+  createWayfinderArrowRig,
   PlayerMarshrutkaRig,
   TransitStopBeaconRig,
+  WayfinderArrowRig,
 } from './game/professions/transitVehicle3d';
 import {
   computeTaxiOrderResult,
@@ -701,7 +706,9 @@ export default function App({
   } | null>(null);
   const [isSprintingOnFoot, setIsSprintingOnFoot] = useState(false);
   const [isCrouchingOnFoot, setIsCrouchingOnFoot] = useState(false);
+  const [isMouseLookLocked, setIsMouseLookLocked] = useState(false);
   const [playerLocation, setPlayerLocation] = useState<'street' | 'interior'>('street');
+  const [interiorKind, setInteriorKind] = useState<'apartment' | 'dacha'>('apartment');
   const [isIntercomOpen, setIsIntercomOpen] = useState(false);
   const [isCityMapOpen, setIsCityMapOpen] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
@@ -739,6 +746,16 @@ export default function App({
     worldX: number;
     worldZ: number;
     label: string;
+  } | null>(null);
+  const [navGuideHud, setNavGuideHud] = useState<{
+    label: string;
+    distanceMeters: number;
+    relativeBearingDeg: number;
+    turnDir: TurnDirection;
+    metersToTurn: number;
+    nextStreetName: string;
+    accentHex: string;
+    isCustom: boolean;
   } | null>(null);
   const [fuelLitersUi, setFuelLitersUi] = useState<number>(() =>
     initialSave.current.careerState?.activeTaxiOrder
@@ -868,6 +885,7 @@ export default function App({
         ? 'marshrutka'
         : 'bike') as 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId,
     playerLocation: 'street' as 'street' | 'interior',
+    interiorKind: 'apartment' as 'apartment' | 'dacha',
     isIntercomOpen: false,
     isCityMapOpen: false,
     isWardrobeOpen: false,
@@ -902,6 +920,7 @@ export default function App({
   const lastInteriorPromptKeyRef = useRef<string>('');
   const lastElevatorKeyRef = useRef<string>('');
   const lastDroppedBagKeyRef = useRef<string>('');
+  const lastNavGuideKeyRef = useRef<string>('');
   const lastWornHeadwearRef = useRef<Exclude<PlayerHatId, 'none'>>(
     stateRefs.current.playerAppearance.hatId !== 'none'
       ? stateRefs.current.playerAppearance.hatId
@@ -941,9 +960,13 @@ export default function App({
     ensureDroppedBagRig: (() => WearableBagRig) | null;
     playerApartmentRig: PlayerApartmentRig | null;
     ensurePlayerApartmentRig: (() => PlayerApartmentRig) | null;
+    playerDachaRig: PlayerApartmentRig | null;
+    ensurePlayerDachaRig: (() => PlayerApartmentRig) | null;
     transitBeaconRig: TransitStopBeaconRig | null;
     pizzaBeaconRig: TransitStopBeaconRig | null;
     taxiBeaconRig: TaxiBeaconRig | null;
+    customBeaconRig: TransitStopBeaconRig | null;
+    wayfinderArrowRig: WayfinderArrowRig | null;
     routeObstacleRig: RouteObstacleRig | null;
     towTruckRig: TowTruckRig | null;
     envRig: EnvironmentRig | null;
@@ -1090,6 +1113,10 @@ export default function App({
       ownedCarId?: string;
     } | null;
     onFootSpeedMps: number;
+    onFootFwdMps: number;
+    onFootLatMps: number;
+    onFootVelX: number;
+    onFootVelZ: number;
     onFootTurnRateRad: number;
     onFootSprinting: boolean;
     onFootJumpY: number;
@@ -1097,6 +1124,15 @@ export default function App({
     onFootGrounded: boolean;
     onFootCrouch01: number;
     onFootLandingImpact: number;
+    camOrbitYaw: number;
+    camOrbitPitch: number;
+    camOrbitDistScale: number;
+    vehCamOrbitYaw: number;
+    vehCamOrbitPitch: number;
+    vehCamIdleTimer: number;
+    isOrbitDragging: boolean;
+    lastOrbitPointerX: number;
+    lastOrbitPointerY: number;
     streetReturnPose: { worldX: number; worldZ: number; headingYaw: number; groundY: number } | null;
     interiorCamPos: { x: number; y: number; z: number } | null;
     droppedBag: {
@@ -1139,10 +1175,14 @@ export default function App({
     ensureDroppedBagRig: null,
     playerApartmentRig: null,
     ensurePlayerApartmentRig: null,
+    playerDachaRig: null,
+    ensurePlayerDachaRig: null,
     droppedBag: null,
     transitBeaconRig: null,
     pizzaBeaconRig: null,
     taxiBeaconRig: null,
+    customBeaconRig: null,
+    wayfinderArrowRig: null,
     routeObstacleRig: null,
     towTruckRig: null,
     envRig: null,
@@ -1280,6 +1320,10 @@ export default function App({
 
     parkedVehicle: null,
     onFootSpeedMps: 0,
+    onFootFwdMps: 0,
+    onFootLatMps: 0,
+    onFootVelX: 0,
+    onFootVelZ: 0,
     onFootTurnRateRad: 0,
     onFootSprinting: false,
     onFootJumpY: 0,
@@ -1287,6 +1331,15 @@ export default function App({
     onFootGrounded: true,
     onFootCrouch01: 0,
     onFootLandingImpact: 0,
+    camOrbitYaw: 0,
+    camOrbitPitch: -0.17,
+    camOrbitDistScale: 1.0,
+    vehCamOrbitYaw: 0,
+    vehCamOrbitPitch: -0.14,
+    vehCamIdleTimer: 0,
+    isOrbitDragging: false,
+    lastOrbitPointerX: 0,
+    lastOrbitPointerY: 0,
     streetReturnPose: null,
     interiorCamPos: null,
 
@@ -2820,8 +2873,15 @@ export default function App({
     sim.worldZ = spawnZ;
     sim.speed = 0;
     sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
     sim.onFootTurnRateRad = 0;
     sim.onFootSprinting = false;
+    sim.camOrbitYaw = sim.headingYaw;
+    sim.camOrbitPitch = -0.17;
+    sim.vehCamOrbitYaw = 0;
     sim.lateralVel = 0;
     sim.leanAngle = 0;
     sim.leanVel = 0;
@@ -2861,6 +2921,7 @@ export default function App({
         worldZ: sim.worldZ,
         headingYaw: sim.headingYaw,
         signedSpeedMps: 0,
+        lateralSpeedMps: 0,
         isRunning: false,
         turnRateRad: 0,
         timeSec: performance.now() * 0.001,
@@ -2890,7 +2951,7 @@ export default function App({
     showPopup(
       'ВЫ ВЫШЛИ ИЗ ТРАНСПОРТА',
       'cyan',
-      `WASD — ходьба · Shift — бег · [C] — 1-е/3-е лицо · [E] — сесть в ${kindLabel}`
+      `Мышь — обзор · WASD — бег 360° · Shift — спринт · Ctrl — присед · Space — прыжок · [E] сесть в ${kindLabel}`
     );
     return true;
   };
@@ -2919,6 +2980,10 @@ export default function App({
     sim.groundY = target.groundY;
     sim.speed = 0;
     sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
     sim.onFootTurnRateRad = 0;
     sim.onFootSprinting = false;
     sim.onFootJumpY = 0;
@@ -2926,6 +2991,9 @@ export default function App({
     sim.onFootGrounded = true;
     sim.onFootCrouch01 = 0;
     sim.onFootLandingImpact = 0;
+    sim.vehCamOrbitYaw = 0;
+    sim.vehCamOrbitPitch = -0.14;
+    sim.vehCamIdleTimer = 0;
     sim.touchJumpPending = false;
     sim.touchCrouch = false;
     sim.lateralVel = 0;
@@ -3069,10 +3137,17 @@ export default function App({
     sim.touchBoost = false;
     stateRefs.current.seatedFurnitureId = null;
     if (stateRefs.current.playerLocation === 'interior') {
-      sim.worldX = -4.72;
-      sim.worldZ = -1.1;
-      sim.groundY = 9.6;
-      sim.headingYaw = Math.PI / 2;
+      if (stateRefs.current.interiorKind === 'dacha') {
+        sim.worldX = 5.45;
+        sim.worldZ = -4.95;
+        sim.groundY = 3.2;
+        sim.headingYaw = -Math.PI / 2;
+      } else {
+        sim.worldX = -4.72;
+        sim.worldZ = -1.1;
+        sim.groundY = 9.6;
+        sim.headingYaw = Math.PI / 2;
+      }
       sim.onFootSpeedMps = 0;
       sim.onFootTurnRateRad = 0;
       sim.interiorCamPos = null;
@@ -3092,7 +3167,11 @@ export default function App({
     simRef.current.touchGas = false;
     simRef.current.touchBrake = false;
     simRef.current.touchBoost = false;
-    const currentSmart = simRef.current.playerApartmentRig?.getSmartHomeState();
+    const activeRig =
+      stateRefs.current.interiorKind === 'dacha'
+        ? simRef.current.playerDachaRig
+        : simRef.current.playerApartmentRig;
+    const currentSmart = activeRig?.getSmartHomeState();
     if (currentSmart) {
       setSmartHomeState(currentSmart);
     }
@@ -3110,6 +3189,7 @@ export default function App({
     setPlayerAppearance(next);
     simRef.current.playerCharacterRig?.setAppearance(next);
     simRef.current.playerApartmentRig?.setShowcaseAppearance(next);
+    simRef.current.playerDachaRig?.setShowcaseAppearance(next);
     saveManager.update(
       (d) => {
         d.playerAppearance = next;
@@ -3417,6 +3497,7 @@ export default function App({
       showPopupRef.current(msg, 'amber', `+${amount}% ЗДОРОВЬЯ`);
     },
     onSaveHomeProgress: () => {
+      const isDacha = stateRefs.current.interiorKind === 'dacha';
       const saved = saveManager.update(
         (d) => {
           d.selectedBike = stateRefs.current.bikeId;
@@ -3436,20 +3517,28 @@ export default function App({
           }
         },
         true,
-        'apartment_sleep'
+        isDacha ? 'dacha_sleep_save' : 'apartment_sleep'
       );
-      saveManager.upsertMissionAutosaveSlot('Дом №12 · Кв. 42', saved);
+      saveManager.upsertMissionAutosaveSlot(
+        isDacha ? 'Загородная дача на окраине' : 'Дом №12 · Кв. 42',
+        saved
+      );
       setHasSavedProgress(true);
       simRef.current.audio?.playUnlockFanfare();
-      showPopupRef.current('ИГРА СОХРАНЕНА ДОМА', 'amber', PLAYER_HOME_ANCHOR.addressLabel);
+      showPopupRef.current(
+        isDacha ? 'ИГРА СОХРАНЕНА НА ДАЧЕ' : 'ИГРА СОХРАНЕНА ДОМА',
+        'amber',
+        isDacha ? 'Загородная дача · Все машины в сохранности' : PLAYER_HOME_ANCHOR.addressLabel
+      );
     },
   });
 
   const handleSmartHomeToggle = (key: SmartHomeToggleKey) => {
-    const nextState = simRef.current.playerApartmentRig?.setSmartHomeSetting(
-      key,
-      getInteriorAudioCallbacks()
-    );
+    const activeRig =
+      stateRefs.current.interiorKind === 'dacha'
+        ? simRef.current.playerDachaRig
+        : simRef.current.playerApartmentRig;
+    const nextState = activeRig?.setSmartHomeSetting(key, getInteriorAudioCallbacks());
     if (nextState) {
       setSmartHomeState(nextState);
       simRef.current.envRig?.setInteriorDarkMode(!nextState.daylightOn);
@@ -3505,8 +3594,13 @@ export default function App({
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
     if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
     if (sim.pizzaBeaconRig) sim.pizzaBeaconRig.group.visible = false;
+    if (sim.customBeaconRig) sim.customBeaconRig.group.visible = false;
+    if (sim.wayfinderArrowRig) sim.wayfinderArrowRig.group.visible = false;
     sim.routeObstacleRig?.clear();
 
+    if (sim.playerDachaRig) {
+      sim.playerDachaRig.rootGroup.visible = false;
+    }
     const aptRig = sim.ensurePlayerApartmentRig?.();
     if (aptRig) {
       aptRig.rootGroup.visible = true;
@@ -3521,8 +3615,14 @@ export default function App({
     }
 
     sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
     sim.onFootTurnRateRad = 0;
     sim.onFootSprinting = false;
+    sim.camOrbitYaw = sim.headingYaw;
+    sim.camOrbitPitch = -0.15;
     sim.onFootJumpY = 0;
     sim.onFootJumpVelY = 0;
     sim.onFootGrounded = true;
@@ -3537,6 +3637,8 @@ export default function App({
     sim.interiorCamPos = null;
     stateRefs.current.seatedFurnitureId = null;
 
+    stateRefs.current.interiorKind = 'apartment';
+    setInteriorKind('apartment');
     stateRefs.current.playerLocation = 'interior';
     setPlayerLocation('interior');
     setNearHomePorchPrompt(false);
@@ -3549,11 +3651,98 @@ export default function App({
     );
   };
 
+  const enterPlayerDachaBuilding = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    closeIntercomModal();
+
+    sim.streetReturnPose = {
+      worldX: sim.worldX,
+      worldZ: sim.worldZ,
+      headingYaw: sim.headingYaw,
+      groundY: sim.groundY,
+    };
+
+    sim.envRig?.setInteriorMode(true);
+    sim.traffic.forEach((c) => {
+      c.group.visible = false;
+    });
+    sim.orbs.forEach((o) => {
+      o.group.visible = false;
+    });
+    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
+    if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+    if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
+    if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
+    if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
+    if (sim.pizzaBeaconRig) sim.pizzaBeaconRig.group.visible = false;
+    if (sim.customBeaconRig) sim.customBeaconRig.group.visible = false;
+    if (sim.wayfinderArrowRig) sim.wayfinderArrowRig.group.visible = false;
+    sim.routeObstacleRig?.clear();
+
+    if (sim.playerApartmentRig) {
+      sim.playerApartmentRig.rootGroup.visible = false;
+    }
+    const dachaRig = sim.ensurePlayerDachaRig?.();
+    if (dachaRig) {
+      dachaRig.rootGroup.visible = true;
+      const pose = dachaRig.getSpawnPoseAtLobby();
+      sim.worldX = pose.x;
+      sim.groundY = pose.y;
+      sim.worldZ = pose.z;
+      sim.headingYaw = pose.yaw;
+      const shState = dachaRig.getSmartHomeState();
+      setSmartHomeState(shState);
+      sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
+    }
+
+    sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
+    sim.onFootTurnRateRad = 0;
+    sim.onFootSprinting = false;
+    sim.camOrbitYaw = sim.headingYaw;
+    sim.camOrbitPitch = -0.15;
+    sim.onFootJumpY = 0;
+    sim.onFootJumpVelY = 0;
+    sim.onFootGrounded = true;
+    sim.onFootCrouch01 = 0;
+    sim.onFootLandingImpact = 0;
+    sim.touchJumpPending = false;
+    sim.touchCrouch = false;
+    sim.keys = {};
+    sim.touchGas = false;
+    sim.touchBrake = false;
+    sim.touchBoost = false;
+    sim.interiorCamPos = null;
+    stateRefs.current.seatedFurnitureId = null;
+
+    stateRefs.current.interiorKind = 'dacha';
+    setInteriorKind('dacha');
+    stateRefs.current.playerLocation = 'interior';
+    setPlayerLocation('interior');
+    setNearHomePorchPrompt(false);
+    lastNearHomeKeyRef.current = false;
+    sim.audio?.playDoorOpenClose(true);
+    showPopup(
+      'ЗАГОРОДНАЯ ДАЧА',
+      'amber',
+      'Каминная, кедровая баня, кухня и спальня-лофт'
+    );
+  };
+
   const exitPlayerHomeBuilding = () => {
     const sim = simRef.current;
+    const wasDacha = stateRefs.current.interiorKind === 'dacha';
     sim.audio?.init();
     if (sim.playerApartmentRig) {
       sim.playerApartmentRig.rootGroup.visible = false;
+    }
+    if (sim.playerDachaRig) {
+      sim.playerDachaRig.rootGroup.visible = false;
     }
     sim.envRig?.setInteriorMode(false);
     sim.envRig?.setInteriorDarkMode(false);
@@ -3565,6 +3754,11 @@ export default function App({
       sim.worldZ = ret.worldZ;
       sim.headingYaw = ret.headingYaw;
       sim.groundY = ret.groundY;
+    } else if (wasDacha) {
+      sim.worldX = DACHA_ENTRANCE_ANCHOR.porchWorldX;
+      sim.worldZ = DACHA_ENTRANCE_ANCHOR.porchWorldZ;
+      sim.headingYaw = DACHA_ENTRANCE_ANCHOR.facingYaw;
+      sim.groundY = 0.25;
     } else {
       sim.worldX = PLAYER_HOME_ANCHOR.porchWorldX;
       sim.worldZ = PLAYER_HOME_ANCHOR.porchWorldZ - 0.6;
@@ -3578,8 +3772,14 @@ export default function App({
     }
 
     sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
     sim.onFootTurnRateRad = 0;
     sim.onFootSprinting = false;
+    sim.camOrbitYaw = sim.headingYaw;
+    sim.camOrbitPitch = -0.17;
     sim.onFootJumpY = 0;
     sim.onFootJumpVelY = 0;
     sim.onFootGrounded = true;
@@ -3598,7 +3798,11 @@ export default function App({
     setElevatorUiState(null);
     lastElevatorKeyRef.current = '';
     sim.audio?.playDoorOpenClose(false);
-    showPopup('ВЫ ВЫШЛИ НА УЛИЦУ', 'cyan', PLAYER_HOME_ANCHOR.addressLabel);
+    showPopup(
+      wasDacha ? 'ВЫ ВЫШЛИ НА УЧАСТОК ДАЧИ' : 'ВЫ ВЫШЛИ НА УЛИЦУ',
+      wasDacha ? 'amber' : 'cyan',
+      wasDacha ? 'Загородная дача и боксы гаража' : PLAYER_HOME_ANCHOR.addressLabel
+    );
   };
 
   const openCityMap = () => {
@@ -3616,7 +3820,94 @@ export default function App({
   };
 
   const selectElevatorFloor = (floor: 1 | 2 | 3 | 4) => {
+    if (stateRefs.current.interiorKind !== 'apartment') return;
     simRef.current.playerApartmentRig?.selectElevatorFloor(floor, getInteriorAudioCallbacks());
+  };
+
+  const syncGpsLiveToTarget = (
+    target: { worldX: number; worldZ: number; label: string } | null
+  ) => {
+    const sim = simRef.current;
+    const interiorExitAnchor =
+      stateRefs.current.interiorKind === 'dacha' ? DACHA_ENTRANCE_ANCHOR : PLAYER_HOME_ANCHOR;
+    const mapX =
+      stateRefs.current.playerLocation === 'interior'
+        ? interiorExitAnchor.porchWorldX
+        : sim.worldX;
+    const mapZ =
+      stateRefs.current.playerLocation === 'interior'
+        ? interiorExitAnchor.porchWorldZ
+        : sim.worldZ;
+    const surfNow = queryCitySurface(mapX, mapZ, sim.headingYaw);
+    const activeShift =
+      stateRefs.current.playerVehicleMode === 'marshrutka'
+        ? stateRefs.current.careerState.activeTransitShift
+        : null;
+    const activeTaxi =
+      stateRefs.current.careerState.activeTaxiOrder &&
+      (stateRefs.current.playerVehicleMode === 'taxi' || sim.parkedVehicle?.kind === 'taxi')
+        ? stateRefs.current.careerState.activeTaxiOrder
+        : null;
+    const activePizza =
+      activeShift || activeTaxi ? null : getActivePizzaTargetWorld(stateRefs.current.pizzaState);
+
+    if (!target) {
+      gpsLiveRef.current.customTargetActive = false;
+      gpsLiveRef.current.customTargetLabel = null;
+      gpsLiveRef.current.homeTargetActive = false;
+      if (!activeShift && !activeTaxi && !activePizza) {
+        const g = computeDynamicGpsGuidance(
+          mapX,
+          mapZ,
+          sim.headingYaw,
+          surfNow.activeAxis,
+          sim.gpsTargetIx,
+          sim.gpsTargetIz
+        );
+        gpsLiveRef.current.cornerWorldX = g.cornerWorldX;
+        gpsLiveRef.current.cornerWorldZ = g.cornerWorldZ;
+        gpsLiveRef.current.waypointWorldX = g.waypointWorldX;
+        gpsLiveRef.current.waypointWorldZ = g.waypointWorldZ;
+        gpsLiveRef.current.missionTargetActive = false;
+      }
+      return;
+    }
+
+    const isHomeWp =
+      Math.hypot(
+        target.worldX - PLAYER_HOME_ANCHOR.approachWorldX,
+        target.worldZ - PLAYER_HOME_ANCHOR.approachWorldZ
+      ) < 16 ||
+      Math.hypot(
+        target.worldX - PLAYER_HOME_ANCHOR.porchWorldX,
+        target.worldZ - PLAYER_HOME_ANCHOR.porchWorldZ
+      ) < 16;
+    const g = computeDynamicGpsGuidanceToWorld(
+      mapX,
+      mapZ,
+      sim.headingYaw,
+      surfNow.activeAxis,
+      target.worldX,
+      target.worldZ
+    );
+    gpsLiveRef.current.playerWorldX = mapX;
+    gpsLiveRef.current.playerWorldZ = mapZ;
+    gpsLiveRef.current.cornerWorldX = g.cornerWorldX;
+    gpsLiveRef.current.cornerWorldZ = g.cornerWorldZ;
+    gpsLiveRef.current.waypointWorldX = g.waypointWorldX;
+    gpsLiveRef.current.waypointWorldZ = g.waypointWorldZ;
+    gpsLiveRef.current.customTargetActive = true;
+    gpsLiveRef.current.customTargetLabel = target.label;
+    gpsLiveRef.current.homeTargetActive = isHomeWp;
+    gpsLiveRef.current.missionTargetActive = true;
+  };
+
+  const clearCustomGpsTarget = () => {
+    stateRefs.current.customGpsTarget = null;
+    setCustomGpsTarget(null);
+    setNavGuideHud(null);
+    lastNavGuideKeyRef.current = '';
+    syncGpsLiveToTarget(null);
   };
 
   const routeGpsToHome = () => {
@@ -3627,6 +3918,7 @@ export default function App({
     };
     stateRefs.current.customGpsTarget = nextWp;
     setCustomGpsTarget(nextWp);
+    syncGpsLiveToTarget(nextWp);
     simRef.current.audio?.playUiClick();
     showPopup('МАРШРУТ ДОМОЙ ПОСТРОЕН', 'cyan', PLAYER_HOME_ANCHOR.addressLabel);
   };
@@ -4356,6 +4648,7 @@ export default function App({
           label,
         };
         setCustomGpsTarget(stateRefs.current.customGpsTarget);
+        syncGpsLiveToTarget(stateRefs.current.customGpsTarget);
         sim.gpsTargetIx = Math.round(standAnchor.dockWorldX / CITY_BLOCK_PITCH);
         sim.gpsTargetIz = Math.round(standAnchor.dockWorldZ / CITY_BLOCK_PITCH);
         showPopup(`GPS: ${label}`, 'amber', 'Подъезжайте к стоянке такси и нажмите [E]');
@@ -4575,7 +4868,7 @@ export default function App({
       }
       nextMotos = remainingMotos;
 
-      // 4. Online Portal Listings (АвтоНочь.ру random chance every tick if competitively priced)
+      // 4. Online Portal Listings (АвтоНочь.com random chance every tick if competitively priced)
       if (Math.floor(now / 1000) % 14 === 0) {
         const carsAfterOnline: OwnedCarRecord[] = [];
         for (const car of nextCars) {
@@ -4602,12 +4895,12 @@ export default function App({
                   kind: 'sell_direct' as const,
                   title: `Онлайн-продажа: ${car.brand} ${car.modelName}`,
                   amountUsd: soldPrice,
-                  detail: 'АвтоНочь.ру · Выкуп клиентом с сайта',
+                  detail: 'АвтоНочь.com · Выкуп клиентом с сайта',
                 },
                 ...nextDeals,
               ].slice(0, 40);
               notifications.push({
-                title: `ПОКУПКА НА АВТОНОЧЬ.РУ: +$${soldPrice}`,
+                title: `ПОКУПКА НА АВТОНОЧЬ.COM: +$${soldPrice}`,
                 subtitle: `${car.brand} ${car.modelName} уехала к новому владельцу`,
                 sound: 'chime',
               });
@@ -4714,6 +5007,7 @@ export default function App({
     }
     if (stateRefs.current.playerLocation === 'interior') {
       if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
       sim.envRig?.setInteriorMode(false);
       stateRefs.current.playerLocation = 'street';
       setPlayerLocation('street');
@@ -4794,6 +5088,7 @@ export default function App({
     }
     if (stateRefs.current.playerLocation === 'interior') {
       if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
       sim.envRig?.setInteriorMode(false);
       stateRefs.current.playerLocation = 'street';
       setPlayerLocation('street');
@@ -4890,6 +5185,7 @@ export default function App({
     }
     if (stateRefs.current.playerLocation === 'interior') {
       if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
       sim.envRig?.setInteriorMode(false);
       stateRefs.current.playerLocation = 'street';
       setPlayerLocation('street');
@@ -5368,7 +5664,7 @@ export default function App({
       priceUsd ? 'car_listed_online' : 'car_unlisted_online'
     );
     showPopup(
-      priceUsd ? `ОБЪЯВЛЕНИЕ НА АВТОНОЧЬ.РУ: $${priceUsd}` : 'ОБЪЯВЛЕНИЕ СНЯТО',
+      priceUsd ? `ОБЪЯВЛЕНИЕ НА АВТОНОЧЬ.COM: $${priceUsd}` : 'ОБЪЯВЛЕНИЕ СНЯТО',
       'cyan',
       priceUsd ? 'Ждём отклик онлайн-покупателя' : undefined
     );
@@ -5646,21 +5942,8 @@ export default function App({
       return true;
     }
     if (target.kind === 'dacha_porch') {
-      sim.audio?.init();
-      sim.audio?.playUnlockFanfare();
-      sim.hp = 100;
-      setHp(100);
-      saveManager.update(
-        (d) => {
-          d.autoBusiness = {
-            ...stateRefs.current.autoBusiness,
-            activePlayerCarId: stateRefs.current.activeOwnedCarId,
-          };
-        },
-        true,
-        'dacha_rest_save'
-      );
-      showPopup('ОТДЫХ НА ДАЧЕ И СОХРАНЕНИЕ', 'amber', 'Здоровье +100% · Все машины в сохранности');
+      if (!isOnFoot) return false;
+      enterPlayerDachaBuilding();
       return true;
     }
     return false;
@@ -5693,6 +5976,10 @@ export default function App({
       openGarageFleetModal('market');
       return true;
     }
+    if (target.kind === 'dacha_porch') {
+      openGarageFleetModal('dacha_garage');
+      return true;
+    }
     return false;
   };
 
@@ -5701,6 +5988,7 @@ export default function App({
     launchHighwayRace: () => {},
     openGarage: () => {},
     cycleCamera: () => {},
+    toggleMouseLookLock: () => {},
     toggleDashboardStyle: () => {},
     toggleMusic: () => {},
     nextRadioTrack: () => {},
@@ -5728,6 +6016,7 @@ export default function App({
     openIntercomModal: () => false as boolean,
     closeIntercomModal: () => {},
     enterPlayerHomeBuilding: () => {},
+    enterPlayerDachaBuilding: () => {},
     exitPlayerHomeBuilding: () => {},
     openCityMap: () => {},
     closeCityMap: () => {},
@@ -5802,6 +6091,7 @@ export default function App({
     sim.playerCharacterRig?.setBagCarried(true);
     sim.playerCharacterRig?.setAppearance(restoredAppearance);
     sim.playerApartmentRig?.setShowcaseAppearance(restoredAppearance);
+    sim.playerDachaRig?.setShowcaseAppearance(restoredAppearance);
 
     const restoredMissionState = sanitizeMissionState(profile.missionState);
     stateRefs.current.missionState = restoredMissionState;
@@ -6132,8 +6422,15 @@ export default function App({
     }
     sim.parkedVehicle = null;
     sim.onFootSpeedMps = 0;
+    sim.onFootFwdMps = 0;
+    sim.onFootLatMps = 0;
+    sim.onFootVelX = 0;
+    sim.onFootVelZ = 0;
     sim.onFootSprinting = false;
     sim.onFootTurnRateRad = 0;
+    sim.camOrbitYaw = sim.headingYaw;
+    sim.camOrbitPitch = -0.17;
+    sim.vehCamOrbitYaw = 0;
     sim.onFootJumpY = 0;
     sim.onFootJumpVelY = 0;
     sim.onFootGrounded = true;
@@ -6143,6 +6440,7 @@ export default function App({
     sim.touchCrouch = false;
     sim.streetReturnPose = null;
     if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+    if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
     sim.envRig?.urbanLife.setPlayerHomeDoorOpen(false);
     stateRefs.current.playerLocation = 'street';
     stateRefs.current.isIntercomOpen = false;
@@ -6519,6 +6817,7 @@ export default function App({
     stateRefs.current.playerLocation = 'street';
     stateRefs.current.isGameOver = false;
     if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+    if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
     sim.envRig?.urbanLife.setPlayerHomeDoorOpen(false);
     setPlayerLocation('street');
     setIsIntercomOpen(false);
@@ -6598,6 +6897,8 @@ export default function App({
     if (sim.droppedBagRig) sim.droppedBagRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
     if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
+    if (sim.customBeaconRig) sim.customBeaconRig.group.visible = false;
+    if (sim.wayfinderArrowRig) sim.wayfinderArrowRig.group.visible = false;
     if (sim.towTruckRig) sim.towTruckRig.rootGroup.visible = false;
 
     if (sim.superbikeRig) {
@@ -6772,6 +7073,85 @@ export default function App({
       showPopup(`ПРИБОРКА: ${DASHBOARD_LABELS[next].toUpperCase()}`, 'magenta');
     }
   };
+
+  const toggleMouseLookLock = () => {
+    if (stateRefs.current.screenMode !== 'highway' || stateRefs.current.isGameOver) return;
+    const el = canvasMountRef.current;
+    if (!el) return;
+    try {
+      if (document.pointerLockElement === el) {
+        document.exitPointerLock?.();
+      } else {
+        el.requestPointerLock?.();
+      }
+    } catch {
+      // Fallback: mouse drag always rotates free camera seamlessly inside restricted frames
+    }
+  };
+
+  useEffect(() => {
+    const anyOverlayOpen =
+      screenMode !== 'highway' ||
+      isPaused ||
+      isGameOver ||
+      isHudMenuOpen ||
+      savesModalOpen ||
+      isCityMapOpen ||
+      isWardrobeOpen ||
+      isSmartHomeOpen ||
+      isIntercomOpen ||
+      isPcBrowserOpen ||
+      Boolean(autoNpcDialogue) ||
+      Boolean(garageFleetModal) ||
+      Boolean(stoSession) ||
+      Boolean(dealershipSession) ||
+      isProfessionsHubOpen ||
+      Boolean(transitRouteModalAnchor) ||
+      Boolean(taxiDispatchAnchor) ||
+      Boolean(pizzaDispatchSession) ||
+      Boolean(pizzaResultSummary) ||
+      Boolean(transitResultSummary) ||
+      Boolean(taxiResultSummary) ||
+      Boolean(universalMissionResult);
+
+    if (!anyOverlayOpen) return;
+
+    simRef.current.isOrbitDragging = false;
+    simRef.current.touchSteerActive = false;
+    simRef.current.keys = {};
+
+    if (document.pointerLockElement) {
+      try {
+        document.exitPointerLock?.();
+      } catch {
+        // Ignore browser restriction errors when exiting pointer lock
+      }
+      setIsMouseLookLocked(false);
+    }
+  }, [
+    screenMode,
+    isPaused,
+    isGameOver,
+    isHudMenuOpen,
+    savesModalOpen,
+    isCityMapOpen,
+    isWardrobeOpen,
+    isSmartHomeOpen,
+    isIntercomOpen,
+    isPcBrowserOpen,
+    autoNpcDialogue,
+    garageFleetModal,
+    stoSession,
+    dealershipSession,
+    isProfessionsHubOpen,
+    transitRouteModalAnchor,
+    taxiDispatchAnchor,
+    pizzaDispatchSession,
+    pizzaResultSummary,
+    transitResultSummary,
+    taxiResultSummary,
+    universalMissionResult,
+  ]);
 
   const cycleCamera = () => {
     simRef.current.audio?.init();
@@ -7286,6 +7666,7 @@ export default function App({
     launchHighwayRace,
     openGarage,
     cycleCamera,
+    toggleMouseLookLock,
     toggleDashboardStyle,
     toggleMusic,
     nextRadioTrack,
@@ -7313,6 +7694,7 @@ export default function App({
     openIntercomModal,
     closeIntercomModal,
     enterPlayerHomeBuilding,
+    enterPlayerDachaBuilding,
     exitPlayerHomeBuilding,
     openCityMap,
     closeCityMap,
@@ -7636,6 +8018,24 @@ export default function App({
       return playerApartmentRig;
     };
     simRef.current.ensurePlayerApartmentRig = ensurePlayerApartmentRig;
+    let playerDachaRig: PlayerApartmentRig | null = null;
+    const ensurePlayerDachaRig = (): PlayerApartmentRig => {
+      if (!playerDachaRig) {
+        playerDachaRig = buildPlayerDachaInteriorRig(scene, maxAnisotropy);
+        playerDachaRig.setMirrorCallbacks({
+          onBeforeMirrorRender: () => {
+            simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
+          },
+          onAfterMirrorRender: () => {
+            simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
+          },
+        });
+        playerDachaRig.setShowcaseAppearance(stateRefs.current.playerAppearance);
+        simRef.current.playerDachaRig = playerDachaRig;
+      }
+      return playerDachaRig;
+    };
+    simRef.current.ensurePlayerDachaRig = ensurePlayerDachaRig;
     let transitBeaconRig: TransitStopBeaconRig | null = null;
     const ensureTransitBeaconRig = (): TransitStopBeaconRig => {
       if (!transitBeaconRig) {
@@ -7662,6 +8062,24 @@ export default function App({
         simRef.current.pizzaBeaconRig = pizzaBeaconRig;
       }
       return pizzaBeaconRig;
+    };
+    let customBeaconRig: TransitStopBeaconRig | null = null;
+    const ensureCustomBeaconRig = (): TransitStopBeaconRig => {
+      if (!customBeaconRig) {
+        customBeaconRig = createTransitStopBeaconRig();
+        scene.add(customBeaconRig.group);
+        simRef.current.customBeaconRig = customBeaconRig;
+      }
+      return customBeaconRig;
+    };
+    let wayfinderArrowRig: WayfinderArrowRig | null = null;
+    const ensureWayfinderArrowRig = (): WayfinderArrowRig => {
+      if (!wayfinderArrowRig) {
+        wayfinderArrowRig = createWayfinderArrowRig();
+        scene.add(wayfinderArrowRig.group);
+        simRef.current.wayfinderArrowRig = wayfinderArrowRig;
+      }
+      return wayfinderArrowRig;
     };
     const routeObstacleRig = createRouteObstacleRig(scene);
     simRef.current.routeObstacleRig = routeObstacleRig;
@@ -8013,7 +8431,8 @@ export default function App({
             !stateRefs.current.isGameOver &&
             simRef.current.onFootGrounded
           ) {
-            simRef.current.onFootJumpVelY = 5.55;
+            simRef.current.onFootJumpVelY =
+              stateRefs.current.playerLocation === 'interior' ? 5.3 : 6.95;
             simRef.current.onFootGrounded = false;
             simRef.current.audio?.playJump();
           }
@@ -8084,7 +8503,10 @@ export default function App({
       if (code === 'KeyE' && !e.repeat) {
         if (stateRefs.current.playerVehicleMode === 'on_foot') {
           if (stateRefs.current.playerLocation === 'interior') {
-            const apt = simRef.current.playerApartmentRig;
+            const apt =
+              stateRefs.current.interiorKind === 'dacha'
+                ? simRef.current.playerDachaRig
+                : simRef.current.playerApartmentRig;
             if (apt) {
               const curSeat = stateRefs.current.seatedFurnitureId;
               const res = apt.interact(
@@ -8116,9 +8538,14 @@ export default function App({
                     if (pose) {
                       sim.worldX = pose.standX;
                       sim.worldZ = pose.standZ;
-                      sim.groundY = 9.6;
+                      sim.groundY = pose.seatY;
                     }
                     sim.onFootSpeedMps = 0;
+                    sim.onFootFwdMps = 0;
+                    sim.onFootLatMps = 0;
+                    sim.onFootVelX = 0;
+                    sim.onFootVelZ = 0;
+                    sim.camOrbitYaw = sim.headingYaw;
                     sim.speed = 0;
                     sim.interiorCamPos = null;
                   } else {
@@ -8128,8 +8555,13 @@ export default function App({
                       sim.worldX = pose.seatX;
                       sim.worldZ = pose.seatZ;
                       sim.headingYaw = pose.seatYaw;
-                      sim.groundY = 9.6;
+                      sim.camOrbitYaw = pose.seatYaw;
+                      sim.groundY = pose.seatY;
                       sim.onFootSpeedMps = 0;
+                      sim.onFootFwdMps = 0;
+                      sim.onFootLatMps = 0;
+                      sim.onFootVelX = 0;
+                      sim.onFootVelZ = 0;
                       sim.onFootTurnRateRad = 0;
                       sim.onFootSprinting = false;
                       sim.onFootJumpY = 0;
@@ -8158,10 +8590,22 @@ export default function App({
                 PLAYER_HOME_ANCHOR.doorWorldZ - simRef.current.worldZ
               )
             );
+            const distDacha = Math.min(
+              Math.hypot(
+                DACHA_ENTRANCE_ANCHOR.porchWorldX - simRef.current.worldX,
+                DACHA_ENTRANCE_ANCHOR.porchWorldZ - simRef.current.worldZ
+              ),
+              Math.hypot(
+                DACHA_ENTRANCE_ANCHOR.doorWorldX - simRef.current.worldX,
+                DACHA_ENTRANCE_ANCHOR.doorWorldZ - simRef.current.worldZ
+              )
+            );
             if (actionsRef.current.tryWorldAutoInteract()) {
               return;
             }
-            if (distHome <= 4.0 && distPv > 2.15) {
+            if (distDacha <= 3.8 && distPv > 2.15) {
+              actionsRef.current.enterPlayerDachaBuilding();
+            } else if (distHome <= 4.0 && distPv > 2.15) {
               actionsRef.current.openIntercomModal();
             } else if (
               !(
@@ -8177,6 +8621,8 @@ export default function App({
                 distHome <= 4.0
               ) {
                 actionsRef.current.openIntercomModal();
+              } else if (distDacha <= 3.8) {
+                actionsRef.current.enterPlayerDachaBuilding();
               }
             }
           }
@@ -8234,15 +8680,23 @@ export default function App({
           stateRefs.current.playerLocation === 'interior' &&
           stateRefs.current.playerVehicleMode === 'on_foot'
         ) {
-          const distPcDesk = Math.hypot(
-            simRef.current.worldX - 0.82,
-            simRef.current.worldZ - -9.05
-          );
-          if (stateRefs.current.seatedFurnitureId === 'pc_chair' || (simRef.current.groundY > 8.8 && distPcDesk < 2.2)) {
+          const apt =
+            stateRefs.current.interiorKind === 'dacha'
+              ? simRef.current.playerDachaRig
+              : simRef.current.playerApartmentRig;
+          const isNearDesk =
+            stateRefs.current.seatedFurnitureId === 'pc_chair' ||
+            (apt?.isNearPcDesk?.(
+              simRef.current.worldX,
+              simRef.current.worldZ,
+              simRef.current.groundY
+            ) ??
+              (simRef.current.groundY > 8.8 &&
+                Math.hypot(simRef.current.worldX - 0.82, simRef.current.worldZ - -9.05) < 2.2));
+          if (isNearDesk) {
             actionsRef.current.openPcBrowserModal();
             return;
           }
-          const apt = simRef.current.playerApartmentRig;
           if (
             apt?.toggleNearestRecliner(
               simRef.current.worldX,
@@ -8284,6 +8738,7 @@ export default function App({
           actionsRef.current.toggleMusic();
         }
       }
+      if (code === 'KeyO' && !e.repeat) actionsRef.current.toggleMouseLookLock();
       if (code === 'KeyY' && !e.repeat) actionsRef.current.toggleHeadwearHotkey();
       if (code === 'KeyZ' && !e.repeat) actionsRef.current.toggleDropOrPickupBagHotkey();
       if (code === 'KeyH' && !e.repeat) actionsRef.current.toggleZen();
@@ -8316,26 +8771,81 @@ export default function App({
     };
 
     const onWheel = (e: WheelEvent) => {
+      if (stateRefs.current.screenMode !== 'highway' || stateRefs.current.isPaused || stateRefs.current.isGameOver) {
+        return;
+      }
       if (
-        stateRefs.current.screenMode === 'highway' &&
         stateRefs.current.transmissionMode === 'manual' &&
-        !stateRefs.current.isPaused &&
-        !stateRefs.current.isGameOver &&
+        stateRefs.current.playerVehicleMode !== 'on_foot' &&
         Math.abs(e.deltaY) > 8
       ) {
         actionsRef.current.shiftGear(e.deltaY < 0 ? 1 : -1);
+        return;
+      }
+      if (
+        (stateRefs.current.playerVehicleMode === 'on_foot' ||
+          stateRefs.current.cameraMode === CameraMode.Chase) &&
+        Math.abs(e.deltaY) > 4
+      ) {
+        const step = e.deltaY > 0 ? 0.08 : -0.08;
+        simRef.current.camOrbitDistScale = Math.max(
+          0.72,
+          Math.min(1.55, simRef.current.camOrbitDistScale + step)
+        );
       }
     };
 
     const onWindowBlur = () => {
       simRef.current.keys = {};
+      simRef.current.isOrbitDragging = false;
+      simRef.current.touchSteerActive = false;
       simRef.current.audio?.updateTireScreech(0, false);
+    };
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === mount;
+      setIsMouseLookLocked(locked);
+    };
+
+    const onMouseMoveLocked = (e: MouseEvent) => {
+      if (document.pointerLockElement !== mount) return;
+      if (
+        stateRefs.current.screenMode !== 'highway' ||
+        stateRefs.current.isPaused ||
+        stateRefs.current.isGameOver
+      ) {
+        return;
+      }
+      const sim = simRef.current;
+      const dx = e.movementX || 0;
+      const dy = e.movementY || 0;
+      if (stateRefs.current.playerVehicleMode === 'on_foot') {
+        sim.camOrbitYaw = Math.atan2(
+          Math.sin(sim.camOrbitYaw - dx * 0.0036),
+          Math.cos(sim.camOrbitYaw - dx * 0.0036)
+        );
+        const minP = stateRefs.current.cameraMode === CameraMode.Chase ? -0.68 : -0.58;
+        const maxP = stateRefs.current.cameraMode === CameraMode.Chase ? 0.56 : 0.52;
+        sim.camOrbitPitch = Math.max(minP, Math.min(maxP, sim.camOrbitPitch - dy * 0.0032));
+      } else {
+        sim.vehCamOrbitYaw = Math.atan2(
+          Math.sin(sim.vehCamOrbitYaw - dx * 0.0036),
+          Math.cos(sim.vehCamOrbitYaw - dx * 0.0036)
+        );
+        sim.vehCamOrbitPitch = Math.max(
+          -0.56,
+          Math.min(0.32, sim.vehCamOrbitPitch - dy * 0.003)
+        );
+        sim.vehCamIdleTimer = 2.6;
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('blur', onWindowBlur);
+    window.addEventListener('mousemove', onMouseMoveLocked);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
 
     // Software WebGL GPU Fence Pacing (fast 8ms yield instead of 80ms)
     const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -8902,13 +9412,17 @@ export default function App({
           sim.leanVel = 0;
           sim.lateralVel = 0;
         } else if (isOnFootMode) {
-          if (inInterior && stateRefs.current.seatedFurnitureId && sim.playerApartmentRig) {
-            const pose = sim.playerApartmentRig.getSeatPose(stateRefs.current.seatedFurnitureId);
+          const activeSeatRig =
+            stateRefs.current.interiorKind === 'dacha'
+              ? sim.playerDachaRig
+              : sim.playerApartmentRig;
+          if (inInterior && stateRefs.current.seatedFurnitureId && activeSeatRig) {
+            const pose = activeSeatRig.getSeatPose(stateRefs.current.seatedFurnitureId);
             if (pose) {
               sim.worldX = pose.seatX;
               sim.worldZ = pose.seatZ;
               sim.headingYaw = pose.seatYaw;
-              sim.groundY = 9.6;
+              sim.groundY = pose.seatY;
             }
             sim.onFootSpeedMps = 0;
             sim.onFootTurnRateRad = 0;
@@ -8923,7 +9437,7 @@ export default function App({
             sim.nitro = Math.min(100, sim.nitro + eff.nitroRegenRate * 0.6 * dt);
           } else {
           // ====================================================================
-          // ON-FOOT WALK, SPRINT, JUMP & CROUCH KINEMATICS
+          // ON-FOOT 360° FREE-CAMERA OMNI MOVEMENT, SMOOTH SPRINT, JUMP & CROUCH
           // ====================================================================
           sim.isFuelEmpty = false;
           sim.isBoosting = false;
@@ -8942,16 +9456,17 @@ export default function App({
           const wantCrouch = Boolean(k['crouch'] || sim.touchCrouch);
           sim.onFootCrouch01 = THREE.MathUtils.damp(sim.onFootCrouch01, wantCrouch ? 1 : 0, 14, dt);
 
+          const jumpImpulse = inInterior ? 5.3 : 6.95;
           if (sim.touchJumpPending) {
             sim.touchJumpPending = false;
             if (sim.onFootGrounded) {
-              sim.onFootJumpVelY = 5.55;
+              sim.onFootJumpVelY = jumpImpulse;
               sim.onFootGrounded = false;
               audio.playJump();
             }
           }
           if (!sim.onFootGrounded || sim.onFootJumpY > 0 || sim.onFootJumpVelY > 0) {
-            sim.onFootJumpVelY -= 15.6 * dt;
+            sim.onFootJumpVelY -= 15.4 * dt;
             sim.onFootJumpY += sim.onFootJumpVelY * dt;
             if (sim.onFootJumpY <= 0) {
               const impactVel = Math.abs(sim.onFootJumpVelY);
@@ -8959,7 +9474,7 @@ export default function App({
               sim.onFootJumpVelY = 0;
               sim.onFootGrounded = true;
               if (impactVel > 1.8) {
-                sim.onFootLandingImpact = Math.min(1, impactVel / 6.5);
+                sim.onFootLandingImpact = Math.min(1, impactVel / 7.4);
                 audio.playLand(sim.onFootLandingImpact);
               }
             }
@@ -8967,38 +9482,76 @@ export default function App({
             sim.onFootLandingImpact = THREE.MathUtils.damp(sim.onFootLandingImpact, 0, 14, dt);
           }
 
-          let rawSteerFoot = 0;
-          if (left) rawSteerFoot -= 1;
-          if (right) rawSteerFoot += 1;
-          if (sim.touchSteerActive) {
-            rawSteerFoot = Math.max(-1, Math.min(1, sim.touchSteerRatio));
-          }
-          sim.steerFiltered = THREE.MathUtils.damp(sim.steerFiltered, rawSteerFoot, 14, dt);
+          const inFwd = (gas ? 1 : 0) - (brake ? 1 : 0);
+          const inRight = (right ? 1 : 0) - (left ? 1 : 0);
+          const inLen = Math.hypot(inFwd, inRight);
+          const normFwd = inLen > 0.01 ? inFwd / inLen : 0;
+          const normRight = inLen > 0.01 ? inRight / inLen : 0;
 
-          const wantSprint = Boolean(wantBoost && gas && !brake && !wantCrouch);
-          const walkFwdMps = wantCrouch ? 0.95 : inInterior ? 1.75 : 1.95;
-          const sprintFwdMps = inInterior ? 3.35 : 5.25;
-          const walkRevMps = wantCrouch ? -0.75 : inInterior ? -1.1 : -1.35;
-          const targetFootMps = gas
-            ? wantSprint
-              ? sprintFwdMps
-              : walkFwdMps
-            : brake
-              ? walkRevMps
-              : 0;
-          sim.onFootSpeedMps = THREE.MathUtils.damp(
-            sim.onFootSpeedMps,
-            targetFootMps,
-            targetFootMps === 0 ? 15 : 11,
-            dt
+          const camFwdX = -Math.sin(sim.camOrbitYaw);
+          const camFwdZ = -Math.cos(sim.camOrbitYaw);
+          const camRightX = Math.cos(sim.camOrbitYaw);
+          const camRightZ = -Math.sin(sim.camOrbitYaw);
+
+          const wishX = camFwdX * normFwd + camRightX * normRight;
+          const wishZ = camFwdZ * normFwd + camRightZ * normRight;
+          const hasMoveInput = inLen > 0.05;
+
+          const is1stPersonInput = stateRefs.current.cameraMode !== CameraMode.Chase;
+          const wantSprint = Boolean(
+            wantBoost &&
+              hasMoveInput &&
+              !wantCrouch &&
+              (!is1stPersonInput || normFwd > -0.25)
           );
-          if (Math.abs(sim.onFootSpeedMps) < 0.03 && targetFootMps === 0) {
-            sim.onFootSpeedMps = 0;
+          const walkMps = wantCrouch ? 1.02 : inInterior ? 1.52 : 1.72;
+          const sprintMps = inInterior ? 3.45 : 5.65;
+          const targetSpdMps = hasMoveInput ? (wantSprint ? sprintMps : walkMps) : 0;
+          const velDamp = hasMoveInput ? (wantSprint ? 7.4 : 9.4) : 12.2;
+
+          sim.onFootVelX = THREE.MathUtils.damp(sim.onFootVelX, wishX * targetSpdMps, velDamp, dt);
+          sim.onFootVelZ = THREE.MathUtils.damp(sim.onFootVelZ, wishZ * targetSpdMps, velDamp, dt);
+          if (!hasMoveInput && Math.hypot(sim.onFootVelX, sim.onFootVelZ) < 0.03) {
+            sim.onFootVelX = 0;
+            sim.onFootVelZ = 0;
           }
+
+          let footTurnRate = 0;
+          if (is1stPersonInput) {
+            const diff = Math.atan2(
+              Math.sin(sim.camOrbitYaw - sim.headingYaw),
+              Math.cos(sim.camOrbitYaw - sim.headingYaw)
+            );
+            footTurnRate = Math.max(-14, Math.min(14, diff * 18));
+            sim.headingYaw = Math.atan2(
+              Math.sin(sim.headingYaw + diff * Math.min(1, 20 * dt)),
+              Math.cos(sim.headingYaw + diff * Math.min(1, 20 * dt))
+            );
+          } else if (hasMoveInput) {
+            const targetHeading = Math.atan2(-wishX, -wishZ);
+            const diff = Math.atan2(
+              Math.sin(targetHeading - sim.headingYaw),
+              Math.cos(targetHeading - sim.headingYaw)
+            );
+            const turnAlpha = 1 - Math.exp(-10.5 * dt);
+            const step = diff * turnAlpha;
+            footTurnRate = dt > 0.0001 ? Math.max(-10, Math.min(10, step / dt)) : 0;
+            sim.headingYaw = Math.atan2(
+              Math.sin(sim.headingYaw + step),
+              Math.cos(sim.headingYaw + step)
+            );
+          }
+
+          const charFwdX = -Math.sin(sim.headingYaw);
+          const charFwdZ = -Math.cos(sim.headingYaw);
+          const charRightX = Math.cos(sim.headingYaw);
+          const charRightZ = -Math.sin(sim.headingYaw);
+          sim.onFootFwdMps = sim.onFootVelX * charFwdX + sim.onFootVelZ * charFwdZ;
+          sim.onFootLatMps = sim.onFootVelX * charRightX + sim.onFootVelZ * charRightZ;
+          sim.onFootSpeedMps = Math.hypot(sim.onFootVelX, sim.onFootVelZ);
           sim.onFootSprinting = wantSprint && sim.onFootSpeedMps > 2.2;
-          const footYawRate = -sim.steerFiltered * (sim.onFootSprinting ? 2.45 : 2.85);
-          sim.onFootTurnRateRad = footYawRate;
-          sim.headingYaw += footYawRate * dt;
+          sim.onFootTurnRateRad = footTurnRate;
+          sim.steerFiltered = THREE.MathUtils.damp(sim.steerFiltered, normRight, 12, dt);
           sim.speed = sim.onFootSpeedMps * 3.6;
           }
         } else {
@@ -9450,11 +10003,22 @@ export default function App({
         const rightX = Math.cos(sim.headingYaw);
         const rightZ = -Math.sin(sim.headingYaw);
 
-        sim.worldX += (fwdX * vMetersPerSec + (isOnFootMode ? 0 : rightX * sim.lateralVel)) * dt;
-        sim.worldZ += (fwdZ * vMetersPerSec + (isOnFootMode ? 0 : rightZ * sim.lateralVel)) * dt;
+        if (isOnFootMode) {
+          sim.worldX += (cutLocked ? 0 : sim.onFootVelX) * dt;
+          sim.worldZ += (cutLocked ? 0 : sim.onFootVelZ) * dt;
+        } else {
+          sim.worldX += (fwdX * vMetersPerSec + rightX * sim.lateralVel) * dt;
+          sim.worldZ += (fwdZ * vMetersPerSec + rightZ * sim.lateralVel) * dt;
+        }
 
         if (inInterior && isOnFootMode) {
-          const aptRig = ensurePlayerApartmentRig();
+          const isDacha = stateRefs.current.interiorKind === 'dacha';
+          if (isDacha) {
+            if (playerApartmentRig) playerApartmentRig.rootGroup.visible = false;
+          } else {
+            if (playerDachaRig) playerDachaRig.rootGroup.visible = false;
+          }
+          const aptRig = isDacha ? ensurePlayerDachaRig() : ensurePlayerApartmentRig();
           aptRig.rootGroup.visible = true;
           aptRig.update(dt, elapsed, sim.groundY, sim.worldZ);
           if (stateRefs.current.seatedFurnitureId) {
@@ -9463,7 +10027,7 @@ export default function App({
               sim.worldX = pose.seatX;
               sim.worldZ = pose.seatZ;
               sim.headingYaw = pose.seatYaw;
-              sim.groundY = 9.6;
+              sim.groundY = pose.seatY;
             }
           } else {
             const floorY = aptRig.getFloorY(sim.worldX, sim.worldZ, sim.groundY);
@@ -9483,6 +10047,7 @@ export default function App({
           sim.hopVelY = 0;
         } else {
           if (playerApartmentRig) playerApartmentRig.rootGroup.visible = false;
+          if (playerDachaRig) playerDachaRig.rootGroup.visible = false;
           surf = queryCitySurface(sim.worldX, sim.worldZ, sim.headingYaw);
           const porchPostY = queryResidentialPorchElevation(sim.worldX, sim.worldZ);
           if (porchPostY !== null) {
@@ -13138,28 +13703,53 @@ export default function App({
         } else if (droppedBagRig) {
           droppedBagRig.rootGroup.visible = false;
         }
+        const activeIntRigCam =
+          stateRefs.current.interiorKind === 'dacha'
+            ? sim.playerDachaRig
+            : sim.playerApartmentRig;
         const isWardrobeCam = inInterior && stateRefs.current.isWardrobeOpen;
         const activeSeatId =
           inInterior && !isWardrobeCam ? stateRefs.current.seatedFurnitureId : null;
         const activeSeatPose =
-          activeSeatId && sim.playerApartmentRig
-            ? sim.playerApartmentRig.getSeatPose(activeSeatId)
+          activeSeatId && activeIntRigCam
+            ? activeIntRigCam.getSeatPose(activeSeatId)
             : null;
-        if (isWardrobeCam && sim.playerApartmentRig) {
-          sim.playerApartmentRig.rootGroup.visible = true;
-          sim.playerApartmentRig.update(dt, elapsed, sim.groundY, sim.worldZ);
+        if (isWardrobeCam && activeIntRigCam) {
+          activeIntRigCam.rootGroup.visible = true;
+          activeIntRigCam.update(dt, elapsed, sim.groundY, sim.worldZ);
+        }
+
+        if (!isOnFootRender && !sim.isOrbitDragging && document.pointerLockElement !== mount) {
+          sim.vehCamIdleTimer = Math.max(0, sim.vehCamIdleTimer - dt);
+          if (sim.vehCamIdleTimer <= 0 && Math.abs(sim.speed) > 16) {
+            const yawDiffVeh = Math.atan2(
+              Math.sin(-sim.vehCamOrbitYaw),
+              Math.cos(-sim.vehCamOrbitYaw)
+            );
+            sim.vehCamOrbitYaw = Math.atan2(
+              Math.sin(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, 3.4 * dt)),
+              Math.cos(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, 3.4 * dt))
+            );
+            sim.vehCamOrbitPitch = THREE.MathUtils.damp(sim.vehCamOrbitPitch, -0.14, 3.4, dt);
+          }
         }
 
         const is1stPersonFoot = !isWardrobeCam && camMode !== CameraMode.Chase;
         charRig.setFirstPersonMode(is1stPersonFoot);
         charRig.rootGroup.visible = true;
+        const camHeadRelYaw = Math.atan2(
+          Math.sin(sim.camOrbitYaw - sim.headingYaw),
+          Math.cos(sim.camOrbitYaw - sim.headingYaw)
+        );
         const stepRes = charRig.updateLocomotion({
           worldX: sim.worldX,
           groundY: sim.groundY,
           worldZ: sim.worldZ,
           headingYaw: sim.headingYaw,
           signedSpeedMps:
-            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootSpeedMps,
+            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootFwdMps,
+          lateralSpeedMps:
+            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootLatMps,
           isRunning: !activeSeatPose && sim.onFootSprinting,
           turnRateRad: activeSeatPose ? 0 : sim.onFootTurnRateRad,
           timeSec: elapsed,
@@ -13169,6 +13759,9 @@ export default function App({
           isGrounded: activeSeatPose ? true : sim.onFootGrounded,
           crouch01: activeSeatPose ? 0 : sim.onFootCrouch01,
           landingImpact01: activeSeatPose ? 0 : sim.onFootLandingImpact,
+          camLookRelYaw:
+            activeSeatPose || isWardrobeCam || Math.abs(camHeadRelYaw) > 1.35 ? 0 : camHeadRelYaw,
+          camLookRelPitch: activeSeatPose || isWardrobeCam ? 0 : sim.camOrbitPitch + 0.14,
           sitState: activeSeatPose,
         });
         if (
@@ -13181,12 +13774,18 @@ export default function App({
           audio.playFootstep(stepRes.isSprintStep);
         }
 
-        const crouchEyeDrop = sim.onFootCrouch01 * 0.52;
+        const crouchEyeDrop = sim.onFootCrouch01 * 0.54;
         const jumpEyeY = sim.onFootJumpY;
 
         if (isWardrobeCam) {
-          camera.position.set(-5.95, sim.groundY + 1.28, -0.58);
-          camera.lookAt(-4.65, sim.groundY + 1.0, -1.28);
+          const wPose = activeIntRigCam?.getWardrobeCamPose?.();
+          if (wPose) {
+            camera.position.set(wPose.camX, wPose.camY, wPose.camZ);
+            camera.lookAt(wPose.lookX, wPose.lookY, wPose.lookZ);
+          } else {
+            camera.position.set(-5.95, sim.groundY + 1.28, -0.58);
+            camera.lookAt(-4.65, sim.groundY + 1.0, -1.28);
+          }
         } else if (is1stPersonFoot) {
           if (activeSeatPose) {
             if (activeSeatPose.isBed) {
@@ -13224,32 +13823,45 @@ export default function App({
             const bobFreq = sim.onFootSprinting ? 14.2 : 9.4;
             const bobY = Math.sin(elapsed * bobFreq) * bobAmp;
             const bobX = Math.cos(elapsed * bobFreq * 0.5) * bobAmp * 0.45;
+            const eyeFwdX = -Math.sin(sim.camOrbitYaw);
+            const eyeFwdZ = -Math.cos(sim.camOrbitYaw);
+            const eyeRightX = Math.cos(sim.camOrbitYaw);
+            const eyeRightZ = -Math.sin(sim.camOrbitYaw);
             camera.position.set(
-              sim.worldX + fwdX * 0.14 + rightX * (sx + bobX),
+              sim.worldX + eyeFwdX * 0.14 + eyeRightX * (sx + bobX),
               sim.groundY + jumpEyeY + 1.64 - crouchEyeDrop + bobY + sy,
-              sim.worldZ + fwdZ * 0.14 + rightZ * (sx + bobX)
+              sim.worldZ + eyeFwdZ * 0.14 + eyeRightZ * (sx + bobX)
             );
-            camera.rotation.set(-0.02 + bobY * 0.32, sim.headingYaw, 0);
+            camera.rotation.set(sim.camOrbitPitch + 0.14 + bobY * 0.32, sim.camOrbitYaw, 0);
           }
         } else {
           const isBedSeat = Boolean(activeSeatPose?.isBed);
-          const followDist = activeSeatPose ? 2.55 : sim.onFootSprinting ? 3.25 : 2.95;
-          const desX = isBedSeat
-            ? activeSeatPose!.seatX + 1.85 + rightX * sx * 0.4
-            : sim.worldX - fwdX * followDist + rightX * sx;
-          const desY =
+          const baseFollowDist = activeSeatPose ? 2.55 : sim.onFootSprinting ? 3.25 : 2.95;
+          const followDist = baseFollowDist * (activeSeatPose ? 1 : sim.camOrbitDistScale);
+          const pivotY =
             sim.groundY +
             (isBedSeat
-              ? 1.92
+              ? 0.68
               : activeSeatPose
-                ? 1.48
-                : jumpEyeY + 1.72 - crouchEyeDrop * 0.65) +
-            sy;
+                ? 1.05
+                : jumpEyeY + 1.38 - crouchEyeDrop * 0.54);
+          const camYaw = isBedSeat ? activeSeatPose!.seatYaw : sim.camOrbitYaw;
+          const camPitch = isBedSeat ? -0.38 : sim.camOrbitPitch;
+          const orbCosP = Math.cos(camPitch);
+          const orbSinP = Math.sin(camPitch);
+          const orbRightX = Math.cos(camYaw);
+          const orbRightZ = -Math.sin(camYaw);
+          const desX = isBedSeat
+            ? activeSeatPose!.seatX + 1.85 + orbRightX * sx * 0.4
+            : sim.worldX + Math.sin(camYaw) * orbCosP * followDist + orbRightX * sx;
+          const desY = isBedSeat
+            ? sim.groundY + 1.92 + sy
+            : Math.max(sim.groundY + 0.25, pivotY - orbSinP * followDist + sy);
           const desZ = isBedSeat
             ? activeSeatPose!.seatZ + 2.15
-            : sim.worldZ - fwdZ * followDist + rightZ * sx;
-          if (inInterior && sim.playerApartmentRig) {
-            const clamped = sim.playerApartmentRig.clampCameraPosition(
+            : sim.worldZ + Math.cos(camYaw) * orbCosP * followDist + orbRightZ * sx;
+          if (inInterior && activeIntRigCam) {
+            const clamped = activeIntRigCam.clampCameraPosition(
               sim.worldX,
               sim.groundY + jumpEyeY,
               sim.worldZ,
@@ -13263,7 +13875,7 @@ export default function App({
               const rawX = THREE.MathUtils.damp(sim.interiorCamPos.x, clamped.x, 15, dt);
               const rawY = THREE.MathUtils.damp(sim.interiorCamPos.y, clamped.y, 15, dt);
               const rawZ = THREE.MathUtils.damp(sim.interiorCamPos.z, clamped.z, 15, dt);
-              sim.interiorCamPos = sim.playerApartmentRig.clampCameraPosition(
+              sim.interiorCamPos = activeIntRigCam.clampCameraPosition(
                 sim.worldX,
                 sim.groundY + jumpEyeY,
                 sim.worldZ,
@@ -13275,18 +13887,13 @@ export default function App({
             camera.position.set(sim.interiorCamPos.x, sim.interiorCamPos.y, sim.interiorCamPos.z);
             camera.lookAt(
               isBedSeat ? activeSeatPose!.seatX - 0.08 : sim.worldX,
-              sim.groundY +
-                (isBedSeat
-                  ? 0.68
-                  : activeSeatPose
-                    ? 1.05
-                    : jumpEyeY + 1.38 - crouchEyeDrop * 0.5),
+              pivotY,
               sim.worldZ
             );
           } else {
             sim.interiorCamPos = null;
             camera.position.set(desX, desY, desZ);
-            camera.rotation.set(-0.175, sim.headingYaw, 0);
+            camera.lookAt(sim.worldX, pivotY, sim.worldZ);
           }
         }
       } else if (stateRefs.current.playerVehicleMode === 'marshrutka') {
@@ -13317,12 +13924,16 @@ export default function App({
           dt,
         });
 
+        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.25;
+        const vDist = 7.6 * sim.camOrbitDistScale;
+        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.95;
         camera.position.set(
-          sim.worldX - fwdX * 7.6 + rightX * sx,
-          3.05 + sim.groundY + sim.hopY * 0.55 + sy,
-          sim.worldZ - fwdZ * 7.6 + rightZ * sx
+          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+          Math.max(sim.groundY + 0.5, vPivotY - Math.sin(vPitch) * vDist + sy),
+          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
         );
-        camera.rotation.set(-0.145 + sim.pitchAngle * 0.25, sim.headingYaw, 0);
+        camera.rotation.set(vPitch, vYaw, 0);
       } else if (stateRefs.current.playerVehicleMode === 'taxi') {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
@@ -13351,12 +13962,16 @@ export default function App({
           dt,
         });
 
+        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
+        const vDist = 5.4 * sim.camOrbitDistScale;
+        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.58;
         camera.position.set(
-          sim.worldX - fwdX * 5.4 + rightX * sx,
-          2.35 + sim.groundY + sim.hopY * 0.55 + sy,
-          sim.worldZ - fwdZ * 5.4 + rightZ * sx
+          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+          Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
+          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
         );
-        camera.rotation.set(-0.14 + sim.pitchAngle * 0.22, sim.headingYaw, 0);
+        camera.rotation.set(vPitch, vYaw, 0);
       } else if (stateRefs.current.playerVehicleMode === 'car') {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
@@ -13394,12 +14009,16 @@ export default function App({
             sim.playerCarCond?.updateAnimation(elapsed);
           }
         }
+        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
+        const vDist = 5.6 * sim.camOrbitDistScale;
+        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.54;
         camera.position.set(
-          sim.worldX - fwdX * 5.6 + rightX * sx,
-          2.35 + sim.groundY + sim.hopY * 0.55 + sy,
-          sim.worldZ - fwdZ * 5.6 + rightZ * sx
+          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+          Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
+          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
         );
-        camera.rotation.set(-0.145 + sim.pitchAngle * 0.22, sim.headingYaw, 0);
+        camera.rotation.set(vPitch, vYaw, 0);
       } else if (
         stateRefs.current.playerVehicleMode === 'moped' ||
         stateRefs.current.playerVehicleMode === 'quad' ||
@@ -13440,17 +14059,19 @@ export default function App({
           timeSec: elapsed,
           dt,
         });
-        const camBack = activeMobId === 'quad' ? 4.35 : activeMobId === 'skateboard' ? 3.4 : 3.75;
-        const camUp = activeMobId === 'quad' ? 2.05 : activeMobId === 'skateboard' ? 1.68 : 1.82;
+        const camBack = (activeMobId === 'quad' ? 4.35 : activeMobId === 'skateboard' ? 3.4 : 3.75) * sim.camOrbitDistScale;
+        const camPivotUp = activeMobId === 'quad' ? 1.44 : activeMobId === 'skateboard' ? 1.2 : 1.3;
+        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.28;
         camera.position.set(
-          sim.worldX - fwdX * camBack + rightX * sx,
-          camUp + sim.groundY + sim.hopY * 0.65 + sy,
-          sim.worldZ - fwdZ * camBack + rightZ * sx
+          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * camBack + rightX * sx,
+          Math.max(sim.groundY + 0.35, camPivotUp + sim.groundY + sim.hopY * 0.65 - Math.sin(vPitch) * camBack + sy),
+          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * camBack + rightZ * sx
         );
         camera.rotation.set(
-          -0.14 + sim.pitchAngle * 0.28,
-          sim.headingYaw,
-          sim.leanAngle * 0.22
+          vPitch,
+          vYaw,
+          Math.abs(sim.vehCamOrbitYaw) < 0.35 ? sim.leanAngle * 0.22 : 0
         );
       } else if (camMode === CameraMode.Chase) {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
@@ -13487,15 +14108,19 @@ export default function App({
           dt,
         });
 
+        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.35 + sim.wheelieAngle * 0.18;
+        const vDist = 4.25 * sim.camOrbitDistScale;
+        const vPivotY = sim.groundY + sim.hopY * 0.62 + 1.36;
         camera.position.set(
-          sim.worldX - fwdX * 4.25 + rightX * sx,
-          1.92 + sim.groundY + sim.hopY * 0.62 + sy,
-          sim.worldZ - fwdZ * 4.25 + rightZ * sx
+          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+          Math.max(sim.groundY + 0.35, vPivotY - Math.sin(vPitch) * vDist + sy),
+          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
         );
         camera.rotation.set(
-          -0.132 + sim.pitchAngle * 0.35 + sim.wheelieAngle * 0.18,
-          sim.headingYaw,
-          sim.leanAngle * 0.26
+          vPitch,
+          vYaw,
+          Math.abs(sim.vehCamOrbitYaw) < 0.35 ? sim.leanAngle * 0.26 : 0
         );
       } else {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
@@ -13632,8 +14257,10 @@ export default function App({
           sim.transitWaypointIndex += 1;
         }
       }
-      const mapWorldX = inInterior ? PLAYER_HOME_ANCHOR.porchWorldX : sim.worldX;
-      const mapWorldZ = inInterior ? PLAYER_HOME_ANCHOR.porchWorldZ : sim.worldZ;
+      const interiorExitForMap =
+        stateRefs.current.interiorKind === 'dacha' ? DACHA_ENTRANCE_ANCHOR : PLAYER_HOME_ANCHOR;
+      const mapWorldX = inInterior ? interiorExitForMap.porchWorldX : sim.worldX;
+      const mapWorldZ = inInterior ? interiorExitForMap.porchWorldZ : sim.worldZ;
 
       const activeTaxiOrderForGps =
         !activeTransitStop &&
@@ -13673,8 +14300,11 @@ export default function App({
       ) {
         stateRefs.current.customGpsTarget = null;
         setCustomGpsTarget(null);
+        gpsLiveRef.current.customTargetActive = false;
+        gpsLiveRef.current.customTargetLabel = null;
         showPopup('ТОЧКА НА КАРТЕ ДОСТИГНУТА', 'cyan', customTargetNow.label);
       }
+      const activeCustomTarget = stateRefs.current.customGpsTarget;
       const activeUnivMissionGps =
         !activeTransitStop &&
         !activeTaxiTarget &&
@@ -13690,11 +14320,12 @@ export default function App({
               worldZ: stateRefs.current.careerState.activeMission.destinationLocation.worldZ,
             }
           : null;
+      const missionWaypointCoordNow = getActiveMissionTargetCoord(stateRefs.current.missionState);
       const gpsOverrideTarget = activeTransitStop
         ? activeTransitWps && sim.transitWaypointIndex < activeTransitWps.length
           ? activeTransitWps[sim.transitWaypointIndex]
           : { worldX: activeTransitStop.worldX, worldZ: activeTransitStop.worldZ }
-        : activeTaxiTarget ?? activePizzaTarget ?? activeUnivMissionGps ?? stateRefs.current.customGpsTarget;
+        : activeTaxiTarget ?? activePizzaTarget ?? activeUnivMissionGps ?? activeCustomTarget;
 
       const guidance = gpsOverrideTarget
         ? computeDynamicGpsGuidanceToWorld(
@@ -13713,6 +14344,104 @@ export default function App({
             sim.gpsTargetIx,
             sim.gpsTargetIz
           );
+
+      let wfTargetX: number | null = null;
+      let wfTargetZ: number | null = null;
+      let wfLabel = '';
+      let wfHex = '#22d3ee';
+      let wfIsCustom = false;
+      if (activeTransitStop) {
+        wfTargetX = gpsOverrideTarget?.worldX ?? activeTransitStop.worldX;
+        wfTargetZ = gpsOverrideTarget?.worldZ ?? activeTransitStop.worldZ;
+        wfLabel = activeTransitStop.name;
+        wfHex = activeShiftForGps?.accentHex || '#facc15';
+      } else if (activeTaxiTarget) {
+        wfTargetX = activeTaxiTarget.worldX;
+        wfTargetZ = activeTaxiTarget.worldZ;
+        wfLabel = activeTaxiTarget.label;
+        wfHex =
+          activeTaxiTarget.phase === 'to_pickup' || activeTaxiTarget.phase === 'boarding'
+            ? '#38bdf8'
+            : '#facc15';
+      } else if (activePizzaTarget) {
+        wfTargetX = activePizzaTarget.worldX;
+        wfTargetZ = activePizzaTarget.worldZ;
+        wfLabel = activePizzaTarget.label;
+        wfHex = '#fb923c';
+      } else if (activeUnivMissionGps) {
+        wfTargetX = activeUnivMissionGps.worldX;
+        wfTargetZ = activeUnivMissionGps.worldZ;
+        wfLabel =
+          stateRefs.current.careerState.activeMission?.destinationLocation.label ?? 'Цель задания';
+        wfHex = '#38bdf8';
+      } else if (activeCustomTarget) {
+        wfTargetX = activeCustomTarget.worldX;
+        wfTargetZ = activeCustomTarget.worldZ;
+        wfLabel = activeCustomTarget.label;
+        wfHex = activeCustomTarget.label.includes('Дача')
+          ? '#4ade80'
+          : activeCustomTarget.label.includes('Мой дом')
+            ? '#10b981'
+            : activeCustomTarget.label.includes('Авторынок') ||
+                activeCustomTarget.label.includes('Автосалон')
+              ? '#f59e0b'
+              : '#22d3ee';
+        wfIsCustom = true;
+      } else if (missionWaypointCoordNow) {
+        wfTargetX = missionWaypointCoordNow.ix * CITY_BLOCK_PITCH;
+        wfTargetZ = missionWaypointCoordNow.iz * CITY_BLOCK_PITCH;
+        wfLabel = missionWaypointCoordNow.districtLabel;
+        wfHex = '#a855f7';
+      }
+
+      if (!inInterior && activeCustomTarget) {
+        const distCustom = Math.hypot(
+          activeCustomTarget.worldX - sim.worldX,
+          activeCustomTarget.worldZ - sim.worldZ
+        );
+        const cBeaconHex = activeCustomTarget.label.includes('Дача')
+          ? '#4ade80'
+          : activeCustomTarget.label.includes('Мой дом')
+            ? '#10b981'
+            : activeCustomTarget.label.includes('Авторынок') ||
+                activeCustomTarget.label.includes('Автосалон')
+              ? '#f59e0b'
+              : '#22d3ee';
+        ensureCustomBeaconRig().update(
+          true,
+          activeCustomTarget.worldX,
+          activeCustomTarget.worldZ,
+          cBeaconHex,
+          distCustom <= 28,
+          elapsed
+        );
+      } else if (customBeaconRig) {
+        customBeaconRig.group.visible = false;
+      }
+
+      if (!inInterior && camMode !== CameraMode.Cockpit && wfTargetX !== null && wfTargetZ !== null) {
+        const vModeWf = stateRefs.current.playerVehicleMode;
+        const wfArrowY =
+          vModeWf === 'marshrutka'
+            ? 3.05
+            : vModeWf === 'car' || vModeWf === 'taxi'
+              ? 2.55
+              : vModeWf === 'quad'
+                ? 2.35
+                : 2.25;
+        ensureWayfinderArrowRig().update(
+          true,
+          sim.worldX,
+          sim.groundY + sim.hopY + wfArrowY,
+          sim.worldZ,
+          wfTargetX,
+          wfTargetZ,
+          wfHex,
+          elapsed
+        );
+      } else if (wayfinderArrowRig) {
+        wayfinderArrowRig.group.visible = false;
+      }
 
       gpsLiveRef.current.playerWorldX = mapWorldX;
       gpsLiveRef.current.playerWorldZ = mapWorldZ;
@@ -13758,27 +14487,33 @@ export default function App({
       gpsLiveRef.current.taxiTargetWorldX = activeTaxiTarget?.worldX;
       gpsLiveRef.current.taxiTargetWorldZ = activeTaxiTarget?.worldZ;
       gpsLiveRef.current.taxiTargetLabel = activeTaxiTarget?.label ?? null;
+      gpsLiveRef.current.customTargetActive = Boolean(
+        !activeTransitStop &&
+          !activeTaxiTarget &&
+          !activePizzaTarget &&
+          !activeUnivMissionGps &&
+          activeCustomTarget
+      );
+      gpsLiveRef.current.customTargetLabel = activeCustomTarget?.label ?? null;
       gpsLiveRef.current.homeTargetActive = Boolean(
         !activeTransitStop &&
           !activeTaxiTarget &&
           !activePizzaTarget &&
-          customTargetNow &&
+          activeCustomTarget &&
           (Math.hypot(
-            customTargetNow.worldX - PLAYER_HOME_ANCHOR.approachWorldX,
-            customTargetNow.worldZ - PLAYER_HOME_ANCHOR.approachWorldZ
-          ) < 12 ||
+            activeCustomTarget.worldX - PLAYER_HOME_ANCHOR.approachWorldX,
+            activeCustomTarget.worldZ - PLAYER_HOME_ANCHOR.approachWorldZ
+          ) < 16 ||
             Math.hypot(
-              customTargetNow.worldX - PLAYER_HOME_ANCHOR.porchWorldX,
-              customTargetNow.worldZ - PLAYER_HOME_ANCHOR.porchWorldZ
-            ) < 12)
+              activeCustomTarget.worldX - PLAYER_HOME_ANCHOR.porchWorldX,
+              activeCustomTarget.worldZ - PLAYER_HOME_ANCHOR.porchWorldZ
+            ) < 16)
       );
       gpsLiveRef.current.missionTargetActive = Boolean(
         !activeTransitStop &&
           !activeTaxiTarget &&
           !activePizzaTarget &&
-          (activeUnivMissionGps ||
-            stateRefs.current.customGpsTarget ||
-            getActiveMissionTargetCoord(stateRefs.current.missionState))
+          (activeUnivMissionGps || activeCustomTarget || missionWaypointCoordNow)
       );
       gpsLiveRef.current.transitRoute = activeShiftForGps
         ? {
@@ -13983,6 +14718,34 @@ export default function App({
         setNextTurnMeters(guidance.metersToTurn);
         setNextStreetName(guidance.targetStreetName);
 
+        if (wfTargetX !== null && wfTargetZ !== null && !inInterior) {
+          const wfDx = wfTargetX - sim.worldX;
+          const wfDz = wfTargetZ - sim.worldZ;
+          const wfDist = Math.round(Math.hypot(wfDx, wfDz));
+          const wfFwdDot = wfDx * fwdX + wfDz * fwdZ;
+          const wfRightDot = wfDx * rightX + wfDz * rightZ;
+          const rawDeg = Math.round(Math.atan2(wfRightDot, wfFwdDot) * (180 / Math.PI));
+          const snappedDeg = Math.round(rawDeg / 2) * 2;
+          const distBucket = wfDist < 120 ? wfDist : Math.round(wfDist / 5) * 5;
+          const navKey = `${wfLabel}|${distBucket}|${snappedDeg}|${guidance.turnDir}|${Math.round(guidance.metersToTurn / 10)}|${guidance.targetStreetName}|${wfHex}|${wfIsCustom ? 1 : 0}`;
+          if (navKey !== lastNavGuideKeyRef.current) {
+            lastNavGuideKeyRef.current = navKey;
+            setNavGuideHud({
+              label: wfLabel,
+              distanceMeters: wfDist,
+              relativeBearingDeg: snappedDeg,
+              turnDir: guidance.turnDir,
+              metersToTurn: guidance.metersToTurn,
+              nextStreetName: guidance.targetStreetName,
+              accentHex: wfHex,
+              isCustom: wfIsCustom,
+            });
+          }
+        } else if (lastNavGuideKeyRef.current !== '') {
+          lastNavGuideKeyRef.current = '';
+          setNavGuideHud(null);
+        }
+
         const vModeHud = stateRefs.current.playerVehicleMode;
         const vModeFuelHud =
           vModeHud === 'on_foot' ? stateRefs.current.lastDrivenVehicleMode : vModeHud;
@@ -14052,16 +14815,22 @@ export default function App({
           isMoving: boolean;
           playerInsideCab: boolean;
         } | null = null;
-        if (inInterior && sim.playerApartmentRig) {
-          nextIntPrompt = sim.playerApartmentRig.getInteractPrompt(
+        const activeIntRigHud =
+          stateRefs.current.interiorKind === 'dacha'
+            ? sim.playerDachaRig
+            : sim.playerApartmentRig;
+        if (inInterior && activeIntRigHud) {
+          nextIntPrompt = activeIntRigHud.getInteractPrompt(
             sim.worldX,
             sim.worldZ,
             sim.groundY,
             stateRefs.current.seatedFurnitureId
           );
-          const elState = sim.playerApartmentRig.getElevatorState(sim.worldX, sim.worldZ);
-          if (elState.playerInsideCab) {
-            nextElevUi = elState;
+          if (stateRefs.current.interiorKind === 'apartment') {
+            const elState = activeIntRigHud.getElevatorState(sim.worldX, sim.worldZ);
+            if (elState.playerInsideCab) {
+              nextElevUi = elState;
+            }
           }
         }
         const intKey = nextIntPrompt || '';
@@ -14454,6 +15223,15 @@ export default function App({
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('wheel', onWheel);
       window.removeEventListener('blur', onWindowBlur);
+      window.removeEventListener('mousemove', onMouseMoveLocked);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
+      if (document.pointerLockElement === mount) {
+        try {
+          document.exitPointerLock?.();
+        } catch {
+          // ignore
+        }
+      }
       canvasEl.removeEventListener('webglcontextlost', onContextLost);
       canvasEl.removeEventListener('webglcontextrestored', onContextRestored);
 
@@ -14471,9 +15249,12 @@ export default function App({
       playerCharacterRig?.dispose();
       droppedBagRig?.dispose();
       playerApartmentRig?.dispose();
+      playerDachaRig?.dispose();
       transitBeaconRig?.dispose();
       taxiBeaconRig?.dispose();
       pizzaBeaconRig?.dispose();
+      customBeaconRig?.dispose();
+      wayfinderArrowRig?.dispose();
       towTruckRig?.dispose();
       routeObstacleRig.dispose();
       envRig.dispose();
@@ -14487,7 +15268,7 @@ export default function App({
   }, []);
 
   /* ==========================================================================
-     POINTER HANDLERS (360° Turntable Drag in Garage + Touch Steer in City)
+     POINTER HANDLERS (360° Turntable Drag + Free Mouse/Touch Camera Orbit)
      ========================================================================== */
   const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     simRef.current.audio?.init();
@@ -14497,10 +15278,17 @@ export default function App({
       return;
     }
     if (isGameOver || isPaused) return;
-    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const sim = simRef.current;
+    if (e.pointerType === 'mouse' || stateRefs.current.playerVehicleMode === 'on_foot') {
+      if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+      sim.isOrbitDragging = true;
+      sim.lastOrbitPointerX = e.clientX;
+      sim.lastOrbitPointerY = e.clientY;
+      return;
+    }
     const ratio = (e.clientX / window.innerWidth) * 2 - 1;
-    simRef.current.touchSteerActive = true;
-    simRef.current.touchSteerRatio = ratio;
+    sim.touchSteerActive = true;
+    sim.touchSteerRatio = ratio;
   };
 
   const handleViewportPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -14511,13 +15299,41 @@ export default function App({
       simRef.current.turntableYaw += dx * 0.011;
       return;
     }
-    if (!simRef.current.touchSteerActive) return;
+    const sim = simRef.current;
+    if (sim.isOrbitDragging) {
+      const dx = e.clientX - sim.lastOrbitPointerX;
+      const dy = e.clientY - sim.lastOrbitPointerY;
+      sim.lastOrbitPointerX = e.clientX;
+      sim.lastOrbitPointerY = e.clientY;
+      if (stateRefs.current.playerVehicleMode === 'on_foot') {
+        sim.camOrbitYaw = Math.atan2(
+          Math.sin(sim.camOrbitYaw - dx * 0.0058),
+          Math.cos(sim.camOrbitYaw - dx * 0.0058)
+        );
+        const minP = stateRefs.current.cameraMode === CameraMode.Chase ? -0.68 : -0.58;
+        const maxP = stateRefs.current.cameraMode === CameraMode.Chase ? 0.56 : 0.52;
+        sim.camOrbitPitch = Math.max(minP, Math.min(maxP, sim.camOrbitPitch - dy * 0.0046));
+      } else {
+        sim.vehCamOrbitYaw = Math.atan2(
+          Math.sin(sim.vehCamOrbitYaw - dx * 0.0056),
+          Math.cos(sim.vehCamOrbitYaw - dx * 0.0056)
+        );
+        sim.vehCamOrbitPitch = Math.max(
+          -0.56,
+          Math.min(0.32, sim.vehCamOrbitPitch - dy * 0.0042)
+        );
+        sim.vehCamIdleTimer = 2.6;
+      }
+      return;
+    }
+    if (!sim.touchSteerActive) return;
     const ratio = (e.clientX / window.innerWidth) * 2 - 1;
-    simRef.current.touchSteerRatio = ratio;
+    sim.touchSteerRatio = ratio;
   };
 
   const handleViewportPointerUp = () => {
     simRef.current.isDraggingTurntable = false;
+    simRef.current.isOrbitDragging = false;
     simRef.current.touchSteerActive = false;
     simRef.current.touchSteerRatio = 0;
   };
@@ -14544,6 +15360,7 @@ export default function App({
         onPointerUp={handleViewportPointerUp}
         onPointerCancel={handleViewportPointerUp}
         onPointerLeave={handleViewportPointerUp}
+        onContextMenu={(e) => e.preventDefault()}
         className={`absolute inset-0 w-full h-full ${
           screenMode === 'garage' ? 'cursor-grab active:cursor-grabbing' : ''
         }`}
@@ -15102,6 +15919,72 @@ export default function App({
          ==================================================================== */}
       {screenMode === 'highway' && !zenMode && !isGameOver && (
         <>
+          {/* Live Directional Wayfinder Arrow Guide to Active Target (Dacha / Building / Mission) */}
+          {navGuideHud && (
+            <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92vw]">
+              <div
+                className="pointer-events-auto inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#080a16]/95 border shadow-xl"
+                style={{ borderColor: navGuideHud.accentHex }}
+              >
+                <div
+                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#0d1428] border"
+                  style={{ borderColor: navGuideHud.accentHex }}
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="w-5 h-5 transition-transform duration-100"
+                    style={{
+                      transform: `rotate(${navGuideHud.relativeBearingDeg}deg)`,
+                      color: navGuideHud.accentHex,
+                    }}
+                    fill="currentColor"
+                  >
+                    <path d="M12 2L19.5 20.5L12 16.5L4.5 20.5L12 2Z" />
+                  </svg>
+                </div>
+                <div className="min-w-0 leading-tight">
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="text-[11px] font-display font-bold truncate max-w-[175px] sm:max-w-[260px]"
+                      style={{ color: navGuideHud.accentHex }}
+                    >
+                      {navGuideHud.label}
+                    </span>
+                    <span className="text-[11px] font-mono-num tabular-nums font-bold text-white shrink-0">
+                      {navGuideHud.distanceMeters >= 1000
+                        ? `${(navGuideHud.distanceMeters / 1000).toFixed(2)} км`
+                        : `${navGuideHud.distanceMeters} м`}
+                    </span>
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate max-w-[235px] sm:max-w-[310px]">
+                    {navGuideHud.turnDir === 1
+                      ? '↱ Поворот направо'
+                      : navGuideHud.turnDir === -1
+                        ? '↰ Поворот налево'
+                        : '↑ Прямо'}
+                    <span className="font-mono-num tabular-nums text-cyan-300">
+                      {' '}
+                      · {navGuideHud.metersToTurn} м
+                    </span>
+                    {navGuideHud.nextStreetName ? ` → ${navGuideHud.nextStreetName}` : ''}
+                  </div>
+                </div>
+                {navGuideHud.isCustom && (
+                  <button
+                    onClick={() => {
+                      simRef.current.audio?.playUiClick();
+                      clearCustomGpsTarget();
+                    }}
+                    title="Сбросить маршрут"
+                    className="w-6 h-6 rounded-md bg-white/8 hover:bg-rose-500/30 border border-white/12 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* Minimalist Top-Left Speedometer + USD Balance (+ Active Shift Trackers) */}
           <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1.5">
             <div className="flex flex-wrap items-center gap-1.5">
@@ -15139,15 +16022,20 @@ export default function App({
               <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
                 <Home className="w-3 h-3 text-emerald-300 shrink-0" />
                 <span>
-                  ДОМ №12 · Подъезд {PLAYER_HOME_ANCHOR.porchNumber} · Кв.{' '}
-                  {PLAYER_HOME_ANCHOR.apartmentNumber}
+                  {interiorKind === 'dacha'
+                    ? 'ЗАГОРОДНАЯ ДАЧА · Каминная, баня и спальня-лофт'
+                    : `ДОМ №12 · Подъезд ${PLAYER_HOME_ANCHOR.porchNumber} · Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`}
                 </span>
                 <span className="text-slate-500">|</span>
                 <span className="text-cyan-200">
-                  [C] Камера: {cameraMode === CameraMode.Chase ? '3-е лицо' : '1-е лицо'}
+                  Мышь/[O] Обзор{isMouseLookLocked ? ' (вкл)' : ''} · [C] {cameraMode === CameraMode.Chase ? '3-е лицо' : '1-е лицо'}
                 </span>
                 <span className="text-slate-500">·</span>
-                <span className="text-slate-200">[E] Действие · [1–4] Лифт</span>
+                <span className="text-slate-200">
+                  {interiorKind === 'dacha'
+                    ? '[E] Действие · Лестница на 2-й эт.'
+                    : '[E] Действие · [1–4] Лифт'}
+                </span>
                 <span className="text-slate-500">·</span>
                 <span className="text-sky-200">[Y] Головной убор</span>
                 <span className="text-slate-500">·</span>
@@ -15157,6 +16045,12 @@ export default function App({
 
             {playerVehicleMode === 'on_foot' && playerLocation === 'street' && (
               <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-cyan-400/35 text-[10px] font-semibold text-slate-200">
+                <span className="text-cyan-300">
+                  Мышь/[O] Обзор{isMouseLookLocked ? ' (вкл)' : ''}
+                </span>
+                <span className="text-slate-500">·</span>
+                <span className="text-slate-200">WASD 360° · Shift Бег · Ctrl Присед · Space Прыжок</span>
+                <span className="text-slate-500">·</span>
                 <span className="text-sky-300">[Y] Шлем / кепка</span>
                 <span className="text-slate-500">·</span>
                 <span className="text-violet-300">
@@ -15810,7 +16704,11 @@ export default function App({
 
           {/* Center-Top Event Popup */}
           {popup && (
-            <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-20">
+            <div
+              className={`pointer-events-none fixed left-1/2 -translate-x-1/2 z-20 ${
+                navGuideHud ? 'top-16' : 'top-14'
+              }`}
+            >
               <div
                 key={popup.id}
                 className={`bg-[#070514]/90 border rounded-lg px-4 py-1.5 text-center ${
@@ -16247,7 +17145,7 @@ export default function App({
                                 ? `[E] Сесть в ${worldInteractPrompt.car.brand} ${worldInteractPrompt.car.modelName}`
                                 : worldInteractPrompt.kind === 'market_lot'
                                   ? `[E] Осмотреть и торговаться · ${worldInteractPrompt.lot.brand} ${worldInteractPrompt.lot.modelName} ($${worldInteractPrompt.lot.askingPriceUsd.toLocaleString('ru-RU')})`
-                                  : '[E] Отдохнуть на даче (+100% HP) и сохраниться'}
+                                  : '[E] Войти внутрь дачи'}
                     </div>
                     <div className="text-[11px] text-amber-200 truncate max-w-[300px] mt-0.5">
                       {worldInteractPrompt.kind === 'npc'
@@ -16262,7 +17160,7 @@ export default function App({
                                 ? `Кузов ${Math.round(worldInteractPrompt.car.condition.bodyHealth)}% · Чистота ${Math.round(worldInteractPrompt.car.condition.cleanliness)}% · [F] Тюнинг и продажа`
                                 : worldInteractPrompt.kind === 'market_lot'
                                   ? `${worldInteractPrompt.lot.isWrecked ? 'Битый лот' : 'С пробегом'} · Кузов ${Math.round(worldInteractPrompt.lot.condition.bodyHealth)}% · [F] Сравнить на рынке`
-                                  : worldInteractPrompt.label}
+                                  : `${worldInteractPrompt.label} · [F] Боксы дачи`}
                     </div>
                   </div>
                 </button>
@@ -16270,7 +17168,8 @@ export default function App({
                 {(worldInteractPrompt.kind === 'garage_car' ||
                   worldInteractPrompt.kind === 'garage_bike' ||
                   worldInteractPrompt.kind === 'garage_mobility' ||
-                  worldInteractPrompt.kind === 'market_lot') && (
+                  worldInteractPrompt.kind === 'market_lot' ||
+                  worldInteractPrompt.kind === 'dacha_porch') && (
                   <button
                     onClick={() => actionsRef.current.tryWorldAutoSecondaryInteract()}
                     className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-cyan-400/75 bg-[#080a16]/95 hover:bg-[#131932] text-cyan-200 text-xs font-display font-bold cursor-pointer shadow-xl"
@@ -16283,7 +17182,9 @@ export default function App({
                         ? 'Авторынок'
                         : worldInteractPrompt.kind === 'garage_car'
                           ? 'Тюнинг и продажа'
-                          : 'Автопарк'}
+                          : worldInteractPrompt.kind === 'dacha_porch'
+                            ? 'Боксы дачи'
+                            : 'Автопарк'}
                     </span>
                   </button>
                 )}
@@ -16319,7 +17220,10 @@ export default function App({
               {interiorPrompt && (
                 <button
                   onClick={() => {
-                    const apt = simRef.current.playerApartmentRig;
+                    const apt =
+                      stateRefs.current.interiorKind === 'dacha'
+                        ? simRef.current.playerDachaRig
+                        : simRef.current.playerApartmentRig;
                     if (!apt) return;
                     const curSeat = stateRefs.current.seatedFurnitureId;
                     const res = apt.interact(
@@ -16351,7 +17255,7 @@ export default function App({
                           if (pose) {
                             sim.worldX = pose.standX;
                             sim.worldZ = pose.standZ;
-                            sim.groundY = 9.6;
+                            sim.groundY = pose.seatY;
                           }
                           sim.onFootSpeedMps = 0;
                           sim.speed = 0;
@@ -16363,7 +17267,7 @@ export default function App({
                             sim.worldX = pose.seatX;
                             sim.worldZ = pose.seatZ;
                             sim.headingYaw = pose.seatYaw;
-                            sim.groundY = 9.6;
+                            sim.groundY = pose.seatY;
                             sim.onFootSpeedMps = 0;
                             sim.onFootTurnRateRad = 0;
                             sim.onFootSprinting = false;
@@ -16399,7 +17303,7 @@ export default function App({
                     <span className="w-6 h-6 rounded-md bg-emerald-400 text-slate-950 font-black flex items-center justify-center text-xs shrink-0">
                       F
                     </span>
-                    <span>Открыть АвтоНочь.ру (покупка, продажа авто и транспорт)</span>
+                    <span>Открыть АвтоНочь.com (покупка, продажа авто и транспорт)</span>
                   </button>
                 )}
             </div>
@@ -16437,6 +17341,7 @@ export default function App({
                       getActiveMissionTargetCoord(missionState)?.districtLabel ??
                       null
                 }
+                customTargetLabel={customGpsTarget?.label ?? null}
                 transitTargetLabel={
                   (playerVehicleMode === 'marshrutka' || parkedVehicleKind === 'marshrutka') &&
                   careerState.activeTransitShift
@@ -17607,28 +18512,75 @@ export default function App({
               }
             : null
         }
-        onSetWaypoint={(wx, wz) => {
+        onSetWaypoint={(wx, wz, explicitLabel) => {
           const isHomeWp =
             Math.hypot(
               wx - PLAYER_HOME_ANCHOR.approachWorldX,
               wz - PLAYER_HOME_ANCHOR.approachWorldZ
-            ) < 12 ||
+            ) < 16 ||
             Math.hypot(
               wx - PLAYER_HOME_ANCHOR.porchWorldX,
               wz - PLAYER_HOME_ANCHOR.porchWorldZ
-            ) < 12;
+            ) < 16;
+          const isDachaWp =
+            Math.hypot(
+              wx - COUNTRY_DACHA_ANCHOR.apronWorldX,
+              wz - COUNTRY_DACHA_ANCHOR.apronWorldZ
+            ) < 28 ||
+            Math.hypot(
+              wx - COUNTRY_DACHA_ANCHOR.worldX,
+              wz - COUNTRY_DACHA_ANCHOR.worldZ
+            ) < 28;
+          const isGaragesWp =
+            Math.hypot(
+              wx - PLAYER_GARAGES_ANCHOR.apronWorldX,
+              wz - PLAYER_GARAGES_ANCHOR.apronWorldZ
+            ) < 24 ||
+            Math.hypot(
+              wx - PLAYER_GARAGES_ANCHOR.worldX,
+              wz - PLAYER_GARAGES_ANCHOR.worldZ
+            ) < 24;
+          const isAutoMarketWp =
+            Math.hypot(
+              wx - AUTO_MARKET_ANCHOR.apronWorldX,
+              wz - AUTO_MARKET_ANCHOR.apronWorldZ
+            ) < 28 ||
+            Math.hypot(
+              wx - AUTO_MARKET_ANCHOR.worldX,
+              wz - AUTO_MARKET_ANCHOR.worldZ
+            ) < 28;
           const district = isHomeWp ? PLAYER_HOME_ANCHOR.addressLabel : getDistrictName(wx, wz);
+          const resolvedLabel = explicitLabel?.trim()
+            ? explicitLabel.trim()
+            : isHomeWp
+              ? `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`
+              : isDachaWp
+                ? 'Загородная дача и гаражи'
+                : isGaragesWp
+                  ? 'Мои гаражи у дома'
+                  : isAutoMarketWp
+                    ? 'Авторынок «Ночной Базар»'
+                    : `Метка: ${district}`;
           const nextWp = {
             worldX: wx,
             worldZ: wz,
-            label: isHomeWp
-              ? `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`
-              : `Метка: ${district}`,
+            label: resolvedLabel,
           };
           stateRefs.current.customGpsTarget = nextWp;
           setCustomGpsTarget(nextWp);
-          showPopup(isHomeWp ? 'МАРШРУТ ДОМОЙ ПОСТРОЕН' : 'МАРШРУТ GPS ПОСТРОЕН', 'cyan', district);
+          syncGpsLiveToTarget(nextWp);
+          simRef.current.audio?.playUiClick();
+          showPopup(
+            isDachaWp
+              ? 'МАРШРУТ НА ДАЧУ ПОСТРОЕН'
+              : isHomeWp
+                ? 'МАРШРУТ ДОМОЙ ПОСТРОЕН'
+                : 'МАРШРУТ НА ОБЪЕКТ ПОСТРОЕН',
+            'cyan',
+            resolvedLabel
+          );
         }}
+        onClearWaypoint={clearCustomGpsTarget}
       />
 
       {/* Interactive Residential Building Intercom Keypad + RFID Key Modal */}
@@ -17665,6 +18617,7 @@ export default function App({
       {isSmartHomeOpen && (
         <SmartHomeModal
           state={smartHomeState}
+          interiorKind={interiorKind}
           onToggle={handleSmartHomeToggle}
           onClose={closeSmartHomeModal}
         />
@@ -17732,7 +18685,7 @@ export default function App({
         }}
       />
 
-      {/* Home PC Auto Portal Browser (АвтоНочь.ру) */}
+      {/* Home PC Auto Portal Browser (АвтоНочь.com) */}
       <PcAutoBrowserModal
         isOpen={isPcBrowserOpen}
         credits={tuningCredits}

@@ -5078,7 +5078,7 @@ export function buildSingleBuildingArchetype(
       sParts.push(solidCyl(-8.8, 9.7, -5.5, 0.25, 9.6, 4.4, 4, '#1e293b', 0, 0, Math.PI / 4));
       sParts.push(solidBox(-5.2, 9.8, -7.8, 1.1, 3.8, 1.1, '#991b1b'));
 
-      // Walkable Wooden Veranda Porch + 3 Steps in front of Cottage (lx in [-12.5..-5.0], lz in [0.0..3.6])
+      // Walkable Wooden Veranda Porch + 3 Steps + Welcoming Oak Cottage Entrance Door (lx in [-12.5..-5.0], lz in [0.0..3.6])
       sParts.push(solidBox(-8.8, 0.29, 1.8, 7.5, 0.58, 3.6, '#78350f'));
       sParts.push(solidBox(-8.8, 0.21, 3.95, 3.4, 0.42, 0.44, '#92400e'));
       sParts.push(solidBox(-8.8, 0.14, 4.38, 3.4, 0.28, 0.44, '#78350f'));
@@ -5086,6 +5086,14 @@ export function buildSingleBuildingArchetype(
       sParts.push(solidBox(-8.8, 3.4, 1.8, 7.8, 0.3, 3.8, '#451a03'));
       sParts.push(solidCyl(-12.2, 1.9, 3.4, 0.1, 0.11, 3.0, 8, '#78350f'));
       sParts.push(solidCyl(-5.4, 1.9, 3.4, 0.1, 0.11, 3.0, 8, '#78350f'));
+      // Carved Oak Entrance Door Frame, Glass Transom, Brass Handle & Welcome Mat
+      sParts.push(solidBox(-8.8, 1.72, -0.45, 1.56, 2.36, 0.18, '#291408'));
+      sParts.push(solidBox(-8.8, 1.68, -0.41, 1.24, 2.18, 0.12, '#7c2d12'));
+      aParts.push(solidBox(-8.8, 2.02, -0.34, 0.68, 0.84, 0.04, warmLight));
+      aParts.push(solidBox(-8.28, 1.58, -0.32, 0.06, 0.22, 0.06, '#fbbf24'));
+      sParts.push(solidBox(-8.8, 0.59, 0.45, 1.32, 0.03, 0.72, '#92400e'));
+      aParts.push(solidSphere(-9.85, 2.15, -0.35, 0.13, 0.18, 0.13, warmLight));
+      aParts.push(solidSphere(-7.75, 2.15, -0.35, 0.13, 0.18, 0.13, warmLight));
       aParts.push(solidSphere(-8.8, 3.05, 3.2, 0.22, 0.26, 0.22, warmLight));
 
       // Birch & Spruce Country Garden + Split-Rail Wooden Fence (leaving open driveway gate + walkway!)
@@ -8160,6 +8168,25 @@ export function getCountryDachaAnchor(): PropertyAnchor {
     apronWorldX: a.worldX,
     apronWorldZ: a.worldZ,
     facingYaw: c.worldYaw,
+  };
+}
+
+export function getDachaEntranceAnchor(): {
+  porchWorldX: number;
+  porchWorldZ: number;
+  doorWorldX: number;
+  doorWorldZ: number;
+  facingYaw: number;
+} {
+  const { bx, bz, q } = COUNTRY_DACHA_PLOT;
+  const porch = plotLocalToWorld(bx, bz, q, -8.8, 2.1, 0);
+  const door = plotLocalToWorld(bx, bz, q, -8.8, 0.25, 0);
+  return {
+    porchWorldX: porch.worldX,
+    porchWorldZ: porch.worldZ,
+    doorWorldX: door.worldX,
+    doorWorldZ: door.worldZ,
+    facingYaw: door.worldYaw,
   };
 }
 
