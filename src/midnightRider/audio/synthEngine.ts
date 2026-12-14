@@ -2954,6 +2954,45 @@ export class CyberAudioEngine {
     });
   }
 
+  public playRaceCountdownTone(isGo = false): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    const osc = this.actx.createOscillator();
+    const g = this.actx.createGain();
+    osc.type = isGo ? 'sawtooth' : 'triangle';
+    osc.frequency.setValueAtTime(isGo ? 880 : 440, now);
+    if (isGo) {
+      osc.frequency.exponentialRampToValueAtTime(1174.66, now + 0.24);
+    }
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.linearRampToValueAtTime(isGo ? 0.22 : 0.16, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + (isGo ? 0.48 : 0.22));
+    osc.connect(g);
+    g.connect(this.sfxGain);
+    osc.start(now);
+    osc.stop(now + (isGo ? 0.5 : 0.24));
+  }
+
+  public playRaceCheckpointBeep(): void {
+    if (!this.actx || !this.sfxGain || !this.soundEnabled) return;
+    const now = this.actx.currentTime;
+    [659.25, 987.77].forEach((freq, idx) => {
+      if (!this.actx || !this.sfxGain) return;
+      const t0 = now + idx * 0.05;
+      const osc = this.actx.createOscillator();
+      const g = this.actx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, t0);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.linearRampToValueAtTime(0.14, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+      osc.connect(g);
+      g.connect(this.sfxGain);
+      osc.start(t0);
+      osc.stop(t0 + 0.2);
+    });
+  }
+
   public dispose(): void {
     if (this.musicTimer) clearInterval(this.musicTimer);
     try {

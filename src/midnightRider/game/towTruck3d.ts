@@ -92,16 +92,16 @@ export function buildTowTruck3D(): TowTruckRig {
     new THREE.MeshStandardMaterial({
       color: 0xfff7dc,
       emissive: 0xffe4a0,
-      emissiveIntensity: 2.2,
-      roughness: 0.2,
+      emissiveIntensity: 1.15,
+      roughness: 0.35,
     })
   );
   const tailLightMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: 0xef4444,
       emissive: 0xdc2626,
-      emissiveIntensity: 1.5,
-      roughness: 0.25,
+      emissiveIntensity: 1.05,
+      roughness: 0.35,
     })
   );
   const amberStrobeMat = trackMat(
@@ -353,10 +353,10 @@ export function buildTowTruck3D(): TowTruckRig {
       }
       const pulse = Math.sin(elapsedSec * 16.5);
       const amberLit = pulse > 0;
-      amberStrobeMat.emissiveIntensity = amberLit ? 4.4 : 0.25;
-      redStrobeMat.emissiveIntensity = !amberLit ? 4.8 : 0.25;
+      amberStrobeMat.emissiveIntensity = amberLit ? 1.85 : 0.2;
+      redStrobeMat.emissiveIntensity = !amberLit ? 1.95 : 0.2;
       beaconLight.color.setHex(amberLit ? 0xff9f0a : 0xff2b4e);
-      beaconLight.intensity = 4.2 + Math.abs(pulse) * 2.5;
+      beaconLight.intensity = 2.2 + Math.abs(pulse) * 1.1;
     },
     updateMotion: (wheelSpeedMps: number, tiltAngleRad: number, wheelSteerRad: number, dt: number) => {
       deckPivotGroup.rotation.x = tiltAngleRad;

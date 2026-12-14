@@ -168,6 +168,12 @@ export function createTransitStopBeaconRig(): TransitStopBeaconRig {
   };
 }
 
+const _wfBaseColor = new THREE.Color();
+const _wfNearColor = new THREE.Color('#22c55e');
+const _wfWorkColor = new THREE.Color();
+const _wfSpineColor = new THREE.Color();
+const _wfWhite = new THREE.Color('#ffffff');
+
 export interface WayfinderArrowRig {
   group: THREE.Group;
   update: (
@@ -177,76 +183,281 @@ export interface WayfinderArrowRig {
     anchorZ: number,
     targetX: number,
     targetZ: number,
+    cameraYaw: number,
     accentHex: string,
-    elapsedSec: number
+    elapsedSec: number,
+    scaleMult?: number,
+    tiltPitchRad?: number
   ) => void;
   dispose: () => void;
+}
+
+function formatWayfinderDist(distMeters: number): string {
+  if (distMeters >= 1000) {
+    return `${(distMeters / 1000).toFixed(1)} км`;
+  }
+  if (distMeters >= 100) {
+    return `${Math.round(distMeters / 5) * 5} м`;
+  }
+  return `${Math.max(2, Math.round(distMeters))} м`;
 }
 
 export function createWayfinderArrowRig(): WayfinderArrowRig {
   const group = new THREE.Group();
   group.visible = false;
 
-  const arrowShape = new THREE.Shape();
-  // Pointing along -Z once rotated -PI/2 on X
-  arrowShape.moveTo(0, 0.56);
-  arrowShape.lineTo(0.42, -0.34);
-  arrowShape.lineTo(0, -0.14);
-  arrowShape.lineTo(-0.42, -0.34);
-  arrowShape.closePath();
+  // Tilt plane pitched ~31° toward the chase camera so the entire arrow silhouette reads top-down
+  const tiltPivot = new THREE.Group();
+  tiltPivot.rotation.order = 'YXZ';
+  tiltPivot.rotation.x = 0.54;
+  group.add(tiltPivot);
 
-  const extrudeGeo = new THREE.ExtrudeGeometry(arrowShape, {
-    depth: 0.1,
+  const spinGroup = new THREE.Group();
+  tiltPivot.add(spinGroup);
+
+  // 1. Dark Obsidian Contrast Frame / Rim (separates arrow from night sky & bright signs)
+  const rimShape = new THREE.Shape();
+  rimShape.moveTo(0, -0.58);
+  rimShape.lineTo(-0.22, -0.74);
+  rimShape.lineTo(-0.18, 0.02);
+  rimShape.lineTo(-0.56, -0.08);
+  rimShape.lineTo(0, 0.86);
+  rimShape.lineTo(0.56, -0.08);
+  rimShape.lineTo(0.18, 0.02);
+  rimShape.lineTo(0.22, -0.74);
+  rimShape.closePath();
+
+  const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
+    depth: 0.14,
     bevelEnabled: true,
-    bevelSize: 0.025,
-    bevelThickness: 0.025,
+    bevelSize: 0.035,
+    bevelThickness: 0.035,
+    bevelSegments: 2,
+  });
+  rimGeo.translate(0, 0, -0.07);
+  rimGeo.rotateX(-Math.PI / 2);
+
+  const rimMat = new THREE.MeshStandardMaterial({
+    color: '#070b16',
+    roughness: 0.55,
+    metalness: 0.32,
+  });
+  const rimMesh = new THREE.Mesh(rimGeo, rimMat);
+  spinGroup.add(rimMesh);
+
+  // 2. Main Volumetric Lit Arrow Body (long shaft + swept wings + sharp arrowhead)
+  const coreShape = new THREE.Shape();
+  coreShape.moveTo(0, -0.52);
+  coreShape.lineTo(-0.165, -0.67);
+  coreShape.lineTo(-0.125, 0.06);
+  coreShape.lineTo(-0.46, -0.02);
+  coreShape.lineTo(0, 0.78);
+  coreShape.lineTo(0.46, -0.02);
+  coreShape.lineTo(0.125, 0.06);
+  coreShape.lineTo(0.165, -0.67);
+  coreShape.closePath();
+
+  const coreGeo = new THREE.ExtrudeGeometry(coreShape, {
+    depth: 0.16,
+    bevelEnabled: true,
+    bevelSize: 0.028,
+    bevelThickness: 0.038,
+    bevelSegments: 2,
+  });
+  coreGeo.translate(0, 0, -0.06);
+  coreGeo.rotateX(-Math.PI / 2);
+
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: '#22d3ee',
+    emissive: '#22d3ee',
+    emissiveIntensity: 0.46,
+    roughness: 0.24,
+    metalness: 0.18,
+  });
+  const coreMesh = new THREE.Mesh(coreGeo, coreMat);
+  spinGroup.add(coreMesh);
+
+  // 3. Raised Central Spine Ridge highlighting forward axis toward the sharp tip
+  const spineShape = new THREE.Shape();
+  spineShape.moveTo(-0.048, -0.54);
+  spineShape.lineTo(-0.048, 0.24);
+  spineShape.lineTo(0, 0.68);
+  spineShape.lineTo(0.048, 0.24);
+  spineShape.lineTo(0.048, -0.54);
+  spineShape.closePath();
+
+  const spineGeo = new THREE.ExtrudeGeometry(spineShape, {
+    depth: 0.06,
+    bevelEnabled: true,
+    bevelSize: 0.014,
+    bevelThickness: 0.018,
     bevelSegments: 1,
   });
-  extrudeGeo.rotateX(-Math.PI / 2);
+  spineGeo.translate(0, 0, 0.085);
+  spineGeo.rotateX(-Math.PI / 2);
 
-  const coreMat = new THREE.MeshBasicMaterial({
-    color: '#4ade80',
-    transparent: true,
-    opacity: 0.92,
+  const spineMat = new THREE.MeshStandardMaterial({
+    color: '#bae6fd',
+    emissive: '#7dd3fc',
+    emissiveIntensity: 0.62,
+    roughness: 0.18,
+    metalness: 0.24,
   });
-  const arrowMesh = new THREE.Mesh(extrudeGeo, coreMat);
-  group.add(arrowMesh);
+  const spineMesh = new THREE.Mesh(spineGeo, spineMat);
+  spinGroup.add(spineMesh);
 
-  const haloRingGeo = new THREE.RingGeometry(0.5, 0.62, 24);
+  // 4. Subtle Directional Halo Ring under the volumetric body
+  const haloRingGeo = new THREE.RingGeometry(0.68, 0.78, 32);
   haloRingGeo.rotateX(-Math.PI / 2);
   const haloRingMat = new THREE.MeshBasicMaterial({
-    color: '#4ade80',
+    color: '#22d3ee',
     transparent: true,
-    opacity: 0.38,
+    opacity: 0.34,
     side: THREE.DoubleSide,
   });
   const haloRing = new THREE.Mesh(haloRingGeo, haloRingMat);
-  haloRing.position.y = -0.05;
-  group.add(haloRing);
+  haloRing.position.y = -0.11;
+  spinGroup.add(haloRing);
+
+  // 5. Floating Upright Distance Badge Sprite ("240 м")
+  const badgeCanvas = document.createElement('canvas');
+  badgeCanvas.width = 192;
+  badgeCanvas.height = 68;
+  const badgeCtx = badgeCanvas.getContext('2d');
+  const badgeTex = new THREE.CanvasTexture(badgeCanvas);
+  badgeTex.colorSpace = THREE.SRGBColorSpace;
+  badgeTex.minFilter = THREE.LinearFilter;
+  badgeTex.magFilter = THREE.LinearFilter;
+
+  const badgeMat = new THREE.SpriteMaterial({
+    map: badgeTex,
+    transparent: true,
+    opacity: 0.96,
+    depthWrite: false,
+  });
+  const badgeSprite = new THREE.Sprite(badgeMat);
+  badgeSprite.position.set(0, 0.68, 0);
+  badgeSprite.scale.set(1.12, 0.4, 1);
+  badgeSprite.renderOrder = 6;
+  group.add(badgeSprite);
+
+  let lastBadgeKey = '';
+
+  const redrawBadge = (distText: string, borderColorHex: string, nearBadge: boolean) => {
+    if (!badgeCtx) return;
+    const key = `${distText}|${borderColorHex}|${nearBadge ? 1 : 0}`;
+    if (key === lastBadgeKey) return;
+    lastBadgeKey = key;
+
+    const w = badgeCanvas.width;
+    const h = badgeCanvas.height;
+    badgeCtx.clearRect(0, 0, w, h);
+
+    const pad = 4;
+    const rw = w - pad * 2;
+    const rh = h - pad * 2;
+    const r = 18;
+
+    badgeCtx.beginPath();
+    badgeCtx.moveTo(pad + r, pad);
+    badgeCtx.lineTo(pad + rw - r, pad);
+    badgeCtx.quadraticCurveTo(pad + rw, pad, pad + rw, pad + r);
+    badgeCtx.lineTo(pad + rw, pad + rh - r);
+    badgeCtx.quadraticCurveTo(pad + rw, pad + rh, pad + rw - r, pad + rh);
+    badgeCtx.lineTo(pad + r, pad + rh);
+    badgeCtx.quadraticCurveTo(pad, pad + rh, pad, pad + rh - r);
+    badgeCtx.lineTo(pad, pad + r);
+    badgeCtx.quadraticCurveTo(pad, pad, pad + r, pad);
+    badgeCtx.closePath();
+
+    badgeCtx.fillStyle = nearBadge ? 'rgba(6, 26, 20, 0.92)' : 'rgba(7, 11, 24, 0.9)';
+    badgeCtx.fill();
+    badgeCtx.lineWidth = 3.5;
+    badgeCtx.strokeStyle = borderColorHex;
+    badgeCtx.stroke();
+
+    badgeCtx.font = '700 30px "Plus Jakarta Sans", system-ui, sans-serif';
+    badgeCtx.textAlign = 'center';
+    badgeCtx.textBaseline = 'middle';
+    badgeCtx.fillStyle = nearBadge ? '#bbf7d0' : '#f8fafc';
+    badgeCtx.fillText(distText, w / 2, h / 2 + 1);
+
+    badgeTex.needsUpdate = true;
+  };
 
   return {
     group,
-    update: (visible, anchorX, anchorY, anchorZ, targetX, targetZ, accentHex, elapsedSec) => {
+    update: (
+      visible,
+      anchorX,
+      anchorY,
+      anchorZ,
+      targetX,
+      targetZ,
+      cameraYaw,
+      accentHex,
+      elapsedSec,
+      scaleMult = 1.0,
+      tiltPitchRad = 0.54
+    ) => {
       group.visible = visible;
       if (!visible) return;
+
       const dx = targetX - anchorX;
       const dz = targetZ - anchorZ;
-      if (dx * dx + dz * dz < 1) {
+      const distMeters = Math.hypot(dx, dz);
+      if (distMeters < 1.5) {
         group.visible = false;
         return;
       }
-      const bob = Math.sin(elapsedSec * 4.2) * 0.07;
+
+      // Smooth proximity progression below 90 meters: faster pulse + shift to emerald arrival tone
+      const near01 = Math.max(0, Math.min(1, 1 - (distMeters - 8) / 82));
+      const pulseSpeed = 3.6 + near01 * 5.0;
+      const bob = Math.sin(elapsedSec * pulseSpeed) * (0.055 + near01 * 0.045) * scaleMult;
+
       group.position.set(anchorX, anchorY + bob, anchorZ);
-      group.rotation.y = Math.atan2(-dx, -dz);
-      coreMat.color.set(accentHex || '#4ade80');
-      haloRingMat.color.set(accentHex || '#4ade80');
-      haloRing.scale.setScalar(1 + Math.sin(elapsedSec * 5.0) * 0.08);
+      group.scale.setScalar(scaleMult);
+
+      const targetYaw = Math.atan2(-dx, -dz);
+      tiltPivot.rotation.x = tiltPitchRad;
+      tiltPivot.rotation.y = cameraYaw;
+      spinGroup.rotation.y = targetYaw - cameraYaw;
+
+      const pulseScale = 1 + Math.sin(elapsedSec * pulseSpeed) * (0.04 + near01 * 0.08);
+      spinGroup.scale.setScalar(pulseScale);
+
+      _wfBaseColor.set(accentHex || '#22d3ee');
+      _wfWorkColor.copy(_wfBaseColor).lerp(_wfNearColor, near01);
+      _wfSpineColor.copy(_wfWorkColor).lerp(_wfWhite, 0.45);
+
+      coreMat.color.copy(_wfWorkColor);
+      coreMat.emissive.copy(_wfWorkColor);
+      coreMat.emissiveIntensity = 0.44 + near01 * 0.24;
+
+      spineMat.color.copy(_wfSpineColor);
+      spineMat.emissive.copy(_wfSpineColor);
+      spineMat.emissiveIntensity = 0.58 + near01 * 0.26;
+
+      haloRingMat.color.copy(_wfWorkColor);
+      haloRingMat.opacity = 0.3 + near01 * 0.22;
+      haloRing.scale.setScalar(1 + Math.sin(elapsedSec * (pulseSpeed + 1.2)) * 0.07);
+
+      const distLabel = formatWayfinderDist(distMeters);
+      const badgeBorderHex = `#${_wfWorkColor.getHexString()}`;
+      redrawBadge(distLabel, badgeBorderHex, near01 > 0.55);
     },
     dispose: () => {
-      extrudeGeo.dispose();
+      rimGeo.dispose();
+      rimMat.dispose();
+      coreGeo.dispose();
       coreMat.dispose();
+      spineGeo.dispose();
+      spineMat.dispose();
       haloRingGeo.dispose();
       haloRingMat.dispose();
+      badgeTex.dispose();
+      badgeMat.dispose();
     },
   };
 }

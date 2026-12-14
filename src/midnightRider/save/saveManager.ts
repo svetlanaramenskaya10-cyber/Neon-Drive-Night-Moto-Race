@@ -44,6 +44,11 @@ import {
   createDefaultAutoBusinessState,
   sanitizeAutoBusinessState,
 } from '../game/autoBusiness';
+import {
+  createDefaultNightMotoRaceProgress,
+  NightMotoRaceProgress,
+  sanitizeNightMotoRaceProgress,
+} from '../game/race/nightMotoRaceTracks';
 import { SHOWROOM_VEHICLE_CATALOG } from '../game/cityBuildings';
 
 export const PRIMARY_KEY = 'neon_overdrive_save_schema_v2';
@@ -89,6 +94,7 @@ export interface SaveProfileV2 {
   careerState?: CareerSaveData;
   playerAppearance?: PlayerAppearanceConfig;
   autoBusiness?: AutoBusinessState;
+  nightMotoRace?: NightMotoRaceProgress;
 }
 
 export interface NightMotoSaveSlot {
@@ -210,6 +216,7 @@ export function createDefaultSaveProfile(): SaveProfileV2 {
     careerState: createDefaultCareerSaveData(),
     playerAppearance: { ...DEFAULT_PLAYER_APPEARANCE },
     autoBusiness: createDefaultAutoBusinessState(),
+    nightMotoRace: createDefaultNightMotoRaceProgress(),
   };
 }
 
@@ -269,6 +276,7 @@ class AtomicSaveManager {
       Boolean(current.careerState?.activeTaxiOrder) ||
       (current.careerState?.reputation?.cityReputation || 0) > 0 ||
       (current.careerState?.history?.length || 0) > 0 ||
+      (current.nightMotoRace?.totalRacesEntered || 0) > 0 ||
       slots.length > 0
     );
   }
@@ -414,6 +422,7 @@ class AtomicSaveManager {
               p.careerState,
               SHOWROOM_VEHICLE_CATALOG
             ),
+            nightMotoRace: sanitizeNightMotoRaceProgress(p.nightMotoRace),
           };
         }
       } catch {
@@ -502,6 +511,7 @@ class AtomicSaveManager {
             moto.professionState?.careerData,
             SHOWROOM_VEHICLE_CATALOG
           ),
+          nightMotoRace: sanitizeNightMotoRaceProgress(moto.nightMotoRaceProgress),
         };
         this.cache = profile;
         return profile;
@@ -609,6 +619,9 @@ class AtomicSaveManager {
             SHOWROOM_VEHICLE_CATALOG
           )
         )
+      );
+      unified.nightMotoRaceState.nightMotoRaceProgress = JSON.parse(
+        JSON.stringify(sanitizeNightMotoRaceProgress(profile.nightMotoRace))
       );
       unified.nightMotoRaceState.professionState.reputation = {
         ...(unified.nightMotoRaceState.professionState.reputation || {}),
@@ -803,6 +816,9 @@ class AtomicSaveManager {
         validShowroomCars,
         rawProfile.careerState ?? rawProfile.professionState?.careerData,
         SHOWROOM_VEHICLE_CATALOG
+      ),
+      nightMotoRace: sanitizeNightMotoRaceProgress(
+        rawProfile.nightMotoRace ?? rawProfile.nightMotoRaceProgress
       ),
     };
 
@@ -1211,6 +1227,7 @@ class AtomicSaveManager {
       cloudSaveAdapter.getSession()
     );
     restored.playerAppearance = sanitizePlayerAppearance(restored.playerAppearance);
+    restored.nightMotoRace = sanitizeNightMotoRaceProgress(restored.nightMotoRace);
     restored.savedAt = Date.now();
     restored.lastSaveReason = `slot_loaded: ${found.name}`;
     this.cache = restored;
@@ -1395,6 +1412,9 @@ class AtomicSaveManager {
           validShowroomCars,
           rawProfile.careerState ?? rawProfile.professionState?.careerData,
           SHOWROOM_VEHICLE_CATALOG
+        ),
+        nightMotoRace: sanitizeNightMotoRaceProgress(
+          rawProfile.nightMotoRace ?? rawProfile.nightMotoRaceProgress
         ),
       };
 

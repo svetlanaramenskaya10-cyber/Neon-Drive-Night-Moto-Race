@@ -1,5 +1,6 @@
 import type { TrafficChassisId } from '../neonDrift/coreStub';
 import type { PizzaClientCharKind, PizzaProfessionState } from '../pizzaDelivery';
+import type { NightMotoRaceProgress } from '../race/nightMotoRaceTracks';
 
 /* ============================================================================
  * SCALABLE PROFESSION ARCHITECTURE — CORE DOMAIN ENTITIES
@@ -519,5 +520,6 @@ export interface SaveData {
   taxiFuelLiters?: number;
   totalFuelSpentUsd?: number;
   totalRoadsideSpentUsd?: number;
+  nightMotoRace?: NightMotoRaceProgress;
   updatedAt: number;
 }

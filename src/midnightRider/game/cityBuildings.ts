@@ -2477,12 +2477,12 @@ function buildSupermarketVariant(
 ) {
   const themes = [
     {
-      shell: '#e2e8f0',
-      upper: '#f1f5f9',
+      shell: '#d2dbe6',
+      upper: '#dce4ee',
       fascia: '#059669',
       vestibule: '#064e3b',
-      neon: new THREE.Color('#4ade80').multiplyScalar(1.38),
-      subNeon: new THREE.Color('#38f8ff').multiplyScalar(1.38),
+      neon: new THREE.Color('#4ade80').multiplyScalar(1.08),
+      subNeon: new THREE.Color('#38f8ff').multiplyScalar(1.08),
       storeTile: 3,
       roofTile: 16,
       cartHex: '#10b981',
@@ -2494,8 +2494,8 @@ function buildSupermarketVariant(
       upper: '#272f3f',
       fascia: '#be123c',
       vestibule: '#881337',
-      neon: new THREE.Color('#fb7185').multiplyScalar(1.42),
-      subNeon: new THREE.Color('#ffd15c').multiplyScalar(1.35),
+      neon: new THREE.Color('#fb7185').multiplyScalar(1.10),
+      subNeon: new THREE.Color('#ffd15c').multiplyScalar(1.06),
       storeTile: 17,
       roofTile: 18,
       cartHex: '#e11d48',
@@ -2507,8 +2507,8 @@ function buildSupermarketVariant(
       upper: '#44352b',
       fascia: '#d97706',
       vestibule: '#92400e',
-      neon: new THREE.Color('#fbbf24').multiplyScalar(1.4),
-      subNeon: new THREE.Color('#4ade80').multiplyScalar(1.35),
+      neon: new THREE.Color('#fbbf24').multiplyScalar(1.08),
+      subNeon: new THREE.Color('#4ade80').multiplyScalar(1.06),
       storeTile: 19,
       roofTile: 20,
       cartHex: '#f59e0b',
@@ -2565,7 +2565,7 @@ function buildSupermarketVariant(
         10.2,
         3.2,
         0.06,
-        new THREE.Color(bankX < 0 ? '#dcfce7' : '#e0f2fe').multiplyScalar(1.22)
+        new THREE.Color(bankX < 0 ? '#ccead6' : '#cbe4f8').multiplyScalar(0.96)
       )
     );
     // Stocked horizontal cooler shelves + glass door mullions
@@ -2752,20 +2752,20 @@ function buildGasStationVariant(
 ) {
   const themes = [
     {
-      canopyDeck: '#f1f5f9',
+      canopyDeck: '#dce4ee',
       fascia: '#0d9488',
       storeWall: '#1e293b',
-      neon: new THREE.Color('#38f8ff').multiplyScalar(1.4),
+      neon: new THREE.Color('#38f8ff').multiplyScalar(1.08),
       storeTile: 2,
       roofTile: 21,
       totemTile: 28,
       treeSp: 'birch' as TreeSpecies,
     },
     {
-      canopyDeck: '#e2e8f0',
+      canopyDeck: '#cbd5e1',
       fascia: '#0284c7',
       storeWall: '#0f172a',
-      neon: new THREE.Color('#7dd3fc').multiplyScalar(1.42),
+      neon: new THREE.Color('#7dd3fc').multiplyScalar(1.08),
       storeTile: 22,
       roofTile: 22,
       totemTile: 28,
@@ -2775,7 +2775,7 @@ function buildGasStationVariant(
       canopyDeck: '#18181b',
       fascia: '#dc2626',
       storeWall: '#18181b',
-      neon: new THREE.Color('#fbbf24').multiplyScalar(1.42),
+      neon: new THREE.Color('#fbbf24').multiplyScalar(1.08),
       storeTile: 23,
       roofTile: 23,
       totemTile: 29,
@@ -2851,10 +2851,10 @@ function buildGasStationVariant(
   }
   // Glowing cold drink coolers along store rear wall
   aParts.push(
-    solidBox(-6.6, 1.85, -6.98, 6.2, 2.65, 0.08, new THREE.Color('#dbeafe').multiplyScalar(1.22))
+    solidBox(-6.6, 1.85, -6.98, 6.2, 2.65, 0.08, new THREE.Color('#cbe2f8').multiplyScalar(0.95))
   );
   aParts.push(
-    solidBox(6.6, 1.85, -6.98, 6.2, 2.65, 0.08, new THREE.Color('#fef3c7').multiplyScalar(1.2))
+    solidBox(6.6, 1.85, -6.98, 6.2, 2.65, 0.08, new THREE.Color('#f1e2ab').multiplyScalar(0.95))
   );
   // Espresso coffee bar + chrome 2-group espresso machine + golden pastry case (left)
   sParts.push(solidBox(-5.6, 0.62, -5.75, 4.4, 1.02, 0.85, '#451a03'));
@@ -2913,11 +2913,11 @@ function buildCarWashVariant(
   const fasciaHex = isFoamLab ? '#7c3aed' : '#0284c7';
   const wallAccent = isFoamLab ? '#4c1d95' : '#0369a1';
   const neonMain = isFoamLab
-    ? new THREE.Color('#34d399').multiplyScalar(1.42)
-    : new THREE.Color('#38f8ff').multiplyScalar(1.42);
+    ? new THREE.Color('#34d399').multiplyScalar(1.10)
+    : new THREE.Color('#38f8ff').multiplyScalar(1.10);
   const neonSub = isFoamLab
-    ? new THREE.Color('#e879f9').multiplyScalar(1.42)
-    : new THREE.Color('#ffd15c').multiplyScalar(1.35);
+    ? new THREE.Color('#e879f9').multiplyScalar(1.10)
+    : new THREE.Color('#ffd15c').multiplyScalar(1.06);
   const storeTile = isFoamLab ? 27 : 0;
   const roofTile = isFoamLab ? 27 : 26;
   const rng = mulberry32(6300 + variant * 71);
@@ -3000,9 +3000,9 @@ function buildStoWorkshopVariant(
   const fasciaHex = isProfi ? '#d97706' : '#dc2626';
   const liftHex = isProfi ? '#f59e0b' : '#ef4444';
   const neonMain = isProfi
-    ? new THREE.Color('#fbbf24').multiplyScalar(1.42)
-    : new THREE.Color('#fb7185').multiplyScalar(1.42);
-  const neonSub = new THREE.Color('#38f8ff').multiplyScalar(1.4);
+    ? new THREE.Color('#fbbf24').multiplyScalar(1.10)
+    : new THREE.Color('#fb7185').multiplyScalar(1.10);
+  const neonSub = new THREE.Color('#38f8ff').multiplyScalar(1.08);
   const storeTile = isProfi ? 7 : 5;
   const roofTile = isProfi ? 25 : 24;
   const rng = mulberry32(7400 + variant * 113);
@@ -3080,15 +3080,15 @@ function buildStoWorkshopVariant(
    4. BUILD ALL 40 URBAN ARCHETYPES (WITH INCREMENTAL STREAMING SUPPORT)
    ============================================================================ */
 
-const _neonCyan = new THREE.Color('#38f8ff').multiplyScalar(1.42);
-const _neonMagenta = new THREE.Color('#ff3df2').multiplyScalar(1.42);
-const _neonAmber = new THREE.Color('#ffd15c').multiplyScalar(1.38);
-const _neonEmerald = new THREE.Color('#4ade80').multiplyScalar(1.38);
-const _neonCoral = new THREE.Color('#fb7185').multiplyScalar(1.4);
-const _neonViolet = new THREE.Color('#a855f7').multiplyScalar(1.42);
-const _neonRed = new THREE.Color('#ff3b4e').multiplyScalar(1.5);
-const _neonBlue = new THREE.Color('#38bdf8').multiplyScalar(1.48);
-const _warmLight = new THREE.Color('#ffebb3').multiplyScalar(1.32);
+const _neonCyan = new THREE.Color('#38f8ff').multiplyScalar(1.10);
+const _neonMagenta = new THREE.Color('#ff3df2').multiplyScalar(1.10);
+const _neonAmber = new THREE.Color('#ffd15c').multiplyScalar(1.06);
+const _neonEmerald = new THREE.Color('#4ade80').multiplyScalar(1.06);
+const _neonCoral = new THREE.Color('#fb7185').multiplyScalar(1.08);
+const _neonViolet = new THREE.Color('#a855f7').multiplyScalar(1.10);
+const _neonRed = new THREE.Color('#ff3b4e').multiplyScalar(1.12);
+const _neonBlue = new THREE.Color('#38bdf8').multiplyScalar(1.12);
+const _warmLight = new THREE.Color('#efe0b0').multiplyScalar(1.02);
 
 /**
  * Universal Commercial & Civic Lobby Entrance Portal with automatic glass double-doors,
@@ -3397,12 +3397,12 @@ export function buildSingleBuildingArchetype(
       }
       addParcelLocker3D(sParts, aParts, -14.8, 11.48, 0, '#0284c7', neonCyan);
 
-      sParts.push(solidBox(8.5, 3.8, -1.2, 16, 7.6, 19.6, '#f1f5f9'));
-      sParts.push(solidBox(8.5, 5.8, 9.8, 16, 3.6, 2.5, '#f1f5f9'));
-      sParts.push(solidBox(15.6, 3.8, 9.8, 1.8, 7.6, 2.5, '#f1f5f9'));
-      sParts.push(solidBox(8.5, 0.12, 9.8, 13.4, 0.2, 2.3, '#f8fafc'));
+      sParts.push(solidBox(8.5, 3.8, -1.2, 16, 7.6, 19.6, '#dce4ee'));
+      sParts.push(solidBox(8.5, 5.8, 9.8, 16, 3.6, 2.5, '#dce4ee'));
+      sParts.push(solidBox(15.6, 3.8, 9.8, 1.8, 7.6, 2.5, '#dce4ee'));
+      sParts.push(solidBox(8.5, 0.12, 9.8, 13.4, 0.2, 2.3, '#cbd5e1'));
       aParts.push(
-        solidBox(8.5, 2.0, 8.75, 12.2, 2.9, 0.1, new THREE.Color('#dcfce7').multiplyScalar(1.25))
+        solidBox(8.5, 2.0, 8.75, 12.2, 2.9, 0.1, new THREE.Color('#ccead6').multiplyScalar(0.96))
       );
       for (let sh = 0; sh < 3; sh++) {
         sParts.push(solidBox(8.5, 0.78 + sh * 0.76, 8.95, 11.6, 0.18, 0.35, '#16a34a'));
@@ -4039,9 +4039,9 @@ export function buildSingleBuildingArchetype(
       addRooftopTrussSign(sParts, pParts, aParts, 0, 12.88, 2.2, 18.8, 3.2, 48, neonCyan);
       // Sculpted 3D Illuminated White Tooth / Molar Emblem on front pylon!
       sParts.push(solidCyl(-11.8, 2.6, 11.8, 0.18, 0.24, 5.2, 8, '#334155'));
-      aParts.push(solidSphere(-11.8, 5.55, 11.8, 0.68, 0.62, 0.46, new THREE.Color('#ecfeff').multiplyScalar(1.45)));
-      aParts.push(solidCyl(-12.08, 4.95, 11.8, 0.22, 0.1, 0.68, 6, new THREE.Color('#cffafe').multiplyScalar(1.4)));
-      aParts.push(solidCyl(-11.52, 4.95, 11.8, 0.22, 0.1, 0.68, 6, new THREE.Color('#cffafe').multiplyScalar(1.4)));
+      aParts.push(solidSphere(-11.8, 5.55, 11.8, 0.68, 0.62, 0.46, new THREE.Color('#d2eef2').multiplyScalar(1.02)));
+      aParts.push(solidCyl(-12.08, 4.95, 11.8, 0.22, 0.1, 0.68, 6, new THREE.Color('#bfeaf2').multiplyScalar(1.0)));
+      aParts.push(solidCyl(-11.52, 4.95, 11.8, 0.22, 0.1, 0.68, 6, new THREE.Color('#bfeaf2').multiplyScalar(1.0)));
       break;
     }
 

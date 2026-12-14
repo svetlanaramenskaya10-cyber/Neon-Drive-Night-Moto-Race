@@ -25,6 +25,7 @@ import {
   TRANSIT_ROUTES,
 } from '../game/transitRoutes';
 import { ROAD_WIDTH } from '../game/types';
+import { RACE_PADDOCK_ANCHOR } from '../game/race/nightMotoRaceTracks';
 import { GpsLiveState } from './GpsNavigator';
 
 export type AtlasFilterCategory =
@@ -250,6 +251,20 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
       accentColor: '#f59e0b',
     });
 
+    items.push({
+      key: 'race_paddock_pin',
+      title: '🏁 Стартовый паддок Midnight GP (5 этапов)',
+      kindLabel: 'Мотогонка GP',
+      district: RACE_PADDOCK_ANCHOR.district,
+      category: 'leisure',
+      worldX: RACE_PADDOCK_ANCHOR.worldX,
+      worldZ: RACE_PADDOCK_ANCHOR.worldZ,
+      distMeters: Math.round(
+        Math.hypot(RACE_PADDOCK_ANCHOR.worldX - playerSnap.x, RACE_PADDOCK_ANCHOR.worldZ - playerSnap.z)
+      ),
+      accentColor: '#c084fc',
+    });
+
     if (parkedVehicle) {
       items.push({
         key: 'parked_vehicle_pin',
@@ -323,6 +338,8 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
       if (b.key === 'country_dacha_pin') return 1;
       if (a.key === 'auto_market_pin') return -1;
       if (b.key === 'auto_market_pin') return 1;
+      if (a.key === 'race_paddock_pin') return -1;
+      if (b.key === 'race_paddock_pin') return 1;
       return a.distMeters - b.distMeters;
     });
     return items;
@@ -1276,6 +1293,79 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
         ctx.restore();
       }
 
+      // 9D. Midnight GP Starting Paddock Pin & Live Championship Track/Rivals
+      if (activeCat === 'all' || activeCat === 'leisure') {
+        const [rx, ry] = toScreen(RACE_PADDOCK_ANCHOR.worldX, RACE_PADDOCK_ANCHOR.worldZ);
+        const rDistM = Math.round(
+          Math.hypot(RACE_PADDOCK_ANCHOR.worldX - st.playerWorldX, RACE_PADDOCK_ANCHOR.worldZ - st.playerWorldZ)
+        );
+        const rDistStr = rDistM >= 1000 ? `${(rDistM / 1000).toFixed(1)} км` : `${rDistM} м`;
+        ctx.save();
+        ctx.translate(rx, ry);
+        ctx.fillStyle = '#7e22ce';
+        ctx.strokeStyle = '#e879f9';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, 11, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9.5px "Plus Jakarta Sans", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('GP', 0, 0.5);
+
+        const lbl = `Midnight GP · ${rDistStr}`;
+        ctx.font = 'bold 10px "Plus Jakarta Sans", sans-serif';
+        const tw = ctx.measureText(lbl).width + 10;
+        ctx.fillStyle = 'rgba(18, 9, 32, 0.92)';
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.7)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(-tw * 0.5, 13.5, tw, 15.5);
+        ctx.strokeRect(-tw * 0.5, 13.5, tw, 15.5);
+        ctx.fillStyle = '#f3e8ff';
+        ctx.fillText(lbl, 0, 21.5);
+        ctx.restore();
+      }
+
+      if (st.raceMode?.active && st.raceMode.trackOutline.length >= 3) {
+        const rm = st.raceMode;
+        ctx.save();
+        ctx.strokeStyle = rm.accentHex || '#c084fc';
+        ctx.lineWidth = 4.2;
+        ctx.beginPath();
+        for (let i = 0; i < rm.trackOutline.length; i++) {
+          const [tx, ty] = toScreen(rm.trackOutline[i].worldX, rm.trackOutline[i].worldZ);
+          if (i === 0) ctx.moveTo(tx, ty);
+          else ctx.lineTo(tx, ty);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        const [cx, cy] = toScreen(rm.nextCheckpointWorldX, rm.nextCheckpointWorldZ);
+        ctx.fillStyle = '#22d3ee';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 7.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        for (let r = 0; r < rm.rivals.length; r++) {
+          const riv = rm.rivals[r];
+          const [vx, vy] = toScreen(riv.worldX, riv.worldZ);
+          ctx.fillStyle = riv.bodyHex;
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(vx, vy, 5.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // 10. Player Position Chevron
       {
         const [px, py] = toScreen(st.playerWorldX, st.playerWorldZ);
@@ -1405,6 +1495,25 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
             className="px-3 py-1.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/40 text-xs font-semibold text-amber-200 whitespace-nowrap shrink-0 cursor-pointer"
           >
             Авторынок
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              focusLocation(RACE_PADDOCK_ANCHOR.worldX, RACE_PADDOCK_ANCHOR.worldZ, 'race_paddock_pin', 0.65);
+              onSetWaypoint(RACE_PADDOCK_ANCHOR.worldX, RACE_PADDOCK_ANCHOR.worldZ, 'Стартовый паддок Midnight GP');
+              setActiveRouteBanner({
+                label: 'Стартовый паддок Midnight GP',
+                distMeters: Math.round(
+                  Math.hypot(
+                    RACE_PADDOCK_ANCHOR.worldX - gpsRef.current.playerWorldX,
+                    RACE_PADDOCK_ANCHOR.worldZ - gpsRef.current.playerWorldZ
+                  )
+                ),
+              });
+            }}
+            className="px-3 py-1.5 rounded-md bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/50 text-xs font-semibold text-purple-200 whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            🏁 Midnight GP
           </button>
           {parkedVehicle && (
             <button
@@ -1681,6 +1790,7 @@ export const CityMapModal: React.FC<CityMapModalProps> = ({
                 considerCandidate('country_dacha_pin', dA.apronWorldX, dA.apronWorldZ, 'Загородная дача на окраине');
                 const mA = getAutoMarketAnchor();
                 considerCandidate('auto_market_pin', mA.apronWorldX, mA.apronWorldZ, 'Авторынок «Ночной Базар»');
+                considerCandidate('race_paddock_pin', RACE_PADDOCK_ANCHOR.worldX, RACE_PADDOCK_ANCHOR.worldZ, 'Стартовый паддок Midnight GP');
                 if (parkedVehicle) {
                   considerCandidate(
                     'parked_vehicle_pin',

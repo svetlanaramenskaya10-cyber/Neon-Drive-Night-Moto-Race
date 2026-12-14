@@ -186,6 +186,24 @@ export const SKILL_CATALOG: ReadonlyArray<Skill> = [
     xpCostPerLevel: 150,
     effectPerLevelPct: 10,
   },
+  {
+    id: 'racer_cornering_apex',
+    professionId: 'racer',
+    title: 'Техника апекса',
+    description: 'Улучшает стабильность в змейках и шпильках ночных заездов Midnight GP.',
+    maxLevel: 5,
+    xpCostPerLevel: 140,
+    effectPerLevelPct: 8,
+  },
+  {
+    id: 'racer_nitro_launch',
+    professionId: 'racer',
+    title: 'Гоночный впрыск N2O',
+    description: 'Повышает призовые бонусы за обгоны и чистые круги в кубке Midnight GP.',
+    maxLevel: 5,
+    xpCostPerLevel: 165,
+    effectPerLevelPct: 10,
+  },
 ];
 
 export const BUSINESS_CATALOG: ReadonlyArray<Business> = [
@@ -248,6 +266,18 @@ export const BUSINESS_CATALOG: ReadonlyArray<Business> = [
     unlocked: false,
     level: 1,
     passiveIncomePerMin: 26,
+  },
+  {
+    id: 'midnight_gp_paddock_club',
+    professionId: 'racer',
+    title: 'Паддок-клуб «Midnight GP»',
+    description: 'Собственная гоночная команда и VIP-трибуны на Центральном проспекте.',
+    districtLabel: 'Центральный проспект',
+    unlockCostCredits: 2600,
+    requiredProfessionLevel: 3,
+    unlocked: false,
+    level: 1,
+    passiveIncomePerMin: 24,
   },
 ];
 
@@ -370,7 +400,22 @@ export const PROFESSION_REGISTRY: ReadonlyArray<Profession> = [
     'active'
   ),
   future('driving_instructor', 'Тренер по вождению', 'Автоинструктор', 'transport', 'Обучение', 'taxi_dispatch', 'Обучение курсантов городскому вождению, парковке и проезду перекрёстков.', '#38bdf8', 'Площадка автошколы', 'plaza', 15, 230),
-  future('racer', 'Уличный гонщик', 'Гонщик', 'transport', 'Спорт и гонки', 'emergency_response', 'Официальные ночные спринты и тайм-триалы между районами мегаполиса.', '#c084fc', 'Стартовая арка на проспекте', 'venue', 30, 420),
+  future(
+    'racer',
+    'Мотогонщик Midnight GP',
+    'Гонщик GP',
+    'transport',
+    'Спорт и гонки',
+    'emergency_response',
+    'Главный ночной кубок города из 5 этапов: змейка, шиканы, шпильки, мост и гранд-финал против 6 соперников.',
+    '#c084fc',
+    'Стартовый паддок · Центральный проспект',
+    'venue',
+    0,
+    1200,
+    ['player_superbike'],
+    'active'
+  ),
 
   // === ЭКСТРЕННЫЕ СЛУЖБЫ ===
   future('ambulance_driver', 'Водитель скорой помощи', 'Скорая помощь', 'emergency', 'Экстренные службы', 'emergency_response', 'Срочная доставка бригады медиков и пациентов по плотному трафику с сиреной.', '#fb7185', 'Городская клиника', 'venue', 20, 380),

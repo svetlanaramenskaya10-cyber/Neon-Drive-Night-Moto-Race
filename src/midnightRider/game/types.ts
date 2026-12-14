@@ -540,8 +540,8 @@ export function computeEffectiveBikePerformance(
     armorFactor: Number((base.armorFactor * armorReduction).toFixed(3)),
     nitroRegenRate: Number((base.nitroRegenRate * nitroMult).toFixed(2)),
     curbSmoothMult: tire.curbSmoothMult,
-    lateralDampDry: 7.2 * tire.dryGripMult,
-    lateralDampWet: 5.6 * tire.wetGripMult,
+    lateralDampDry: 15.5 * tire.dryGripMult,
+    lateralDampWet: 13.0 * tire.wetGripMult,
   };
 }
 

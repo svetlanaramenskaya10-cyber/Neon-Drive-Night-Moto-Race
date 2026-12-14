@@ -235,9 +235,17 @@ function createPerforatedLeatherTexture(): THREE.CanvasTexture {
  *   machined brushed titanium joint cups, and angular racing logo chevrons
  * - Open-eyeport obsidian/carbon/crimson racing helmet revealing sculpted human face & gaze behind visor
  */
+export interface SuperbikeSuitOptions {
+  suitPrimaryHex?: string;
+  suitAccentHex?: string;
+  helmetShellHex?: string;
+  helmetAccentHex?: string;
+}
+
 export function buildDetailedSuperbike3D(
   initialBodyHex: string,
-  initialNeonHex: string
+  initialNeonHex: string,
+  suitOptions?: SuperbikeSuitOptions
 ): SuperbikeRig {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -355,28 +363,6 @@ export function buildDetailedSuperbike3D(
     return track(g);
   };
 
-  /**
-   * Spherical bulging muscular x1.5 bicep/tricep upper-arm mesh (`y = 0` to `y = +length`).
-   */
-  const getRoundBicepGeo = (length: number, sx = 1.08, sz = 1.14, segs = 22) => {
-    const pts = [
-      new THREE.Vector2(0.0001, -0.016),
-      new THREE.Vector2(0.056, -0.004),
-      new THREE.Vector2(0.072, length * 0.1),
-      new THREE.Vector2(0.094, length * 0.28),
-      new THREE.Vector2(0.108, length * 0.48),
-      new THREE.Vector2(0.102, length * 0.68),
-      new THREE.Vector2(0.08, length * 0.84),
-      new THREE.Vector2(0.062, length * 0.94),
-      new THREE.Vector2(0.048, length + 0.004),
-      new THREE.Vector2(0.0001, length + 0.016),
-    ];
-    const g = new THREE.LatheGeometry(pts, segs);
-    g.scale(sx, 1, sz);
-    g.computeVertexNormals();
-    return track(g);
-  };
-
   const getCyl = (rTop: number, rBot: number, h: number, seg = 14) =>
     track(new THREE.CylinderGeometry(rTop, rBot, h, seg));
 
@@ -384,11 +370,11 @@ export function buildDetailedSuperbike3D(
   const bodyMat = track(
     createAdaptivePbrMaterial({
       color: new THREE.Color(initialBodyHex),
-      metalness: 0.78,
-      roughness: 0.11,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      envMapIntensity: 2.3,
+      metalness: 0.72,
+      roughness: 0.18,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.10,
+      envMapIntensity: 1.08,
     })
   );
 
@@ -403,47 +389,47 @@ export function buildDetailedSuperbike3D(
     new THREE.MeshPhysicalMaterial({
       map: carbonWeaveTex,
       color: 0x222b3a,
-      metalness: 0.52,
-      roughness: 0.2,
-      clearcoat: 0.94,
-      clearcoatRoughness: 0.05,
-      envMapIntensity: 1.8,
+      metalness: 0.48,
+      roughness: 0.26,
+      clearcoat: 0.82,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.95,
     })
   );
 
   const chromeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      metalness: 0.98,
-      roughness: 0.05,
-      envMapIntensity: 2.45,
+      color: 0xd8e2ee,
+      metalness: 0.92,
+      roughness: 0.14,
+      envMapIntensity: 1.15,
     })
   );
 
   const brushedTitaniumMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xdbe4f0,
-      metalness: 0.92,
-      roughness: 0.14,
-      envMapIntensity: 2.2,
+      color: 0xcbd5e1,
+      metalness: 0.88,
+      roughness: 0.20,
+      envMapIntensity: 1.05,
     })
   );
 
   const goldMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xfbbf24,
-      metalness: 0.94,
-      roughness: 0.08,
-      envMapIntensity: 2.2,
+      metalness: 0.90,
+      roughness: 0.16,
+      envMapIntensity: 1.05,
     })
   );
 
   const darkTrimMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x0e131f,
-      metalness: 0.6,
-      roughness: 0.3,
-      envMapIntensity: 1.35,
+      metalness: 0.56,
+      roughness: 0.34,
+      envMapIntensity: 0.82,
     })
   );
 
@@ -461,7 +447,7 @@ export function buildDetailedSuperbike3D(
   const suitLeatherMat = track(
     new THREE.MeshPhysicalMaterial({
       map: perforatedLeatherTex,
-      color: 0xcbd5e1, // multiplies with #141923 texture to rich deep satin black leather
+      color: suitOptions?.suitPrimaryHex ? new THREE.Color(suitOptions.suitPrimaryHex) : 0xcbd5e1, // multiplies with #141923 texture to rich deep satin black leather
       metalness: 0.14,
       roughness: 0.43,
       clearcoat: 0.34,
@@ -472,7 +458,7 @@ export function buildDetailedSuperbike3D(
 
   const suitSmoothBlackMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x0e121b,
+      color: suitOptions?.suitPrimaryHex ? new THREE.Color(suitOptions.suitPrimaryHex).multiplyScalar(0.32) : 0x0e121b,
       metalness: 0.16,
       roughness: 0.4,
       clearcoat: 0.38,
@@ -490,30 +476,32 @@ export function buildDetailedSuperbike3D(
     })
   );
 
-  // Factory Racing Crimson-Red Leather Inserts (#e11d48)
+  // Factory Racing Crimson-Red Leather Inserts (#e11d48 or rival accent)
+  const suitAccentCol = suitOptions?.suitAccentHex ? new THREE.Color(suitOptions.suitAccentHex) : new THREE.Color(0xe11d48);
   const suitCrimsonMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xe11d48,
-      emissive: 0x2b040d,
+      color: suitAccentCol,
+      emissive: suitAccentCol.clone().multiplyScalar(0.18),
       emissiveIntensity: 0.18,
       metalness: 0.22,
       roughness: 0.28,
       clearcoat: 0.72,
       clearcoatRoughness: 0.1,
-      envMapIntensity: 1.25,
+      envMapIntensity: 1.05,
     })
   );
 
-  // Crisp Ice-White 3D Relief Piping & Racing Logo Chevrons (#f8fafc)
+  // Crisp Ice-White 3D Relief Piping & Racing Logo Chevrons (#dce4ee)
   const suitWhitePipingMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xf8fafc,
+      color: 0xdce4ee,
       emissive: 0x1e293b,
-      emissiveIntensity: 0.16,
-      metalness: 0.14,
-      roughness: 0.3,
-      clearcoat: 0.5,
-      envMapIntensity: 1.1,
+      emissiveIntensity: 0.08,
+      metalness: 0.10,
+      roughness: 0.44,
+      clearcoat: 0.35,
+      clearcoatRoughness: 0.24,
+      envMapIntensity: 0.72,
     })
   );
 
@@ -521,11 +509,11 @@ export function buildDetailedSuperbike3D(
     new THREE.MeshPhysicalMaterial({
       map: carbonWeaveTex,
       color: 0x2e394d,
-      metalness: 0.56,
-      roughness: 0.15,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
-      envMapIntensity: 1.95,
+      metalness: 0.50,
+      roughness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
+      envMapIntensity: 0.98,
     })
   );
 
@@ -533,45 +521,46 @@ export function buildDetailedSuperbike3D(
     new THREE.MeshPhysicalMaterial({
       color: 0x0b0e16,
       metalness: 0.18,
-      roughness: 0.36,
-      clearcoat: 0.4,
-      envMapIntensity: 0.82,
+      roughness: 0.38,
+      clearcoat: 0.36,
+      envMapIntensity: 0.72,
     })
   );
 
   const bootMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0x0c1018,
-      metalness: 0.22,
-      roughness: 0.34,
-      clearcoat: 0.46,
-      envMapIntensity: 0.88,
+      metalness: 0.20,
+      roughness: 0.36,
+      clearcoat: 0.40,
+      envMapIntensity: 0.76,
     })
   );
 
   const helmetShellMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x0d121c,
-      metalness: 0.58,
-      roughness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
+      color: suitOptions?.helmetShellHex ? new THREE.Color(suitOptions.helmetShellHex) : 0x0d121c,
+      metalness: 0.52,
+      roughness: 0.20,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.10,
       side: THREE.DoubleSide,
-      envMapIntensity: 1.75,
+      envMapIntensity: 0.98,
     })
   );
 
+  const helmetAccentCol = suitOptions?.helmetAccentHex ? new THREE.Color(suitOptions.helmetAccentHex) : new THREE.Color(0xe11d48);
   const helmetCrimsonGraphicMat = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xe11d48,
-      emissive: 0x28040c,
-      emissiveIntensity: 0.16,
-      metalness: 0.45,
-      roughness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.04,
+      color: helmetAccentCol,
+      emissive: helmetAccentCol.clone().multiplyScalar(0.16),
+      emissiveIntensity: 0.12,
+      metalness: 0.40,
+      roughness: 0.22,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.12,
       side: THREE.DoubleSide,
-      envMapIntensity: 1.6,
+      envMapIntensity: 0.96,
     })
   );
 
@@ -611,13 +600,14 @@ export function buildDetailedSuperbike3D(
   const glassMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0x0a192f,
-      metalness: 0.18,
-      roughness: 0.035,
-      clearcoat: 1.0,
+      metalness: 0.14,
+      roughness: 0.08,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.10,
       transparent: true,
       opacity: 0.48,
       depthWrite: false,
-      envMapIntensity: 1.75,
+      envMapIntensity: 1.02,
     })
   );
 
@@ -626,18 +616,18 @@ export function buildDetailedSuperbike3D(
     new THREE.MeshPhysicalMaterial({
       color: 0x0f2036,
       emissive: 0x06101d,
-      emissiveIntensity: 0.1,
-      metalness: 0.2,
-      roughness: 0.03,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.015,
-      iridescence: 0.32,
+      emissiveIntensity: 0.08,
+      metalness: 0.18,
+      roughness: 0.07,
+      clearcoat: 0.85,
+      clearcoatRoughness: 0.08,
+      iridescence: 0.26,
       iridescenceIOR: 1.36,
       transparent: true,
       opacity: 0.32,
       depthWrite: false,
       side: THREE.DoubleSide,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.02,
     })
   );
 
@@ -652,14 +642,14 @@ export function buildDetailedSuperbike3D(
   const redCaliperMat = track(
     new THREE.MeshPhysicalMaterial({
       color: 0xdc2626,
-      metalness: 0.62,
-      roughness: 0.16,
-      clearcoat: 1.0,
-      envMapIntensity: 1.8,
+      metalness: 0.56,
+      roughness: 0.22,
+      clearcoat: 0.82,
+      envMapIntensity: 0.95,
     })
   );
 
-  const hlMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const hlMat = track(new THREE.MeshBasicMaterial({ color: 0xeaf2ff }));
   const tlMat = track(new THREE.MeshBasicMaterial({ color: 0xff1e27 }));
 
   const rootGroup = new THREE.Group();
@@ -1896,7 +1886,7 @@ export function buildDetailedSuperbike3D(
   }
   const armRigs: IkArmRig[] = [];
 
-  const upperArmLimbGeo = getRoundBicepGeo(UPPER_ARM_LEN, 1.08, 1.14, 22);
+  const upperArmLimbGeo = getBoneLimbGeo(0.072, 0.068, 0.056, UPPER_ARM_LEN, 1.02, 1.08, 20);
   const forearmLimbGeo = getBoneLimbGeo(0.064, 0.06, 0.049, FOREARM_LEN, 1.02, 1.08, 20);
 
   for (const side of [-1, 1] as Array<-1 | 1>) {
@@ -2194,14 +2184,14 @@ export function buildDetailedSuperbike3D(
       upperArmGroup
     );
 
-    // Muscular Black Leather Round x1.5 Bicep/Tricep Shaft + Outer Crimson Panel + White Piping
+    // Muscular Black Leather Bicep/Tricep Shaft + Outer Crimson Panel + White Piping
     addBikePart(upperArmLimbGeo, suitLeatherMat, 0, 0, 0, 0, 0, 0, upperArmGroup);
     addBikePart(
-      getCapsule(0.028, UPPER_ARM_LEN * 0.52, 1.0, 1.0, 0.82, 6, 12),
+      getCapsule(0.025, UPPER_ARM_LEN * 0.52, 1.0, 1.0, 0.78, 6, 12),
       suitCrimsonMat,
       0,
       UPPER_ARM_LEN * 0.5,
-      0.094,
+      0.056,
       0,
       0,
       0,
@@ -2211,9 +2201,9 @@ export function buildDetailedSuperbike3D(
       addBikePart(
         getCapsule(0.0085, UPPER_ARM_LEN * 0.54, 0.8, 1.0, 0.85, 5, 10),
         suitWhitePipingMat,
-        pSide * 0.036,
+        pSide * 0.028,
         UPPER_ARM_LEN * 0.5,
-        0.096,
+        0.058,
         0,
         0,
         0,
@@ -2374,83 +2364,69 @@ export function buildDetailedSuperbike3D(
     bootGroup.rotation.set(0.11, side * 0.045, 0);
     bikeCore.add(bootGroup);
 
-    // Split Brutal Commando Racing Sole: Deep Heel/Forefoot Tread Lugs + Thick Heel + Arch Bridge + Compact Forefoot
-    for (const lugZ of [-0.062, -0.038, 0.028, 0.054, 0.078]) {
-      addBikePart(
-        getRoundedBox(lugZ > 0 ? 0.098 : 0.094, 0.011, 0.015, 0.003, 1),
-        rubberGripMat,
-        0,
-        0.0055,
-        lugZ,
-        0,
-        0,
-        0,
-        bootGroup
-      );
-    }
+    // Sculpted Low-Profile Aero MotoGP Racing Sole (heel at -0.088 -> toe at +0.230 = 31.8 cm aligned with pedal)
     addBikePart(
-      getRoundedBox(0.096, 0.030, 0.060, 0.006, 2),
+      getRoundedBox(0.088, 0.022, 0.068, 0.006, 2),
       rubberGripMat,
       0,
-      0.023,
-      -0.048,
+      0.014,
+      -0.052,
       0,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getRoundedBox(0.072, 0.016, 0.042, 0.004, 1),
+      getRoundedBox(0.072, 0.015, 0.046, 0.004, 1),
       rubberGripMat,
       0,
-      0.028,
-      -0.004,
+      0.018,
+      0.002,
       0,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getRoundedBox(0.100, 0.022, 0.078, 0.006, 2),
+      getRoundedBox(0.092, 0.018, 0.148, 0.006, 2),
       rubberGripMat,
       0,
-      0.019,
-      0.054,
+      0.012,
+      0.102,
       0.02,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getRoundedBox(0.092, 0.018, 0.028, 0.005, 2),
+      getRoundedBox(0.084, 0.016, 0.054, 0.005, 2),
       rubberGripMat,
       0,
-      0.022,
-      0.084,
-      0.12,
+      0.018,
+      0.194,
+      0.14,
       0,
       0,
       bootGroup
     );
-    // Pronounced High Sculpted Instep Arch rising steeply to tall ankle cuff
+    // Streamlined Anatomical Racing Vamp & Elongated Tapered Toe Box (31.8 cm MotoGP silhouette)
     addBikePart(
-      getCapsule(0.046, 0.064, 0.98, 0.92, 0.90, 8, 16),
+      getCapsule(0.043, 0.142, 0.96, 0.88, 0.84, 8, 16),
       bootMat,
       0,
-      0.076,
-      0.012,
-      Math.PI * 0.5 + 0.46,
+      0.054,
+      0.064,
+      Math.PI * 0.5 + 0.18,
       0,
       0,
       bootGroup
     );
-    // Short, Wide & Chunky Armored Toe Box
     addBikePart(
-      getSphere(0.047, 1.08, 0.78, 1.02, 16, 12),
+      getSphere(0.044, 0.98, 0.66, 1.48, 16, 12),
       bootMat,
       0,
-      0.046,
-      0.062,
+      0.036,
+      0.156,
       0,
       0,
       0,
@@ -2461,58 +2437,58 @@ export function buildDetailedSuperbike3D(
       const ibMat =
         ib === 1 ? suitWhitePipingMat : ib === 2 ? suitCrimsonMat : suitFlexRibMat;
       addBikePart(
-        getSphere(0.044, 0.98, 0.2, 0.64, 12, 8),
+        getSphere(0.042, 0.95, 0.18, 0.64, 12, 8),
         ibMat,
         0,
-        0.082 - ib * 0.007,
-        0.008 + ib * 0.011,
-        0.58,
+        0.078 - ib * 0.0065,
+        0.016 + ib * 0.015,
+        0.52,
         0,
         0,
         bootGroup
       );
     }
-    // Crimson-Red Lateral Speed Slash + Crisp Ice-White 3D Piping Welt along shorter chunky flank
+    // Crimson-Red Lateral Speed Slash + Crisp Ice-White 3D Piping Welt along full MotoGP boot flank
     addBikePart(
-      getCapsule(0.017, 0.076, 0.55, 1.0, 0.95, 6, 10),
+      getCapsule(0.016, 0.148, 0.55, 1.0, 0.95, 6, 10),
       suitCrimsonMat,
-      side * 0.040,
-      0.052,
-      0.026,
-      Math.PI * 0.5 + 0.24,
+      side * 0.038,
+      0.045,
+      0.066,
+      Math.PI * 0.5 + 0.14,
       0,
       0,
       bootGroup
     );
     addBikePart(
-      getCapsule(0.007, 0.086, 1, 1, 1, 5, 8),
+      getCapsule(0.0065, 0.156, 1, 1, 1, 5, 8),
       suitWhitePipingMat,
-      side * 0.046,
-      0.060,
-      0.030,
-      Math.PI * 0.5 + 0.24,
+      side * 0.043,
+      0.052,
+      0.070,
+      Math.PI * 0.5 + 0.14,
       0,
       0,
       bootGroup
     );
-    // Textured 3K Carbon Gear-Shifter Pad over compact toe vamp
+    // Textured 3K Carbon Gear-Shifter Pad over racing toe vamp
     addBikePart(
-      getRoundedBox(0.078, 0.014, 0.048, 0.005, 2),
+      getRoundedBox(0.074, 0.013, 0.058, 0.005, 2),
       riderCarbonArmorMat,
       0,
-      0.058,
-      0.070,
-      0.16,
+      0.052,
+      0.150,
+      0.14,
       0,
       0,
       bootGroup
     );
     // External Crimson-Red Heel Counter Cup + 3K Carbon Heel Armor Guard
     addBikePart(
-      getSphere(0.052, 1.04, 1.04, 1.04, 14, 12),
+      getSphere(0.050, 1.0, 1.02, 1.02, 14, 12),
       suitCrimsonMat,
       0,
-      0.058,
+      0.054,
       -0.046,
       0,
       0,
@@ -2521,7 +2497,7 @@ export function buildDetailedSuperbike3D(
     );
     // Hinged Biomechanical 3K Carbon Ankle Torsion Brace + Brushed Titanium Lateral Malleolus Pivot Disc
     addBikePart(
-      getTaperedLimb(0.060, 0.057, 0.053, 0.125, 1.0, 1.08, 16),
+      getTaperedLimb(0.058, 0.055, 0.051, 0.125, 0.98, 1.06, 16),
       riderCarbonArmorMat,
       0,
       0.104,
@@ -2532,9 +2508,9 @@ export function buildDetailedSuperbike3D(
       bootGroup
     );
     addBikePart(
-      getSphere(0.024, 0.62, 1.0, 1.0, 10, 8),
+      getSphere(0.023, 0.6, 1.0, 1.0, 10, 8),
       brushedTitaniumMat,
-      side * 0.054,
+      side * 0.052,
       0.086,
       -0.026,
       0,
@@ -2542,15 +2518,15 @@ export function buildDetailedSuperbike3D(
       0,
       bootGroup
     );
-    // Compact Brushed Titanium Outer Toe Slider Puck
+    // Brushed Titanium Outer Forefoot Toe Slider Puck
     addBikePart(
-      getSphere(0.027, 0.68, 0.62, 1.32, 12, 10),
+      getSphere(0.027, 0.62, 0.58, 1.48, 12, 10),
       brushedTitaniumMat,
-      side * 0.045,
-      0.034,
-      0.088,
+      side * 0.044,
+      0.028,
+      0.172,
       0,
-      side * 0.2,
+      side * 0.18,
       0,
       bootGroup
     );
@@ -2719,12 +2695,12 @@ export function buildDetailedSuperbike3D(
       0,
       shinGroup
     );
-    // Tall Brutal Armored MotoGP Boot Over-Cuff Shaft + Dual Ratchet Buckles + Carbon Shin Plate
+    // Sleek MotoGP Boot Over-Cuff Shaft + Crimson & White Top Trim + Carbon Shin Plate
     addBikePart(
-      getTaperedLimb(0.068, 0.064, 0.058, 0.228, 0.98, 1.08, 16),
+      getTaperedLimb(0.063, 0.059, 0.054, 0.185, 0.96, 1.06, 16),
       bootMat,
       0,
-      SHIN_LEN - 0.228,
+      SHIN_LEN - 0.185,
       0.004,
       0,
       0,
@@ -2732,89 +2708,34 @@ export function buildDetailedSuperbike3D(
       shinGroup
     );
     addBikePart(
-      track(new THREE.TorusGeometry(0.066, 0.011, 8, 18)),
-      bootMat,
-      0,
-      SHIN_LEN - 0.226,
-      0.004,
-      Math.PI * 0.5,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      track(new THREE.TorusGeometry(0.068, 0.006, 8, 18)),
-      suitWhitePipingMat,
-      0,
-      SHIN_LEN - 0.229,
-      0.004,
-      Math.PI * 0.5,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.078, 0.145, 0.025, 0.007, 2),
-      riderCarbonArmorMat,
-      0,
-      SHIN_LEN - 0.152,
-      0.056,
-      0.06,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.046, 0.095, 0.014, 0.004, 1),
+      track(new THREE.TorusGeometry(0.061, 0.009, 8, 18)),
       suitCrimsonMat,
       0,
-      SHIN_LEN - 0.155,
-      0.065,
+      SHIN_LEN - 0.182,
+      0.004,
+      Math.PI * 0.5,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      track(new THREE.TorusGeometry(0.063, 0.0055, 8, 18)),
+      suitWhitePipingMat,
+      0,
+      SHIN_LEN - 0.186,
+      0.004,
+      Math.PI * 0.5,
+      0,
+      0,
+      shinGroup
+    );
+    addBikePart(
+      getRoundedBox(0.072, 0.125, 0.022, 0.006, 2),
+      riderCarbonArmorMat,
+      0,
+      SHIN_LEN - 0.128,
+      0.052,
       0.06,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.124, 0.022, 0.118, 0.006, 2),
-      riderCarbonArmorMat,
-      0,
-      SHIN_LEN - 0.104,
-      0.004,
-      0,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.126, 0.022, 0.120, 0.006, 2),
-      riderCarbonArmorMat,
-      0,
-      SHIN_LEN - 0.178,
-      0.004,
-      0,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.016, 0.028, 0.036, 0.004, 1),
-      brushedTitaniumMat,
-      side * 0.064,
-      SHIN_LEN - 0.104,
-      0.008,
-      0,
-      0,
-      0,
-      shinGroup
-    );
-    addBikePart(
-      getRoundedBox(0.016, 0.028, 0.036, 0.004, 1),
-      brushedTitaniumMat,
-      side * 0.065,
-      SHIN_LEN - 0.178,
-      0.008,
-      0,
       0,
       0,
       shinGroup

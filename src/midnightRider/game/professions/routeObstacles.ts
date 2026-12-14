@@ -131,73 +131,73 @@ export function createRouteObstacleRig(parentGroup: THREE.Object3D): RouteObstac
   coneStripeGeo.translate(0, 0.42, 0);
 
   const coneMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42, metalness: 0.08 })
+    new THREE.MeshStandardMaterial({ color: 0xea6a18, roughness: 0.7, metalness: 0.04 })
   );
   const whiteStripeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      emissive: 0xe2e8f0,
-      emissiveIntensity: 0.3,
-      roughness: 0.35,
+      color: 0xdce4ee,
+      emissive: 0x64748b,
+      emissiveIntensity: 0.1,
+      roughness: 0.7,
     })
   );
   const barrierOrangeMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.52 })
+    new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.65 })
   );
   const darkMetalMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.55, metalness: 0.45 })
+    new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.58, metalness: 0.42 })
   );
   const rubberMat = track(
     new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.85 })
   );
   const yellowBumpMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xfacc15,
-      emissive: 0xca8a04,
-      emissiveIntensity: 0.32,
-      roughness: 0.5,
+      color: 0xebb815,
+      emissive: 0x926506,
+      emissiveIntensity: 0.12,
+      roughness: 0.68,
     })
   );
   const signBlueMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x0284c7,
       emissive: 0x0369a1,
-      emissiveIntensity: 0.38,
-      roughness: 0.35,
+      emissiveIntensity: 0.22,
+      roughness: 0.55,
     })
   );
   const truckCabMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.38, metalness: 0.25 })
+    new THREE.MeshStandardMaterial({ color: 0xdbe2ec, roughness: 0.52, metalness: 0.16 })
   );
   const truckBoxMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5, metalness: 0.15 })
+    new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.64, metalness: 0.08 })
   );
   const truckStripeMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.4 })
+    new THREE.MeshStandardMaterial({ color: 0x0ea5e9, roughness: 0.5 })
   );
   const glassMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.16, metalness: 0.7 })
+    new THREE.MeshStandardMaterial({ color: 0x0b1220, roughness: 0.24, metalness: 0.55 })
   );
   const carRedMat = track(
-    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.32, metalness: 0.45 })
+    new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.42, metalness: 0.35 })
   );
   const carSilverMat = track(
-    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.32, metalness: 0.55 })
+    new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.44, metalness: 0.45 })
   );
   const triangleRedMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xff2a44,
       emissive: 0xff1e38,
-      emissiveIntensity: 0.75,
-      roughness: 0.3,
+      emissiveIntensity: 0.36,
+      roughness: 0.45,
     })
   );
   const amberFlashMat = track(
     new THREE.MeshStandardMaterial({
       color: 0xffb800,
       emissive: 0xffa200,
-      emissiveIntensity: 1.8,
-      roughness: 0.2,
+      emissiveIntensity: 0.85,
+      roughness: 0.35,
     })
   );
 

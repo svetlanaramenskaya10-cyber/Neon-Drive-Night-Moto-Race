@@ -190,50 +190,50 @@ export function attachAuthenticFerrariGlb(params: {
     const bodyMat = getCachedFerrariMat(`f458_body_${params.bodyColorHex}`, () => {
       const baseCol = new THREE.Color(params.bodyColorHex);
       const lum = baseCol.r * 0.299 + baseCol.g * 0.587 + baseCol.b * 0.114;
-      if (lum > 0.8) baseCol.multiplyScalar(0.84);
+      if (lum > 0.65) baseCol.multiplyScalar(0.76);
       return createAdaptivePbrMaterial({
         color: baseCol,
-        metalness: 0.62,
-        roughness: 0.14,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.04,
+        metalness: 0.56,
+        roughness: 0.22,
+        clearcoat: 0.86,
+        clearcoatRoughness: 0.14,
         envMap,
-        envMapIntensity: 1.2,
+        envMapIntensity: 0.82,
       });
     });
 
     const detailsMat = getCachedFerrariMat(`f458_rim_${params.rimColorHex}`, () =>
       new THREE.MeshStandardMaterial({
-        color: new THREE.Color(params.rimColorHex).multiplyScalar(0.88),
-        metalness: 0.88,
-        roughness: 0.18,
+        color: new THREE.Color(params.rimColorHex).multiplyScalar(0.84),
+        metalness: 0.84,
+        roughness: 0.24,
         envMap,
-        envMapIntensity: 1.2,
+        envMapIntensity: 0.86,
       })
     );
 
     const trimDarkMat = getCachedFerrariMat('f458_trim_dark', () =>
       new THREE.MeshStandardMaterial({
         color: 0x11151f,
-        metalness: 0.65,
-        roughness: 0.28,
+        metalness: 0.58,
+        roughness: 0.34,
         envMap,
-        envMapIntensity: 1.0,
+        envMapIntensity: 0.78,
       })
     );
 
     const glassMat = getCachedFerrariMat('f458_glass_clear_v2', () =>
       createAdaptivePbrMaterial({
         color: 0x122c49,
-        metalness: 0.14,
-        roughness: 0.03,
-        clearcoat: 1.0,
-        clearcoatRoughness: 0.02,
+        metalness: 0.12,
+        roughness: 0.08,
+        clearcoat: 0.85,
+        clearcoatRoughness: 0.10,
         transparent: true,
         opacity: 0.35,
         depthWrite: false,
         envMap,
-        envMapIntensity: 1.75,
+        envMapIntensity: 1.02,
       })
     );
 

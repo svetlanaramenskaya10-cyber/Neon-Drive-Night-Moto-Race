@@ -50,7 +50,7 @@ function buildProfile(isSoftwareGl: boolean): PerfProfile {
     isLowEnd,
     isSoftwareGl,
     maxPixelRatio,
-    enableBloom: !isSoftwareGl && !isMobile,
+    enableBloom: !isSoftwareGl,
     enableShadows: !isSoftwareGl && !isMobile,
     useLightPbr: isMobile || isSoftwareGl || isLowEnd,
     rainCount: isMobile || isSoftwareGl ? 72 : 160,

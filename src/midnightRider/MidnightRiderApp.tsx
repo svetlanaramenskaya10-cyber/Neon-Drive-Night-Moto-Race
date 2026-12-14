@@ -274,6 +274,7 @@ import type {
   TransitShiftResultSummary,
 } from './game/professions/types';
 import {
+  computeProfessionLevelFromXp,
   getProfessionById,
   sanitizeCareerSaveData,
   VEHICLE_CATALOG,
@@ -328,6 +329,34 @@ import {
   createRouteObstacleRig,
   RouteObstacleRig,
 } from './game/professions/routeObstacles';
+import { MidnightGPModal } from './components/MidnightGPModal';
+import { RaceHudOverlay } from './components/RaceHudOverlay';
+import { RaceResultModal } from './components/RaceResultModal';
+import {
+  buildRaceTrack,
+  BuiltRaceTrack,
+  createDefaultNightMotoRaceProgress,
+  getRaceDifficultyProfile,
+  NightMotoRaceProgress,
+  RACE_PADDOCK_ANCHOR,
+  RaceDifficulty,
+  RaceStageId,
+  sanitizeNightMotoRaceProgress,
+} from './game/race/nightMotoRaceTracks';
+import {
+  ActiveMotoRaceState,
+  computeRaceResultSummary,
+  createInitialRaceSession,
+  isTrafficSlotActiveInRace,
+  RaceResultSummary,
+  stepRaceSimulation,
+} from './game/race/nightMotoRaceEngine';
+import {
+  ActiveRaceSceneRig,
+  createActiveRaceSceneRig,
+  createPermanentPaddockRig,
+  PermanentPaddockRig,
+} from './game/race/nightMotoRace3d';
 
 
 const CAMERA_LABELS: Record<CameraMode, string> = {
@@ -658,6 +687,15 @@ export default function App({
     useState<TaxiOrderResultSummary | null>(null);
   const [universalMissionResult, setUniversalMissionResult] =
     useState<UniversalMissionResultSummary | null>(null);
+  const [isMidnightGpOpen, setIsMidnightGpOpen] = useState(false);
+  const [raceProgress, setRaceProgress] = useState<NightMotoRaceProgress>(() =>
+    sanitizeNightMotoRaceProgress(
+      initialSave.current.nightMotoRace ?? initialSave.current.careerState?.nightMotoRace
+    )
+  );
+  const [activeRaceUi, setActiveRaceUi] = useState<ActiveMotoRaceState | null>(null);
+  const [raceResultSummary, setRaceResultSummary] = useState<RaceResultSummary | null>(null);
+  const [paddockInteractPrompt, setPaddockInteractPrompt] = useState<boolean>(false);
   const [playerVehicleMode, setPlayerVehicleMode] = useState<
     'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId | 'on_foot'
   >(() =>
@@ -863,6 +901,11 @@ export default function App({
     isTaxiDispatchOpen: false,
     isTaxiResultOpen: false,
     isUniversalResultOpen: false,
+    isMidnightGpOpen: false,
+    isRaceResultOpen: false,
+    raceProgress: sanitizeNightMotoRaceProgress(
+      initialSave.current.nightMotoRace ?? initialSave.current.careerState?.nightMotoRace
+    ),
     autoBusiness: sanitizeAutoBusinessState(
       initialSave.current.autoBusiness,
       initialSave.current.ownedShowroomCars,
@@ -908,6 +951,7 @@ export default function App({
   const lastInteractKeyRef = useRef<string>('');
   const lastStopPromptKeyRef = useRef<string>('');
   const lastTaxiPromptKeyRef = useRef<string>('');
+  const lastPaddockPromptKeyRef = useRef<boolean>(false);
   const lastTaxiTierRef = useRef<TaxiTierId>(
     initialSave.current.careerState?.activeTaxiOrder?.tier ?? 'economy'
   );
@@ -969,6 +1013,13 @@ export default function App({
     wayfinderArrowRig: WayfinderArrowRig | null;
     routeObstacleRig: RouteObstacleRig | null;
     towTruckRig: TowTruckRig | null;
+    permanentPaddockRig: PermanentPaddockRig | null;
+    activeRaceRig: ActiveRaceSceneRig | null;
+    mountActiveRaceSceneRig: ((track: BuiltRaceTrack, initialState: ActiveMotoRaceState) => ActiveRaceSceneRig) | null;
+    clearActiveRaceSceneRig: (() => void) | null;
+    activeRaceTrack: BuiltRaceTrack | null;
+    activeRaceState: ActiveMotoRaceState | null;
+    preRaceRideMode: RideSpeedMode | null;
     envRig: EnvironmentRig | null;
     entityFactory: EntityFactory | null;
     ensureInitialTrafficReady: () => void;
@@ -1185,6 +1236,13 @@ export default function App({
     wayfinderArrowRig: null,
     routeObstacleRig: null,
     towTruckRig: null,
+    permanentPaddockRig: null,
+    activeRaceRig: null,
+    mountActiveRaceSceneRig: null,
+    clearActiveRaceSceneRig: null,
+    activeRaceTrack: null,
+    activeRaceState: null,
+    preRaceRideMode: null,
     envRig: null,
     entityFactory: null,
     ensureInitialTrafficReady: () => {},
@@ -1389,6 +1447,7 @@ export default function App({
       d.missionState = stateRefs.current.missionState;
       d.pizzaState = stateRefs.current.pizzaState;
       d.careerState = stateRefs.current.careerState;
+      d.nightMotoRace = stateRefs.current.raceProgress;
       d.autoBusiness = {
         ...stateRefs.current.autoBusiness,
         activePlayerCarId: stateRefs.current.activeOwnedCarId,
@@ -2398,8 +2457,14 @@ export default function App({
     const curPizza = stateRefs.current.pizzaState;
     const ao = curPizza.activeOrder;
     if (!ao) {
-      // If on bike without active pizza/transit/taxi job and near a city bus stop or taxi stand, [E] opens route/dispatch!
+      // If on bike without active pizza/transit/taxi job and near a city bus stop or taxi stand (outside Midnight GP Paddock), [E] opens route/dispatch!
+      const distPaddockNow = Math.hypot(
+        RACE_PADDOCK_ANCHOR.worldX - sim.worldX,
+        RACE_PADDOCK_ANCHOR.worldZ - sim.worldZ
+      );
       if (
+        !sim.activeRaceState &&
+        distPaddockNow > 28 &&
         stateRefs.current.playerVehicleMode === 'bike' &&
         !stateRefs.current.careerState.activeTransitShift &&
         !stateRefs.current.careerState.activeTaxiOrder &&
@@ -2698,6 +2763,378 @@ export default function App({
     sim.audio?.playUiClick();
     stateRefs.current.isProfessionsHubOpen = false;
     setIsProfessionsHubOpen(false);
+  };
+
+  // ==========================================================================
+  // MIDNIGHT GP — NIGHT MOTO CHAMPIONSHIP (PADDOCK, START GRID, 6 RIVALS, PRIZES)
+  // ==========================================================================
+  const openMidnightGp = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    sim.keys = {};
+    stateRefs.current.isMidnightGpOpen = true;
+    setIsMidnightGpOpen(true);
+  };
+
+  const closeMidnightGp = () => {
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    stateRefs.current.isMidnightGpOpen = false;
+    setIsMidnightGpOpen(false);
+  };
+
+  const tryPaddockInteract = (): boolean => {
+    const sim = simRef.current;
+    if (
+      stateRefs.current.screenMode !== 'highway' ||
+      stateRefs.current.playerLocation !== 'street' ||
+      stateRefs.current.isGameOver ||
+      stateRefs.current.isPaused ||
+      stateRefs.current.isStoOpen ||
+      stateRefs.current.isDealershipOpen ||
+      stateRefs.current.isPizzaDispatchOpen ||
+      stateRefs.current.isPizzaResultOpen ||
+      stateRefs.current.isProfessionsHubOpen ||
+      stateRefs.current.isTransitModalOpen ||
+      stateRefs.current.isTransitResultOpen ||
+      stateRefs.current.isTaxiDispatchOpen ||
+      stateRefs.current.isTaxiResultOpen ||
+      stateRefs.current.isMidnightGpOpen ||
+      stateRefs.current.isRaceResultOpen ||
+      sim.pizzaParkLock ||
+      sim.towPhase !== 'idle' ||
+      sim.activeRaceState ||
+      stateRefs.current.pizzaState.activeOrder ||
+      stateRefs.current.careerState.activeTransitShift ||
+      stateRefs.current.careerState.activeTaxiOrder
+    ) {
+      return false;
+    }
+    const dist = Math.hypot(
+      RACE_PADDOCK_ANCHOR.worldX - sim.worldX,
+      RACE_PADDOCK_ANCHOR.worldZ - sim.worldZ
+    );
+    if (dist > 28) return false;
+    openMidnightGp();
+    return true;
+  };
+
+  const handleChangeRaceDifficulty = (difficulty: RaceDifficulty) => {
+    const prevProgress = stateRefs.current.raceProgress;
+    if (prevProgress.preferredDifficulty === difficulty) return;
+    const nextProgress: NightMotoRaceProgress = {
+      ...prevProgress,
+      preferredDifficulty: difficulty,
+    };
+    stateRefs.current.raceProgress = nextProgress;
+    setRaceProgress(nextProgress);
+
+    const nextCareer: CareerSaveData = {
+      ...stateRefs.current.careerState,
+      nightMotoRace: nextProgress,
+      updatedAt: Date.now(),
+    };
+    stateRefs.current.careerState = nextCareer;
+    lastSyncedCareerRef.current = nextCareer;
+    setCareerState(nextCareer);
+
+    saveManager.update(
+      (d) => {
+        d.nightMotoRace = nextProgress;
+        d.careerState = nextCareer;
+      },
+      false,
+      'race_difficulty_changed'
+    );
+  };
+
+  const restorePreRaceRideMode = () => {
+    const sim = simRef.current;
+    if (sim.preRaceRideMode !== null) {
+      const prevMode = sim.preRaceRideMode;
+      sim.preRaceRideMode = null;
+      stateRefs.current.rideMode = prevMode;
+      setRideMode(prevMode);
+    }
+  };
+
+  const abandonNightMotoRace = (silent = false) => {
+    const sim = simRef.current;
+    sim.clearActiveRaceSceneRig?.();
+    sim.activeRaceState = null;
+    sim.activeRaceTrack = null;
+    restorePreRaceRideMode();
+    setActiveRaceUi(null);
+    gpsLiveRef.current.raceMode = null;
+    if (!silent) {
+      sim.audio?.playUiClick();
+      showPopup('ГОНКА MIDNIGHT GP ЗАВЕРШЕНА ДОСРОЧНО', 'amber');
+    }
+  };
+
+  const startNightMotoRace = (stageId: RaceStageId, difficultyOverride?: RaceDifficulty) => {
+    const sim = simRef.current;
+    if (
+      stateRefs.current.careerState.activeTransitShift ||
+      stateRefs.current.careerState.activeTaxiOrder ||
+      stateRefs.current.pizzaState.activeOrder
+    ) {
+      showPopup(
+        'ЗАВЕРШИТЕ ТЕКУЩУЮ СМЕНУ',
+        'amber',
+        'Перед стартом мотогонки закончите заказ пиццы, такси или рейс маршрутки'
+      );
+      return;
+    }
+
+    const difficulty =
+      difficultyOverride ?? stateRefs.current.raceProgress.preferredDifficulty ?? 'easy';
+    if (difficulty !== stateRefs.current.raceProgress.preferredDifficulty) {
+      handleChangeRaceDifficulty(difficulty);
+    }
+
+    sim.audio?.init();
+    sim.audio?.playUiClick();
+    sim.keys = {};
+
+    stateRefs.current.isMidnightGpOpen = false;
+    setIsMidnightGpOpen(false);
+    stateRefs.current.isRaceResultOpen = false;
+    setRaceResultSummary(null);
+    stateRefs.current.isProfessionsHubOpen = false;
+    setIsProfessionsHubOpen(false);
+    stateRefs.current.isCityMapOpen = false;
+    setIsCityMapOpen(false);
+    stateRefs.current.isHudMenuOpen = false;
+    setIsHudMenuOpen(false);
+    stateRefs.current.isPaused = false;
+    setIsPaused(false);
+    stateRefs.current.isGameOver = false;
+    setIsGameOver(false);
+
+    if (stateRefs.current.playerLocation === 'interior') {
+      if (sim.playerApartmentRig) sim.playerApartmentRig.rootGroup.visible = false;
+      if (sim.playerDachaRig) sim.playerDachaRig.rootGroup.visible = false;
+      stateRefs.current.playerLocation = 'street';
+      setPlayerLocation('street');
+      stateRefs.current.seatedFurnitureId = null;
+    }
+
+    if (
+      stateRefs.current.screenMode === 'garage' ||
+      stateRefs.current.playerVehicleMode !== 'bike'
+    ) {
+      launchHighwayRaceInternal(false);
+    }
+
+    // Automatically unlock Sport speed mode (M3) if player is in city speed limiter (M1/M2)
+    if (sim.preRaceRideMode === null) {
+      sim.preRaceRideMode = stateRefs.current.rideMode;
+    }
+    const autoSwitchedToSport = stateRefs.current.rideMode < 3;
+    if (autoSwitchedToSport) {
+      stateRefs.current.rideMode = 3;
+      setRideMode(3);
+    }
+
+    const track = buildRaceTrack(stageId);
+    const session = createInitialRaceSession(stageId, track, difficulty);
+
+    sim.clearActiveRaceSceneRig?.();
+    sim.activeRaceTrack = track;
+    sim.activeRaceState = session;
+    sim.mountActiveRaceSceneRig?.(track, session);
+    setActiveRaceUi({ ...session, standings: [...session.standings] });
+
+    // Place player bike cleanly on P4 in the middle of the pack
+    sim.worldX = session.gridSpawnPlayerX;
+    sim.worldZ = session.gridSpawnPlayerZ;
+    sim.headingYaw = session.gridSpawnPlayerYaw;
+    sim.groundY = session.gridSpawnPlayerY;
+    sim.hopY = 0;
+    sim.hopVelY = 0;
+    sim.speed = 0;
+    sim.lateralVel = 0;
+    sim.leanAngle = 0;
+    sim.leanVel = 0;
+    sim.wheelieAngle = 0;
+    sim.pitchAngle = 0;
+    sim.hp = 100;
+    sim.nitro = 100;
+    sim.combo = 1.0;
+    sim.comboTimer = 0;
+    sim.parkedLatch = false;
+    sim.bikeFuelLiters = Math.max(sim.bikeFuelLiters, 14);
+    sim.isFuelEmpty = false;
+    setFuelLitersUi(sim.bikeFuelLiters);
+    setIsFuelEmptyUi(false);
+    sim.camOrbitYaw = session.gridSpawnPlayerYaw;
+    sim.vehCamOrbitYaw = 0;
+
+    // Clear entire forward launch corridor & any nearby stray traffic strictly behind the grid
+    const gFwdX = -Math.sin(session.gridSpawnPlayerYaw);
+    const gFwdZ = -Math.cos(session.gridSpawnPlayerYaw);
+    if (sim.entityFactory) {
+      for (let i = 0; i < sim.traffic.length; i++) {
+        const car = sim.traffic[i];
+        const dxG = car.worldX - session.gridSpawnPlayerX;
+        const dzG = car.worldZ - session.gridSpawnPlayerZ;
+        const distGrid = Math.hypot(dxG, dzG);
+        const fwdDotGrid = dxG * gFwdX + dzG * gFwdZ;
+        if (distGrid < 260 || (fwdDotGrid > -120 && distGrid < 530)) {
+          sim.entityFactory.respawnTrafficVehicleInCity(
+            car,
+            sim.worldX,
+            sim.worldZ,
+            sim.traffic,
+            true,
+            sim.headingYaw
+          );
+        }
+      }
+    }
+    sim.envRig?.urbanLife.reseedDynamicBehindPlayer(sim.worldX, sim.worldZ, sim.headingYaw);
+
+    const diffLabel = getRaceDifficultyProfile(difficulty).label.toUpperCase();
+    sim.audio?.playRaceCountdownTone(false);
+    showPopup(
+      `MIDNIGHT GP · ЭТАП ${session.stageNumber} (${diffLabel})`,
+      'magenta',
+      autoSwitchedToSport
+        ? `${session.totalLaps} круга · Старт P4 · Включён полный газ [M3]`
+        : `${session.totalLaps} круга · Старт P4 · На старт!`
+    );
+  };
+
+  const completeNightMotoRace = (finalState: ActiveMotoRaceState) => {
+    const sim = simRef.current;
+    const prevProgress = stateRefs.current.raceProgress;
+    const summary = computeRaceResultSummary(finalState, prevProgress);
+    const prevStageRec = prevProgress.stages[summary.stageId] ?? {
+      stageId: summary.stageId,
+      bestPlace: null,
+      bestTotalTimeSec: null,
+      bestLapTimeSec: null,
+      podiums: 0,
+      wins: 0,
+    };
+
+    const nextBestPlace =
+      prevStageRec.bestPlace === null
+        ? summary.playerRank
+        : Math.min(prevStageRec.bestPlace, summary.playerRank);
+    const nextBestTime =
+      prevStageRec.bestTotalTimeSec === null
+        ? summary.totalTimeSec
+        : Math.min(prevStageRec.bestTotalTimeSec, summary.totalTimeSec);
+    const nextBestLap =
+      summary.bestLapSec === null
+        ? prevStageRec.bestLapTimeSec
+        : prevStageRec.bestLapTimeSec === null
+          ? summary.bestLapSec
+          : Math.min(prevStageRec.bestLapTimeSec, summary.bestLapSec);
+
+    const unlockedRaw =
+      summary.unlockedNextStageNumber !== null
+        ? Math.max(prevProgress.unlockedStageNumber, summary.unlockedNextStageNumber)
+        : prevProgress.unlockedStageNumber;
+    const nextUnlockedStage = Math.max(1, Math.min(5, unlockedRaw)) as 1 | 2 | 3 | 4 | 5;
+
+    const nextRaceProgress: NightMotoRaceProgress = {
+      preferredDifficulty: prevProgress.preferredDifficulty,
+      unlockedStageNumber: nextUnlockedStage,
+      totalRacesEntered: prevProgress.totalRacesEntered + 1,
+      totalPodiums: prevProgress.totalPodiums + (summary.isPodium ? 1 : 0),
+      totalWins: prevProgress.totalWins + (summary.isWin ? 1 : 0),
+      totalPrizeUsd: Math.round((prevProgress.totalPrizeUsd + summary.totalPrizeUsd) * 100) / 100,
+      stages: {
+        ...prevProgress.stages,
+        [summary.stageId]: {
+          stageId: summary.stageId,
+          bestPlace: nextBestPlace,
+          bestTotalTimeSec: nextBestTime,
+          bestLapTimeSec: nextBestLap,
+          podiums: prevStageRec.podiums + (summary.isPodium ? 1 : 0),
+          wins: prevStageRec.wins + (summary.isWin ? 1 : 0),
+        },
+      },
+    };
+
+    stateRefs.current.raceProgress = nextRaceProgress;
+    setRaceProgress(nextRaceProgress);
+
+    // Grant XP & Reputation to the 'racer' profession
+    const curCareer = stateRefs.current.careerState;
+    const prevRacerRec = curCareer.progressByProfession.racer;
+    const nextRacerXp = (prevRacerRec?.xp ?? 0) + summary.xpEarned;
+    const nextRacerLevel = computeProfessionLevelFromXp(nextRacerXp);
+    const ratingPct = Math.max(40, Math.round(100 - (summary.playerRank - 1) * 10));
+
+    const nextCareer: CareerSaveData = {
+      ...curCareer,
+      nightMotoRace: nextRaceProgress,
+      reputation: {
+        cityReputation: Math.min(999, (curCareer.reputation.cityReputation ?? 0) + summary.reputationDelta),
+        byProfession: {
+          ...curCareer.reputation.byProfession,
+          racer: Math.min(
+            999,
+            (curCareer.reputation.byProfession.racer ?? 0) + summary.reputationDelta
+          ),
+        },
+      },
+      progressByProfession: {
+        ...curCareer.progressByProfession,
+        racer: {
+          professionId: 'racer',
+          xp: nextRacerXp,
+          level: nextRacerLevel,
+          completedJobs: (prevRacerRec?.completedJobs ?? 0) + 1,
+          failedJobs: prevRacerRec?.failedJobs ?? 0,
+          cancelledJobs: prevRacerRec?.cancelledJobs ?? 0,
+          totalMoneyEarned:
+            Math.round(((prevRacerRec?.totalMoneyEarned ?? 0) + summary.totalPrizeUsd) * 100) / 100,
+          bestRatingPct: Math.max(prevRacerRec?.bestRatingPct ?? 0, ratingPct),
+          lastWorkedAt: Date.now(),
+        },
+      },
+      updatedAt: Date.now(),
+    };
+
+    stateRefs.current.careerState = nextCareer;
+    lastSyncedCareerRef.current = nextCareer;
+    setCareerState(nextCareer);
+
+    const saved = saveManager.update(
+      (d) => {
+        d.nightMotoRace = nextRaceProgress;
+        d.careerState = nextCareer;
+        d.tuningCredits = Math.max(
+          0,
+          Math.round((d.tuningCredits + summary.totalPrizeUsd) * 100) / 100
+        );
+      },
+      true,
+      'night_moto_race_completed'
+    );
+    saveManager.upsertMissionAutosaveSlot(
+      `Midnight GP · Этап ${summary.stageNumber} (${summary.playerRank} место)`,
+      saved
+    );
+    setTuningCredits(saved.tuningCredits);
+
+    sim.clearActiveRaceSceneRig?.();
+    sim.activeRaceState = null;
+    sim.activeRaceTrack = null;
+    restorePreRaceRideMode();
+    setActiveRaceUi(null);
+    gpsLiveRef.current.raceMode = null;
+
+    sim.audio?.playUnlockFanfare();
+    stateRefs.current.isRaceResultOpen = true;
+    setRaceResultSummary(summary);
   };
 
   const openTransitRoutePicker = (stopAnchor?: NearestStopAnchor | null) => {
@@ -3992,11 +4429,38 @@ export default function App({
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
     sim.ensureAllTrafficReady();
     sim.routeObstacleRig?.syncRouteObstacles(shift.obstacles || []);
-    sim.entityFactory?.assignPlayerRouteSisters(
-      sim.traffic,
-      route.id,
+    if (sim.entityFactory) {
+      const sFwdX = -Math.sin(spawnPose.headingYaw);
+      const sFwdZ = -Math.cos(spawnPose.headingYaw);
+      for (let i = 0; i < sim.traffic.length; i++) {
+        const car = sim.traffic[i];
+        const dxS = car.worldX - spawnPose.worldX;
+        const dzS = car.worldZ - spawnPose.worldZ;
+        const distS = Math.hypot(dxS, dzS);
+        const fwdDotS = dxS * sFwdX + dzS * sFwdZ;
+        if (distS < 185 || (fwdDotS > -120 && distS < 530)) {
+          sim.entityFactory.respawnTrafficVehicleInCity(
+            car,
+            spawnPose.worldX,
+            spawnPose.worldZ,
+            sim.traffic,
+            true,
+            spawnPose.headingYaw
+          );
+        }
+      }
+      sim.entityFactory.assignPlayerRouteSisters(
+        sim.traffic,
+        route.id,
+        spawnPose.worldX,
+        spawnPose.worldZ,
+        spawnPose.headingYaw
+      );
+    }
+    sim.envRig?.urbanLife.reseedDynamicBehindPlayer(
       spawnPose.worldX,
-      spawnPose.worldZ
+      spawnPose.worldZ,
+      spawnPose.headingYaw
     );
     if (sim.marshrutkaFuelLiters < 6) {
       sim.marshrutkaFuelLiters = 32;
@@ -4631,6 +5095,20 @@ export default function App({
     const sim = simRef.current;
     if (stateRefs.current.screenMode === 'garage') launchHighwayRaceInternal(false);
     closeProfessionsHub();
+    if (professionId === 'racer') {
+      const target = {
+        worldX: RACE_PADDOCK_ANCHOR.worldX,
+        worldZ: RACE_PADDOCK_ANCHOR.worldZ,
+        label: RACE_PADDOCK_ANCHOR.label,
+      };
+      stateRefs.current.customGpsTarget = target;
+      setCustomGpsTarget(target);
+      syncGpsLiveToTarget(target);
+      sim.gpsTargetIx = Math.round(target.worldX / CITY_BLOCK_PITCH);
+      sim.gpsTargetIz = Math.round(target.worldZ / CITY_BLOCK_PITCH);
+      showPopup('GPS: ПАДДОК MIDNIGHT GP', 'magenta', 'Двигайтесь к арке старта на Центральном проспекте');
+      return;
+    }
     if (professionId === 'pizza_courier') {
       const pizzeria = getNearestPizzeriaFromWorld(sim.worldX, sim.worldZ);
       sim.gpsTargetIx = Math.round(pizzeria.worldX / CITY_BLOCK_PITCH);
@@ -6002,6 +6480,7 @@ export default function App({
     toggleZen: () => {},
     triggerDodge: (_dir: -1 | 1) => {},
     tryPizzaInteract: () => false as boolean,
+    tryPaddockInteract: () => false as boolean,
     tryGasStationRefuel: () => false as boolean,
     tryWorldAutoInteract: () => false as boolean,
     tryWorldAutoSecondaryInteract: () => false as boolean,
@@ -6042,6 +6521,9 @@ export default function App({
     closePizzaDispatch: () => {},
     openProfessionsHub: (_profId?: ProfessionId) => {},
     closeProfessionsHub: () => {},
+    openMidnightGp: () => {},
+    closeMidnightGp: () => {},
+    abandonNightMotoRace: () => {},
     openTransitRoutePicker: () => {},
     closeTransitRoutePicker: () => {},
     openTaxiDispatch: () => {},
@@ -6123,6 +6605,18 @@ export default function App({
     setMissionState(restoredMissionState);
     setPizzaState(restoredPizzaState);
     setCareerState(restoredCareerState);
+    const restoredRaceProgress = sanitizeNightMotoRaceProgress(
+      profile.nightMotoRace ?? restoredCareerState.nightMotoRace ?? createDefaultNightMotoRaceProgress()
+    );
+    stateRefs.current.raceProgress = restoredRaceProgress;
+    setRaceProgress(restoredRaceProgress);
+    if (sim.activeRaceState) {
+      abandonNightMotoRace(true);
+    }
+    stateRefs.current.isMidnightGpOpen = false;
+    setIsMidnightGpOpen(false);
+    stateRefs.current.isRaceResultOpen = false;
+    setRaceResultSummary(null);
     const restoredAutoBiz = sanitizeAutoBusinessState(
       profile.autoBusiness,
       profile.ownedShowroomCars,
@@ -6250,7 +6744,13 @@ export default function App({
             sim.traffic,
             finalRestoredCareer.activeTransitShift.routeId,
             sim.worldX,
-            sim.worldZ
+            sim.worldZ,
+            sim.headingYaw
+          );
+          sim.envRig?.urbanLife.reseedDynamicBehindPlayer(
+            sim.worldX,
+            sim.worldZ,
+            sim.headingYaw
           );
         }
       } else if (stateRefs.current.playerVehicleMode === 'marshrutka') {
@@ -6508,6 +7008,11 @@ export default function App({
     stateRefs.current.isUniversalResultOpen = false;
     stateRefs.current.isTaxiDispatchOpen = false;
     stateRefs.current.isTaxiResultOpen = false;
+    stateRefs.current.isMidnightGpOpen = false;
+    stateRefs.current.isRaceResultOpen = false;
+    if (sim.activeRaceState) {
+      abandonNightMotoRace(true);
+    }
     setStoSession(null);
     setDealershipSession(null);
     setPizzaDispatchSession(null);
@@ -6515,6 +7020,8 @@ export default function App({
     setTaxiDispatchAnchor(null);
     setTaxiResultSummary(null);
     setUniversalMissionResult(null);
+    setIsMidnightGpOpen(false);
+    setRaceResultSummary(null);
     setPizzaInteractPrompt(null);
     setTaxiInteractPrompt(null);
     setPizzaSpeechData(null);
@@ -6525,6 +7032,7 @@ export default function App({
 
     sim.ensureAllTrafficReady();
     sim.envRig?.warmUpCityStep();
+    sim.envRig?.urbanLife.reseedDynamicBehindPlayer(sim.worldX, sim.worldZ, sim.headingYaw);
     sim.envRig?.enableEnvReflections();
 
     if (sim.entityFactory) {
@@ -6534,7 +7042,8 @@ export default function App({
           sim.worldX,
           sim.worldZ,
           sim.traffic.slice(0, i),
-          true
+          true,
+          sim.headingYaw
         );
       }
       if (keepMarsh && stateRefs.current.careerState.activeTransitShift) {
@@ -6542,7 +7051,8 @@ export default function App({
           sim.traffic,
           stateRefs.current.careerState.activeTransitShift.routeId,
           sim.worldX,
-          sim.worldZ
+          sim.worldZ,
+          sim.headingYaw
         );
       }
       for (let i = 0; i < sim.orbs.length; i++) {
@@ -7680,6 +8190,7 @@ export default function App({
     toggleZen,
     triggerDodge,
     tryPizzaInteract,
+    tryPaddockInteract,
     tryGasStationRefuel: () => refuelAtGasStation('full'),
     tryWorldAutoInteract,
     tryWorldAutoSecondaryInteract,
@@ -7707,6 +8218,9 @@ export default function App({
     closePizzaDispatch,
     openProfessionsHub,
     closeProfessionsHub,
+    openMidnightGp,
+    closeMidnightGp,
+    abandonNightMotoRace: () => abandonNightMotoRace(false),
     openTransitRoutePicker,
     closeTransitRoutePicker,
     openTaxiDispatch,
@@ -7761,7 +8275,7 @@ export default function App({
     stagedLoader.setStage('city_streaming', 35, 'Загрузка ночного города...', '');
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !basePerf.isMobile,
+      antialias: !basePerf.isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.debug.checkShaderErrors = false;
@@ -7773,7 +8287,7 @@ export default function App({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = startInHighway ? 1.25 : 1.15;
+    renderer.toneMappingExposure = startInHighway ? 1.22 : 1.15;
 
     const canvasEl = renderer.domElement;
     canvasEl.className = 'block w-full h-full outline-none';
@@ -7798,12 +8312,12 @@ export default function App({
       const h = Math.max(1, mount.clientHeight || window.innerHeight);
       const nextComposer = new EffectComposer(renderer);
       nextComposer.addPass(new RenderPass(scene, camera));
-      // Balanced HDR bloom without grey wash (threshold 1.28)
+      // Match playgamefree.app HDR bloom (strength 0.38, radius 0.30, threshold 1.32)
       const nextBloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 3)), Math.max(1, Math.floor(h / 3))),
-        0.42,
-        0.32,
-        1.28
+        0.38,
+        0.30,
+        1.32
       );
       nextComposer.addPass(nextBloom);
       nextComposer.setSize(w, h);
@@ -8092,6 +8606,29 @@ export default function App({
       }
       return towTruckRig;
     };
+    const permanentPaddockRig = createPermanentPaddockRig();
+    scene.add(permanentPaddockRig.rootGroup);
+    simRef.current.permanentPaddockRig = permanentPaddockRig;
+
+    let activeRaceRig: ActiveRaceSceneRig | null = null;
+    simRef.current.clearActiveRaceSceneRig = () => {
+      if (activeRaceRig) {
+        scene.remove(activeRaceRig.rootGroup);
+        activeRaceRig.dispose();
+        activeRaceRig = null;
+        simRef.current.activeRaceRig = null;
+      }
+    };
+    simRef.current.mountActiveRaceSceneRig = (
+      track: BuiltRaceTrack,
+      initialState: ActiveMotoRaceState
+    ) => {
+      simRef.current.clearActiveRaceSceneRig?.();
+      activeRaceRig = createActiveRaceSceneRig(track, initialState);
+      scene.add(activeRaceRig.rootGroup);
+      simRef.current.activeRaceRig = activeRaceRig;
+      return activeRaceRig;
+    };
     if (startInHighway && stateRefs.current.playerVehicleMode === 'taxi' && stateRefs.current.careerState.activeTaxiOrder) {
       const bootTaxi = stateRefs.current.careerState.activeTaxiOrder;
       const tPose = computeTaxiRoadPose(
@@ -8167,7 +8704,8 @@ export default function App({
           simRef.current.worldX,
           simRef.current.worldZ,
           traffic,
-          true
+          true,
+          simRef.current.headingYaw
         );
         car.group.visible = inHighway;
         scene.add(car.group);
@@ -8198,6 +8736,11 @@ export default function App({
     // Spawn all traffic vehicles immediately at startup so every car is rendered right away
     if (startInHighway) {
       simRef.current.ensureAllTrafficReady();
+      envRig.urbanLife.reseedDynamicBehindPlayer(
+        simRef.current.worldX,
+        simRef.current.worldZ,
+        simRef.current.headingYaw
+      );
       const restoredShift = stateRefs.current.careerState.activeTransitShift;
       if (stateRefs.current.playerVehicleMode === 'marshrutka' && restoredShift) {
         routeObstacleRig.syncRouteObstacles(restoredShift.obstacles || []);
@@ -8205,7 +8748,8 @@ export default function App({
           traffic,
           restoredShift.routeId,
           simRef.current.worldX,
-          simRef.current.worldZ
+          simRef.current.worldZ,
+          simRef.current.headingYaw
         );
       }
     }
@@ -8224,9 +8768,6 @@ export default function App({
     resizeObs.observe(mount);
 
     // Universal Keyboard Controls (QWERTY + Cyrillic Ц/Ы/Ф/В + Arrows)
-    let lastLeftTap = 0;
-    let lastRightTap = 0;
-
     const mapKey = (e: KeyboardEvent) => {
       const code = e.code;
       const k = e.key.toLowerCase();
@@ -8353,6 +8894,17 @@ export default function App({
         return;
       }
 
+      if (stateRefs.current.isMidnightGpOpen) {
+        if (code === 'Escape' && !e.repeat) {
+          actionsRef.current.closeMidnightGp();
+        }
+        return;
+      }
+
+      if (stateRefs.current.isRaceResultOpen) {
+        return;
+      }
+
       if (code === 'KeyU' && !e.repeat) {
         actionsRef.current.openProfessionsHub();
         return;
@@ -8471,28 +9023,6 @@ export default function App({
       }
 
       const mapped = mapKey(e);
-      if (
-        mapped === 'left' &&
-        !simRef.current.keys['left'] &&
-        stateRefs.current.playerVehicleMode !== 'on_foot'
-      ) {
-        const now = performance.now();
-        if (now - lastLeftTap < 235 && simRef.current.speed > 38) {
-          actionsRef.current.triggerDodge(-1);
-        }
-        lastLeftTap = now;
-      }
-      if (
-        mapped === 'right' &&
-        !simRef.current.keys['right'] &&
-        stateRefs.current.playerVehicleMode !== 'on_foot'
-      ) {
-        const now = performance.now();
-        if (now - lastRightTap < 235 && simRef.current.speed > 38) {
-          actionsRef.current.triggerDodge(1);
-        }
-        lastRightTap = now;
-      }
       if (mapped) {
         simRef.current.keys[mapped] = true;
       }
@@ -8618,6 +9148,7 @@ export default function App({
                 !actionsRef.current.tryGasStationRefuel() &&
                 !actionsRef.current.mountParkedVehicle() &&
                 !actionsRef.current.tryPizzaInteract() &&
+                !actionsRef.current.tryPaddockInteract() &&
                 distHome <= 4.0
               ) {
                 actionsRef.current.openIntercomModal();
@@ -8629,6 +9160,7 @@ export default function App({
         } else {
           if (
             !actionsRef.current.tryGasStationRefuel() &&
+            !actionsRef.current.tryPaddockInteract() &&
             !actionsRef.current.tryPizzaInteract() &&
             !actionsRef.current.tryWorldAutoInteract()
           ) {
@@ -8836,7 +9368,7 @@ export default function App({
           -0.56,
           Math.min(0.32, sim.vehCamOrbitPitch - dy * 0.003)
         );
-        sim.vehCamIdleTimer = 2.6;
+        sim.vehCamIdleTimer = 1.1;
       }
     };
 
@@ -8907,14 +9439,14 @@ export default function App({
       if (mode === 'garage') {
         renderer.toneMappingExposure = THREE.MathUtils.damp(
           renderer.toneMappingExposure,
-          1.15,
+          1.12,
           6,
           dt
         );
         if (bloomPass) {
           bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.45, 6, dt);
           bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.34, 6, dt);
-          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.92, 6, dt);
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.86, 6, dt);
         }
 
         if (!sim.isDraggingTurntable) {
@@ -8946,6 +9478,8 @@ export default function App({
         audio.updateFountainAmbience(false, 0, 0);
         audio.updateTelemetry(false, 0, 235, false, false, 0, 0, 0, false, dt, 0, false);
 
+        permanentPaddockRig.rootGroup.visible = false;
+        if (activeRaceRig) activeRaceRig.rootGroup.visible = false;
         if (composer) composer.render();
         else renderer.render(scene, camera);
 
@@ -8994,14 +9528,14 @@ export default function App({
       }
       renderer.toneMappingExposure = THREE.MathUtils.damp(
         renderer.toneMappingExposure,
-        1.25,
+        1.22,
         6,
         dt
       );
       if (bloomPass) {
-        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.42, 6, dt);
-        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.32, 6, dt);
-        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.28, 6, dt);
+        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.20, 6, dt);
+        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.22, 6, dt);
+        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.44, 6, dt);
       }
 
       const activeBikeId = stateRefs.current.bikeId;
@@ -9077,6 +9611,8 @@ export default function App({
         !stateRefs.current.isTaxiDispatchOpen &&
         !stateRefs.current.isTaxiResultOpen &&
         !stateRefs.current.isUniversalResultOpen &&
+        !stateRefs.current.isMidnightGpOpen &&
+        !stateRefs.current.isRaceResultOpen &&
         !stateRefs.current.isIntercomOpen &&
         !stateRefs.current.isCityMapOpen &&
         !stateRefs.current.isWardrobeOpen &&
@@ -9383,10 +9919,17 @@ export default function App({
           }
         }
 
-        const cutLocked = sim.pizzaParkLock || sim.towPhase !== 'idle';
+        const raceCountdownLock = sim.activeRaceState?.phase === 'countdown';
+        const cutLocked = sim.pizzaParkLock || sim.towPhase !== 'idle' || raceCountdownLock;
         const isOnFootMode = stateRefs.current.playerVehicleMode === 'on_foot';
         if (cutLocked) {
-          if (sim.pizzaParkLock) {
+          if (raceCountdownLock && sim.activeRaceState) {
+            sim.worldX = sim.activeRaceState.gridSpawnPlayerX;
+            sim.worldZ = sim.activeRaceState.gridSpawnPlayerZ;
+            sim.headingYaw = sim.activeRaceState.gridSpawnPlayerYaw;
+            sim.groundY = sim.activeRaceState.gridSpawnPlayerY;
+            sim.speed = 0;
+          } else if (sim.pizzaParkLock) {
             sim.pizzaParkLockTimer -= dt;
             sim.worldX = THREE.MathUtils.damp(sim.worldX, sim.pizzaParkTargetX, 6.2, dt);
             sim.worldZ = THREE.MathUtils.damp(sim.worldZ, sim.pizzaParkTargetZ, 6.2, dt);
@@ -9400,7 +9943,7 @@ export default function App({
               envRig.urbanLife.cancelPizzaScene();
             }
           }
-          sim.speed = THREE.MathUtils.damp(sim.speed, 0, 10, dt);
+          sim.speed = raceCountdownLock ? 0 : THREE.MathUtils.damp(sim.speed, 0, 10, dt);
           sim.onFootSpeedMps = 0;
           sim.onFootSprinting = false;
           sim.isBoosting = false;
@@ -9754,13 +10297,28 @@ export default function App({
               ? Math.max(0.4, sim.speed / Math.max(1, gearOptimalFloor))
               : 1.0;
 
-          // Wet pavement & equipped tire compound braking deceleration
-          const brakeDecel = isWetRoad ? eff.brakeDecelWet : eff.brakeDecelDry;
+          // Smooth continuous progressive braking on [S] / [ArrowDown] (zero sudden threshold step + gentle apex feathering)
+          const baseBrakeDecel = isWetRoad
+            ? Math.max(eff.brakeDecelDry * 0.88, eff.brakeDecelWet)
+            : eff.brakeDecelDry;
+          const isSteeringNow = left || right || sim.touchSteerActive;
+          const brakeSpdNorm = THREE.MathUtils.clamp((sim.speed - 18) / 145, 0, 1);
+          const smoothBrakeShape = brakeSpdNorm * brakeSpdNorm * (3 - 2 * brakeSpdNorm);
+          let smoothBrakeDecel =
+            baseBrakeDecel * THREE.MathUtils.lerp(0.95, 2.55, smoothBrakeShape) +
+            Math.max(0, sim.speed - 70) * 1.15;
+          if (isSteeringNow && sim.speed > 0 && sim.speed < 52) {
+            const apexEase = THREE.MathUtils.clamp(sim.speed / 52, 0.28, 1.0);
+            smoothBrakeDecel *= apexEase * apexEase;
+          }
 
           if (brake) {
             sim.revLimiterActive = false;
+            sim.isBoosting = false;
+            sim.lateralVel = THREE.MathUtils.damp(sim.lateralVel, 0, 32, dt);
+            if (Math.abs(sim.lateralVel) < 0.08) sim.lateralVel = 0;
             if (sim.speed > 0.35) {
-              sim.speed = Math.max(0, sim.speed - brakeDecel * dt);
+              sim.speed = Math.max(0, sim.speed - smoothBrakeDecel * dt);
               sim.reverseHoldTimer = 0;
               if (sim.speed === 0) {
                 sim.parkedLatch = true;
@@ -9896,13 +10454,13 @@ export default function App({
 
           const targetForkDive =
             brake && sim.speed > 5 && sim.wheelieAngle < 0.03
-              ? Math.min(1, 0.42 + sim.speed / 185)
+              ? Math.min(1, 0.36 + sim.speed / 205)
               : 0;
-          sim.forkDive = THREE.MathUtils.damp(sim.forkDive, targetForkDive, 12, dt);
+          sim.forkDive = THREE.MathUtils.damp(sim.forkDive, targetForkDive, 9.5, dt);
 
           if (sim.speed > sim.maxSpeedAchieved) sim.maxSpeedAchieved = sim.speed;
 
-          // 2. DUAL-REGIME 360° STEERING (Effortless 180° U-Turns + Silky Highway Banking!)
+          // 2. DIRECT ZERO-DRIFT CORNERING & 2X TIGHTER TRAIL-BRAKING TURN RADIUS
           let rawSteer = 0;
           if (left) rawSteer -= 1;
           if (right) rawSteer += 1;
@@ -9910,32 +10468,67 @@ export default function App({
             rawSteer = Math.max(-1, Math.min(1, sim.touchSteerRatio));
           }
 
-          sim.steerFiltered = THREE.MathUtils.damp(sim.steerFiltered, rawSteer, 9.5, dt);
-
           const absSpeed = Math.abs(sim.speed);
+          const steerSpeedNorm = Math.min(1, absSpeed / 190);
+          const isReleasingSteer = Math.abs(rawSteer) < 0.05;
+          const steerDampRate = isReleasingSteer
+            ? 26.0
+            : brake
+              ? THREE.MathUtils.lerp(21.0, 17.0, steerSpeedNorm)
+              : THREE.MathUtils.lerp(18.5, 14.5, steerSpeedNorm);
+          sim.steerFiltered = THREE.MathUtils.damp(sim.steerFiltered, rawSteer, steerDampRate, dt);
+          if (isReleasingSteer && Math.abs(sim.steerFiltered) < 0.015) {
+            sim.steerFiltered = 0;
+          }
+
           const stopSteerAuth = Math.min(1, absSpeed / 2.2);
-          const leanSpeedScale = Math.min(1.0, (0.14 + absSpeed / 58) * stopSteerAuth);
-          const maxLeanRad = 0.34 * leanSpeedScale;
+          const leanSpeedScale = Math.min(1.0, (0.14 + absSpeed / 64) * stopSteerAuth);
+          const maxLeanRad = 0.26 * leanSpeedScale;
           const targetLean = -sim.steerFiltered * maxLeanRad;
-          const stiffness = 42;
-          const damping = 13.0;
+          const stiffness = 46;
+          const damping = isReleasingSteer ? 20.5 : 16.5;
           const leanAccel = (targetLean - sim.leanAngle) * stiffness - sim.leanVel * damping;
           sim.leanVel += leanAccel * dt;
-          sim.leanAngle = Math.max(-0.46, Math.min(0.46, sim.leanAngle + sim.leanVel * dt));
+          sim.leanAngle = Math.max(-0.34, Math.min(0.34, sim.leanAngle + sim.leanVel * dt));
+
+          const isHeavy4Wheel =
+            stateRefs.current.playerVehicleMode === 'marshrutka' ||
+            stateRefs.current.playerVehicleMode === 'taxi' ||
+            stateRefs.current.playerVehicleMode === 'car';
 
           let yawRate = 0;
           if (sim.speed < -0.35) {
-            yawRate = sim.steerFiltered * 1.18 * stopSteerAuth;
-          } else if (absSpeed < 10) {
-            yawRate = -sim.steerFiltered * 1.22 * stopSteerAuth;
+            yawRate = sim.steerFiltered * (isHeavy4Wheel ? 1.65 : 2.15);
           } else {
-            const speedTaper = 1 / (1 + Math.max(0, absSpeed - 48) / 72);
-            const lowTurnRate = -sim.steerFiltered * 1.48 * eff.steerResponse;
-            const bankTurnRate = Math.sin(sim.leanAngle) * 1.32 * eff.steerResponse;
-            // Slightly lighter steering while front wheel is airborne in Wheelie
-            const wheelieSteerMod = sim.wheelieAngle > 0.06 ? 0.72 : 1.0;
-            yawRate =
-              (lowTurnRate * speedTaper + bankTurnRate * (1 - speedTaper * 0.55)) * wheelieSteerMod;
+            // 2x faster & snappier steering across ALL modes + fast 180-deg pivot when stopped or moving slowly
+            const gripAuth = Math.min(1.18, 0.92 + (eff.steerResponse - 1.0) * 0.36);
+            const pivotMaxYaw = isHeavy4Wheel ? 2.35 : 3.45;
+            const pivotBlend = 1 - THREE.MathUtils.clamp(absSpeed / 18, 0, 1);
+            const pivotS = pivotBlend * pivotBlend * (3 - 2 * pivotBlend);
+
+            const baseCornerRate = brake
+              ? isHeavy4Wheel
+                ? 2.15
+                : 2.95
+              : isHeavy4Wheel
+                ? 1.48
+                : 1.92;
+            const speedDenominator = brake ? 225 : 175;
+            const speedAnchor = brake ? 44 : 40;
+            const speedFactor = 1 / (1 + Math.max(0, absSpeed - speedAnchor) / speedDenominator);
+            const wheelieSteerMod = sim.wheelieAngle > 0.06 ? 0.82 : 1.0;
+            const maxCornerYaw = brake
+              ? isHeavy4Wheel
+                ? 2.35
+                : 3.25
+              : isHeavy4Wheel
+                ? 1.55
+                : 2.18;
+            const movingYaw = Math.min(
+              maxCornerYaw,
+              baseCornerRate * gripAuth * speedFactor * wheelieSteerMod
+            );
+            yawRate = -sim.steerFiltered * THREE.MathUtils.lerp(movingYaw, pivotMaxYaw, pivotS);
           }
           sim.headingYaw += yawRate * dt;
 
@@ -9983,13 +10576,14 @@ export default function App({
             }
           }
 
-          // Lateral dodge impulse decay (governed by equipped tire dry/wet compound grip!)
-          sim.lateralVel = THREE.MathUtils.damp(
-            sim.lateralVel,
-            0,
-            isWetRoad ? eff.lateralDampWet : eff.lateralDampDry,
-            dt
+          // Maximum cornering tire grip: immediately eliminate sideways slip while turning or trail-braking
+          const cornerGripBoost = Math.abs(sim.steerFiltered) > 0.05 ? (brake ? 30.0 : 20.0) : 0;
+          const activeLatDamp = Math.max(
+            cornerGripBoost,
+            isWetRoad ? eff.lateralDampWet : eff.lateralDampDry
           );
+          sim.lateralVel = THREE.MathUtils.damp(sim.lateralVel, 0, activeLatDamp, dt);
+          if (Math.abs(sim.lateralVel) < 0.06) sim.lateralVel = 0;
         }
 
         // 3. 2D World Movement, Realistic Curb Suspension Hop, Venue OBB Collisions & Interactive City Venues!
@@ -10523,6 +11117,15 @@ export default function App({
                   completeOrFailTaxiOrderRef.current(
                     false,
                     'Автомобиль такси получил критические повреждения'
+                  );
+                } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                  sim.activeRaceState.crashesCount += 1;
+                  sim.hp = 38;
+                  sim.speed = Math.min(Math.abs(sim.speed), 24);
+                  showPopup(
+                    'АВАРИЯ НА ТРАССЕ!',
+                    'danger',
+                    'Аварийное восстановление байка (+38% брони)'
                   );
                 } else {
                   stateRefs.current.isGameOver = true;
@@ -11513,6 +12116,10 @@ export default function App({
 
         for (let i = 0; i < traffic.length; i++) {
           const car = traffic[i];
+          if (sim.activeRaceState && !isTrafficSlotActiveInRace(i, sim.activeRaceState.difficulty)) {
+            car.group.visible = false;
+            continue;
+          }
           car.nearMissCooldown = Math.max(0, car.nearMissCooldown - dt);
           car.passByCooldown = Math.max(0, car.passByCooldown - dt);
 
@@ -12404,6 +13011,7 @@ export default function App({
 
             for (let j = 0; j < traffic.length; j++) {
               if (i === j) continue;
+              if (sim.activeRaceState && !isTrafficSlotActiveInRace(j, sim.activeRaceState.difficulty)) continue;
               const other = traffic[j];
               if (other.servicePhase === 'docked') continue;
               const odx = other.worldX - car.worldX;
@@ -12673,10 +13281,10 @@ export default function App({
           const dz = sim.worldZ - car.worldZ;
           const distCarToPlayer = Math.hypot(dx, dz);
 
-          // Smart Distance LOD: cull distant traffic > 275m, only animate wheels/suspension < 135m
-          car.group.visible = distCarToPlayer < 275;
-          if (distCarToPlayer < 275 && car.group.scale.x < car.baseScale - 0.002) {
-            const nextScale = THREE.MathUtils.damp(car.group.scale.x, car.baseScale, 8, dt);
+          // Distance LOD aligned beyond night fog horizon (530m) so cars emerge smoothly from mist instead of popping
+          car.group.visible = distCarToPlayer < 530;
+          if (distCarToPlayer < 530 && car.group.scale.x < car.baseScale - 0.002) {
+            const nextScale = THREE.MathUtils.damp(car.group.scale.x, car.baseScale, 5.5, dt);
             car.group.scale.setScalar(
               Math.abs(car.baseScale - nextScale) < 0.005 ? car.baseScale : nextScale
             );
@@ -12701,13 +13309,13 @@ export default function App({
             });
           }
 
-          if (distCarToPlayer > 275) {
+          if (distCarToPlayer > 530) {
             if (car.convoyId > 0) {
-              if (car.convoyRole === 'lead' && distCarToPlayer > 335) {
+              if (car.convoyRole === 'lead' && distCarToPlayer > 590) {
                 const allConvoyFar = traffic.every(
                   (other) =>
                     other.convoyId !== car.convoyId ||
-                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 225
+                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 520
                 );
                 if (allConvoyFar) {
                   entityFactory.respawnTrafficVehicleInCity(
@@ -12715,12 +13323,20 @@ export default function App({
                     sim.worldX,
                     sim.worldZ,
                     traffic,
-                    false
+                    false,
+                    sim.headingYaw
                   );
                 }
               }
-            } else if (distCarToPlayer > (car.isPlayerRouteSister ? 720 : 490)) {
-              entityFactory.respawnTrafficVehicleInCity(car, sim.worldX, sim.worldZ, traffic, false);
+            } else if (distCarToPlayer > (car.isPlayerRouteSister ? 740 : 635)) {
+              entityFactory.respawnTrafficVehicleInCity(
+                car,
+                sim.worldX,
+                sim.worldZ,
+                traffic,
+                false,
+                sim.headingYaw
+              );
             }
             continue;
           }
@@ -12777,6 +13393,10 @@ export default function App({
                     stateRefs.current.careerState.activeTaxiOrder
                   ) {
                     completeOrFailTaxiOrderRef.current(false, 'Водитель такси получил травму в пути');
+                  } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                    sim.activeRaceState.crashesCount += 1;
+                    sim.hp = 38;
+                    showPopup('АВАРИЯ НА ТРАССЕ!', 'danger', 'Аварийное восстановление (+38% брони)');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -12840,6 +13460,11 @@ export default function App({
                       false,
                       'Автомобиль такси получил критические повреждения'
                     );
+                  } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                    sim.activeRaceState.crashesCount += 1;
+                    sim.hp = 38;
+                    sim.speed = Math.min(Math.abs(sim.speed), 24);
+                    showPopup('АВАРИЯ НА ТРАССЕ!', 'danger', 'Аварийное восстановление байка (+38% брони)');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -12940,10 +13565,10 @@ export default function App({
             }
           }
 
-          // E. Smooth Distance Fade (235m..275m)
+          // E. Deep Fog Horizon Fade (485m..528m) so traffic never shrinks or pops in clear sight
           let fadeFactor = 1.0;
-          if (distCarToPlayer > 235) {
-            const tFade = Math.min(1, (distCarToPlayer - 235) / (275 - 235));
+          if (distCarToPlayer > 485) {
+            const tFade = Math.min(1, (distCarToPlayer - 485) / (528 - 485));
             fadeFactor = Math.max(0.02, 1 - tFade * tFade * (3 - 2 * tFade));
           }
           const targetScale = car.baseScale * fadeFactor;
@@ -13113,6 +13738,11 @@ export default function App({
                       false,
                       'Автомобиль такси получил критические повреждения'
                     );
+                  } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                    sim.activeRaceState.crashesCount += 1;
+                    sim.hp = 38;
+                    sim.speed = Math.min(Math.abs(sim.speed), 24);
+                    showPopup('АВАРИЯ НА ТРАССЕ!', 'danger', 'Аварийное восстановление байка (+38% брони)');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -13223,6 +13853,10 @@ export default function App({
                     stateRefs.current.careerState.activeTaxiOrder
                   ) {
                     completeOrFailTaxiOrderRef.current(false, 'Водитель такси получил травму в пути');
+                  } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                    sim.activeRaceState.crashesCount += 1;
+                    sim.hp = 38;
+                    showPopup('АВАРИЯ НА ТРАССЕ!', 'danger', 'Аварийное восстановление (+38% брони)');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -13270,6 +13904,11 @@ export default function App({
                       false,
                       'Автомобиль такси получил критические повреждения'
                     );
+                  } else if (sim.activeRaceState && !sim.activeRaceState.playerFinished) {
+                    sim.activeRaceState.crashesCount += 1;
+                    sim.hp = 38;
+                    sim.speed = Math.min(Math.abs(sim.speed), 24);
+                    showPopup('АВАРИЯ НА ТРАССЕ!', 'danger', 'Аварийное восстановление байка (+38% брони)');
                   } else {
                     stateRefs.current.isGameOver = true;
                     setIsGameOver(true);
@@ -13342,6 +13981,66 @@ export default function App({
           } else if (distOrb > 515) {
             entityFactory.respawnOrbInCity(orb, sim.worldX, sim.worldZ, false);
           }
+        }
+
+        // 5B. Midnight GP Night Moto Race Simulation & Paddock Gantry Lights
+        if (sim.activeRaceState && sim.activeRaceTrack) {
+          const raceSt = sim.activeRaceState;
+          const raceEv = stepRaceSimulation(raceSt, {
+            dt,
+            track: sim.activeRaceTrack,
+            playerWorldX: sim.worldX,
+            playerWorldZ: sim.worldZ,
+            playerHeadingYaw: sim.headingYaw,
+            playerSpeedKmh: Math.max(0, sim.speed),
+            traffic,
+          });
+          sim.activeRaceRig?.update(raceSt, elapsed, dt);
+
+          const litLights =
+            raceSt.phase === 'countdown'
+              ? Math.max(1, Math.min(5, Math.ceil((3.0 - raceSt.countdownSec) * (5 / 3))))
+              : 0;
+          const isGoGreen = raceSt.phase === 'racing' && raceSt.countdownGoBannerSec > 0;
+          sim.permanentPaddockRig?.update(elapsed, litLights, isGoGreen);
+
+          if (raceEv.countdownTickBeep) {
+            audio.playRaceCountdownTone(false);
+          }
+          if (raceEv.raceGoTriggered) {
+            audio.playRaceCountdownTone(true);
+            showPopup('СТАРТ! ПОЛНЫЙ ГАЗ!', 'cyan', 'Вырывайтесь вперёд через шиканы и шпильки');
+          }
+          if (raceEv.checkpointPassed) {
+            audio.playRaceCheckpointBeep();
+          }
+          if (raceEv.lapCompleted !== null) {
+            showPopup(
+              raceEv.lapCompleted === raceSt.totalLaps
+                ? `ФИНАЛЬНЫЙ КРУГ ${raceEv.lapCompleted}/${raceSt.totalLaps}!`
+                : `КРУГ ${raceEv.lapCompleted}/${raceSt.totalLaps}`,
+              'magenta',
+              `Позиция: ${raceSt.playerRank} / 7`
+            );
+          }
+          if (raceEv.boostPadTriggered) {
+            sim.nitro = Math.min(100, sim.nitro + 38);
+            sim.speed = Math.max(sim.speed, 195);
+            sim.isBoosting = true;
+            audio.playNitroIgnition();
+            envRig.emitSparks(sim.worldX, sim.groundY + 0.35, sim.worldZ, 18, 0x22d3ee);
+            showPopup('N2O УСКОРИТЕЛЬ +38%', 'cyan', 'Рывок по трассе!');
+          }
+          if (raceEv.rivalBumpIntensity > 0.1 && sim.wallBumpCooldown <= 0) {
+            sim.wallBumpCooldown = 0.25;
+            audio.playCurbBump(raceEv.rivalBumpIntensity);
+            sim.shake = Math.max(sim.shake, 0.24);
+          }
+          if (raceEv.raceFinished) {
+            completeNightMotoRace(raceSt);
+          }
+        } else {
+          sim.permanentPaddockRig?.update(elapsed, 0, false);
         }
         }
       } else {
@@ -13721,16 +14420,18 @@ export default function App({
 
         if (!isOnFootRender && !sim.isOrbitDragging && document.pointerLockElement !== mount) {
           sim.vehCamIdleTimer = Math.max(0, sim.vehCamIdleTimer - dt);
-          if (sim.vehCamIdleTimer <= 0 && Math.abs(sim.speed) > 16) {
+          const isTurningVeh = Math.abs(sim.steerFiltered) > 0.04 || left || right;
+          if ((isTurningVeh || sim.vehCamIdleTimer <= 0) && (isTurningVeh || Math.abs(sim.speed) > 1.5)) {
             const yawDiffVeh = Math.atan2(
               Math.sin(-sim.vehCamOrbitYaw),
               Math.cos(-sim.vehCamOrbitYaw)
             );
+            const camFollowRate = isTurningVeh ? 14.5 : 8.5;
             sim.vehCamOrbitYaw = Math.atan2(
-              Math.sin(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, 3.4 * dt)),
-              Math.cos(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, 3.4 * dt))
+              Math.sin(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt)),
+              Math.cos(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt))
             );
-            sim.vehCamOrbitPitch = THREE.MathUtils.damp(sim.vehCamOrbitPitch, -0.14, 3.4, dt);
+            sim.vehCamOrbitPitch = THREE.MathUtils.damp(sim.vehCamOrbitPitch, -0.14, 7.5, dt);
           }
         }
 
@@ -14154,8 +14855,8 @@ export default function App({
         );
         camera.rotation.set(
           -0.012 + sim.pitchAngle + sim.wheelieAngle * 0.85,
-          sim.headingYaw + sim.leanAngle * 0.04,
-          sim.leanAngle * 0.4
+          sim.headingYaw + sim.leanAngle * 0.03,
+          sim.leanAngle * 0.24
         );
       }
 
@@ -14321,11 +15022,26 @@ export default function App({
             }
           : null;
       const missionWaypointCoordNow = getActiveMissionTargetCoord(stateRefs.current.missionState);
-      const gpsOverrideTarget = activeTransitStop
-        ? activeTransitWps && sim.transitWaypointIndex < activeTransitWps.length
-          ? activeTransitWps[sim.transitWaypointIndex]
-          : { worldX: activeTransitStop.worldX, worldZ: activeTransitStop.worldZ }
-        : activeTaxiTarget ?? activePizzaTarget ?? activeUnivMissionGps ?? activeCustomTarget;
+      const activeRaceForGps =
+        sim.activeRaceState && sim.activeRaceTrack && !sim.activeRaceState.playerFinished
+          ? {
+              state: sim.activeRaceState,
+              track: sim.activeRaceTrack,
+              nextCp:
+                sim.activeRaceTrack.checkpoints[sim.activeRaceState.nextCheckpointIndex] ??
+                sim.activeRaceTrack.checkpoints[0],
+            }
+          : null;
+      const gpsOverrideTarget = activeRaceForGps
+        ? {
+            worldX: activeRaceForGps.nextCp.worldX,
+            worldZ: activeRaceForGps.nextCp.worldZ,
+          }
+        : activeTransitStop
+          ? activeTransitWps && sim.transitWaypointIndex < activeTransitWps.length
+            ? activeTransitWps[sim.transitWaypointIndex]
+            : { worldX: activeTransitStop.worldX, worldZ: activeTransitStop.worldZ }
+          : activeTaxiTarget ?? activePizzaTarget ?? activeUnivMissionGps ?? activeCustomTarget;
 
       const guidance = gpsOverrideTarget
         ? computeDynamicGpsGuidanceToWorld(
@@ -14350,7 +15066,12 @@ export default function App({
       let wfLabel = '';
       let wfHex = '#22d3ee';
       let wfIsCustom = false;
-      if (activeTransitStop) {
+      if (activeRaceForGps) {
+        wfTargetX = activeRaceForGps.nextCp.worldX;
+        wfTargetZ = activeRaceForGps.nextCp.worldZ;
+        wfLabel = `Чекпоинт ${activeRaceForGps.state.nextCheckpointIndex + 1}/${activeRaceForGps.track.checkpoints.length}`;
+        wfHex = activeRaceForGps.state.accentHex;
+      } else if (activeTransitStop) {
         wfTargetX = gpsOverrideTarget?.worldX ?? activeTransitStop.worldX;
         wfTargetZ = gpsOverrideTarget?.worldZ ?? activeTransitStop.worldZ;
         wfLabel = activeTransitStop.name;
@@ -14419,25 +15140,53 @@ export default function App({
         customBeaconRig.group.visible = false;
       }
 
-      if (!inInterior && camMode !== CameraMode.Cockpit && wfTargetX !== null && wfTargetZ !== null) {
+      if (!inInterior && wfTargetX !== null && wfTargetZ !== null) {
         const vModeWf = stateRefs.current.playerVehicleMode;
-        const wfArrowY =
-          vModeWf === 'marshrutka'
-            ? 3.05
-            : vModeWf === 'car' || vModeWf === 'taxi'
-              ? 2.55
-              : vModeWf === 'quad'
-                ? 2.35
-                : 2.25;
+        const wfIsOnFootFirstPerson = isOnFootRender && camMode !== CameraMode.Chase;
+        const wfIsBikeFirstPerson =
+          !isOnFootRender &&
+          vModeWf === 'bike' &&
+          (camMode === CameraMode.Cockpit || camMode === CameraMode.Visor);
+        const wfIsFirstPerson = wfIsBikeFirstPerson || wfIsOnFootFirstPerson;
+
+        const wfLookYaw = wfIsOnFootFirstPerson ? sim.camOrbitYaw : sim.headingYaw;
+        const wfFwdX = -Math.sin(wfLookYaw);
+        const wfFwdZ = -Math.cos(wfLookYaw);
+
+        const wfArrowY = wfIsBikeFirstPerson
+          ? sim.groundY + sim.hopY + 1.88
+          : wfIsOnFootFirstPerson
+            ? camera.position.y + 0.62
+            : sim.groundY +
+              sim.hopY +
+              (vModeWf === 'marshrutka'
+                ? 3.85
+                : vModeWf === 'car' || vModeWf === 'taxi'
+                  ? 3.25
+                  : vModeWf === 'quad'
+                    ? 2.95
+                    : 2.88);
+        const wfAnchorX = wfIsFirstPerson ? sim.worldX + wfFwdX * 3.05 : sim.worldX;
+        const wfAnchorZ = wfIsFirstPerson ? sim.worldZ + wfFwdZ * 3.05 : sim.worldZ;
+        const camDx = camera.position.x - sim.worldX;
+        const camDz = camera.position.z - sim.worldZ;
+        const wfCamYaw = wfIsFirstPerson
+          ? wfLookYaw
+          : camDx * camDx + camDz * camDz > 0.04
+            ? Math.atan2(camDx, camDz)
+            : sim.headingYaw;
         ensureWayfinderArrowRig().update(
           true,
-          sim.worldX,
-          sim.groundY + sim.hopY + wfArrowY,
-          sim.worldZ,
+          wfAnchorX,
+          wfArrowY,
+          wfAnchorZ,
           wfTargetX,
           wfTargetZ,
+          wfCamYaw,
           wfHex,
-          elapsed
+          elapsed,
+          wfIsFirstPerson ? 0.72 : 1.0,
+          wfIsFirstPerson ? 0.76 : 0.54
         );
       } else if (wayfinderArrowRig) {
         wayfinderArrowRig.group.visible = false;
@@ -14469,6 +15218,11 @@ export default function App({
         worldX: PLAYER_HOME_ANCHOR.porchWorldX,
         worldZ: PLAYER_HOME_ANCHOR.porchWorldZ,
       });
+      radarPois.push({
+        kind: 'race_paddock',
+        worldX: RACE_PADDOCK_ANCHOR.worldX,
+        worldZ: RACE_PADDOCK_ANCHOR.worldZ,
+      });
       if (sim.parkedVehicle) {
         radarPois.push({
           kind: 'parked_vehicle',
@@ -14477,6 +15231,20 @@ export default function App({
         });
       }
       gpsLiveRef.current.pois = radarPois;
+      gpsLiveRef.current.raceMode = activeRaceForGps
+        ? {
+            active: true,
+            accentHex: activeRaceForGps.state.accentHex,
+            trackOutline: activeRaceForGps.track.mapOutline,
+            nextCheckpointWorldX: activeRaceForGps.nextCp.worldX,
+            nextCheckpointWorldZ: activeRaceForGps.nextCp.worldZ,
+            rivals: activeRaceForGps.state.rivals.map((r) => ({
+              worldX: r.worldX,
+              worldZ: r.worldZ,
+              bodyHex: r.spec.bodyHex,
+            })),
+          }
+        : null;
       gpsLiveRef.current.pizzaTargetActive = Boolean(activePizzaTarget);
       gpsLiveRef.current.pizzaTargetWorldX = activePizzaTarget?.worldX;
       gpsLiveRef.current.pizzaTargetWorldZ = activePizzaTarget?.worldZ;
@@ -14488,7 +15256,8 @@ export default function App({
       gpsLiveRef.current.taxiTargetWorldZ = activeTaxiTarget?.worldZ;
       gpsLiveRef.current.taxiTargetLabel = activeTaxiTarget?.label ?? null;
       gpsLiveRef.current.customTargetActive = Boolean(
-        !activeTransitStop &&
+        !activeRaceForGps &&
+          !activeTransitStop &&
           !activeTaxiTarget &&
           !activePizzaTarget &&
           !activeUnivMissionGps &&
@@ -14496,7 +15265,8 @@ export default function App({
       );
       gpsLiveRef.current.customTargetLabel = activeCustomTarget?.label ?? null;
       gpsLiveRef.current.homeTargetActive = Boolean(
-        !activeTransitStop &&
+        !activeRaceForGps &&
+          !activeTransitStop &&
           !activeTaxiTarget &&
           !activePizzaTarget &&
           activeCustomTarget &&
@@ -14510,7 +15280,8 @@ export default function App({
             ) < 16)
       );
       gpsLiveRef.current.missionTargetActive = Boolean(
-        !activeTransitStop &&
+        !activeRaceForGps &&
+          !activeTransitStop &&
           !activeTaxiTarget &&
           !activePizzaTarget &&
           (activeUnivMissionGps || activeCustomTarget || missionWaypointCoordNow)
@@ -14550,6 +15321,7 @@ export default function App({
       let warnRight = false;
       const mirrorBlips: MirrorVehicleBlip[] = [];
       for (let i = 0; i < traffic.length; i++) {
+        if (sim.activeRaceState && !isTrafficSlotActiveInRace(i, sim.activeRaceState.difficulty)) continue;
         const tc = traffic[i];
         const rdx = tc.worldX - sim.worldX;
         const rdz = tc.worldZ - sim.worldZ;
@@ -14678,6 +15450,8 @@ export default function App({
           !stateRefs.current.isTaxiDispatchOpen &&
           !stateRefs.current.isTaxiResultOpen &&
           !stateRefs.current.isUniversalResultOpen &&
+          !stateRefs.current.isMidnightGpOpen &&
+          !stateRefs.current.isRaceResultOpen &&
           !stateRefs.current.isAutoNpcOpen &&
           !stateRefs.current.isGarageFleetOpen &&
           !stateRefs.current.isPcBrowserOpen,
@@ -15127,10 +15901,39 @@ export default function App({
           setPizzaInteractPrompt(nextPrompt);
         }
 
+        // Sync interactive [E] Midnight GP Paddock Prompt (deduplicated)
+        const distPaddockHud = Math.hypot(
+          RACE_PADDOCK_ANCHOR.worldX - sim.worldX,
+          RACE_PADDOCK_ANCHOR.worldZ - sim.worldZ
+        );
+        const nextPaddockPrompt = Boolean(
+          stateRefs.current.screenMode === 'highway' &&
+            !inInterior &&
+            !sim.activeRaceState &&
+            !aoHud &&
+            !stateRefs.current.careerState.activeTransitShift &&
+            !stateRefs.current.careerState.activeTaxiOrder &&
+            !stateRefs.current.isGameOver &&
+            !stateRefs.current.isPaused &&
+            !stateRefs.current.isStoOpen &&
+            !stateRefs.current.isDealershipOpen &&
+            !stateRefs.current.isPizzaDispatchOpen &&
+            !stateRefs.current.isProfessionsHubOpen &&
+            !stateRefs.current.isMidnightGpOpen &&
+            !stateRefs.current.isRaceResultOpen &&
+            distPaddockHud <= 28
+        );
+        if (nextPaddockPrompt !== lastPaddockPromptKeyRef.current) {
+          lastPaddockPromptKeyRef.current = nextPaddockPrompt;
+          setPaddockInteractPrompt(nextPaddockPrompt);
+        }
+
         // Sync interactive [E] Public Transit Bus/Marshrutka Stop prompt (deduplicated)
         let nextStopPrompt: NearestStopAnchor | null = null;
         if (
           stateRefs.current.playerVehicleMode === 'bike' &&
+          !sim.activeRaceState &&
+          !nextPaddockPrompt &&
           !aoHud &&
           !stateRefs.current.isGameOver &&
           !stateRefs.current.isPaused &&
@@ -15162,6 +15965,8 @@ export default function App({
         let nextTaxiPrompt: NearestTaxiStandAnchor | null = null;
         if (
           stateRefs.current.playerVehicleMode === 'bike' &&
+          !sim.activeRaceState &&
+          !nextPaddockPrompt &&
           !aoHud &&
           !nextStopPrompt &&
           !stateRefs.current.careerState.activeTransitShift &&
@@ -15188,8 +15993,17 @@ export default function App({
           lastTaxiPromptKeyRef.current = nextTaxiKey;
           setTaxiInteractPrompt(nextTaxiPrompt);
         }
+
+        if (sim.activeRaceState) {
+          setActiveRaceUi({
+            ...sim.activeRaceState,
+            standings: [...sim.activeRaceState.standings],
+          });
+        }
       }
 
+      permanentPaddockRig.rootGroup.visible = !inInterior;
+      if (activeRaceRig) activeRaceRig.rootGroup.visible = !inInterior;
       if (composer) composer.render();
       else renderer.render(scene, camera);
 
@@ -15256,6 +16070,8 @@ export default function App({
       customBeaconRig?.dispose();
       wayfinderArrowRig?.dispose();
       towTruckRig?.dispose();
+      permanentPaddockRig.dispose();
+      activeRaceRig?.dispose();
       routeObstacleRig.dispose();
       envRig.dispose();
       entityFactory.dispose();
@@ -16613,6 +17429,22 @@ export default function App({
                     onClick={() => {
                       setIsHudMenuOpen(false);
                       stateRefs.current.isHudMenuOpen = false;
+                      openMidnightGp();
+                    }}
+                    className="col-span-2 inline-flex items-center justify-between gap-2 px-3 py-2.5 rounded-lg bg-purple-600/25 hover:bg-purple-600/35 border border-purple-400/60 text-purple-100 cursor-pointer"
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5 text-amber-300 shrink-0" />
+                      <span>Midnight GP · Мотогонка (5 этапов)</span>
+                    </span>
+                    <span className="text-[10px] font-mono-num text-purple-200">
+                      {raceProgress.unlockedStageNumber}/5
+                    </span>
+                  </button>
+                  <button
+                    onClick={() => {
+                      setIsHudMenuOpen(false);
+                      stateRefs.current.isHudMenuOpen = false;
                       openProfessionsHub();
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0d1124] hover:bg-[#151b38] border border-white/12 text-slate-200 cursor-pointer"
@@ -16980,9 +17812,41 @@ export default function App({
               </div>
             )}
 
+          {/* Interactive [E] Midnight GP Paddock Prompt */}
+          {!gasStationPumpInfo &&
+            !isFuelEmptyUi &&
+            paddockInteractPrompt &&
+            !activeRaceUi &&
+            !pizzaInteractPrompt &&
+            !careerState.activeTransitShift &&
+            !careerState.activeTaxiOrder && (
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-auto absolute bottom-24 left-1/2 -translate-x-1/2 z-30"
+              >
+                <button
+                  onClick={openMidnightGp}
+                  className="flex items-center gap-3 px-4 py-2.5 rounded-xl border border-purple-400/80 bg-[#0b071c]/95 hover:bg-[#160f36] text-white text-left transition-all cursor-pointer shadow-xl"
+                >
+                  <div className="w-8 h-8 rounded-lg bg-purple-400 flex items-center justify-center font-display font-black text-sm text-slate-950 shrink-0">
+                    E
+                  </div>
+                  <div className="min-w-0">
+                    <div className="font-display text-xs sm:text-sm font-bold tracking-wide">
+                      [E] Старт ночной мотогонки · Midnight GP
+                    </div>
+                    <div className="text-[11px] text-purple-200 truncate mt-0.5">
+                      5 этапов · 6 соперников · Призовые и бонусы ({raceProgress.unlockedStageNumber}/5 открыто)
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+
           {/* Interactive [E] Taxi Stand Dispatch Prompt */}
           {!gasStationPumpInfo &&
             !isFuelEmptyUi &&
+            !paddockInteractPrompt &&
             taxiInteractPrompt &&
             !stopInteractPrompt &&
             !pizzaInteractPrompt &&
@@ -18370,6 +19234,8 @@ export default function App({
               )
             : []
         }
+        raceProgress={raceProgress}
+        raceDifficulty={raceProgress.preferredDifficulty}
         playerCredits={tuningCredits}
         playerWorldX={hudPos.x}
         playerWorldZ={hudPos.z}
@@ -18395,6 +19261,12 @@ export default function App({
           closeProfessionsHub();
           openTaxiDispatch();
         }}
+        onOpenMidnightGp={() => {
+          closeProfessionsHub();
+          openMidnightGp();
+        }}
+        onChangeRaceDifficulty={handleChangeRaceDifficulty}
+        onStartRaceStage={startNightMotoRace}
         onStartRandomJob={handleStartRandomProfessionJob}
         onReplayHistoryItem={handleReplayCareerHistoryItem}
         onCancelActiveMission={() => {
@@ -18410,6 +19282,74 @@ export default function App({
         }}
         onUpgradeSkill={handleUpgradeProfessionSkill}
         onNavigateToStart={handleNavigateToProfessionStart}
+      />
+
+      {/* Midnight GP Live Telemetry & Countdown Overlay */}
+      {screenMode === 'highway' && activeRaceUi && !zenMode && (
+        <RaceHudOverlay
+          raceState={activeRaceUi}
+          onRestart={() => startNightMotoRace(activeRaceUi.stageId, activeRaceUi.difficulty)}
+          onExit={() => abandonNightMotoRace(false)}
+        />
+      )}
+
+      {/* Midnight GP Championship Briefing & Stage Selector Modal */}
+      <MidnightGPModal
+        isOpen={isMidnightGpOpen}
+        progress={raceProgress}
+        difficulty={raceProgress.preferredDifficulty}
+        playerCredits={tuningCredits}
+        playerWorldX={hudPos.x}
+        playerWorldZ={hudPos.z}
+        hasBlockingShift={Boolean(
+          careerState.activeTransitShift ||
+            careerState.activeTaxiOrder ||
+            pizzaState.activeOrder
+        )}
+        onClose={closeMidnightGp}
+        onChangeDifficulty={handleChangeRaceDifficulty}
+        onStartStage={startNightMotoRace}
+        onNavigateToPaddock={() => {
+          closeMidnightGp();
+          handleNavigateToProfessionStart('racer');
+        }}
+        onOpenGarageTuning={() => {
+          closeMidnightGp();
+          openGarage();
+        }}
+      />
+
+      {/* Midnight GP Post-Race Podium & Prize Result Modal */}
+      <RaceResultModal
+        result={raceResultSummary}
+        onNextStage={() => {
+          if (!raceResultSummary) return;
+          const nextNum = Math.min(5, raceResultSummary.stageNumber + 1);
+          const nextIds: RaceStageId[] = [
+            'stage_1_midtown_snake',
+            'stage_2_arasaka_chicanes',
+            'stage_3_harbor_hairpins',
+            'stage_4_canal_bridge',
+            'stage_5_grand_finale',
+          ];
+          const nextId = nextIds[nextNum - 1] ?? 'stage_5_grand_finale';
+          const runDiff = raceResultSummary.difficulty;
+          stateRefs.current.isRaceResultOpen = false;
+          setRaceResultSummary(null);
+          startNightMotoRace(nextId, runDiff);
+        }}
+        onReplay={() => {
+          if (!raceResultSummary) return;
+          const sid = raceResultSummary.stageId;
+          const runDiff = raceResultSummary.difficulty;
+          stateRefs.current.isRaceResultOpen = false;
+          setRaceResultSummary(null);
+          startNightMotoRace(sid, runDiff);
+        }}
+        onReturnToCity={() => {
+          stateRefs.current.isRaceResultOpen = false;
+          setRaceResultSummary(null);
+        }}
       />
 
       {/* Public Transit Route Selection Modal (Stop [E]) */}

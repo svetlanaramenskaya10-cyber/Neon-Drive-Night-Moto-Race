@@ -51,6 +51,10 @@ import {
   AutoBusinessState,
   createDefaultAutoBusinessState,
 } from '../midnightRider/game/autoBusiness';
+import {
+  createDefaultNightMotoRaceProgress,
+  NightMotoRaceProgress,
+} from '../midnightRider/game/race/nightMotoRaceTracks';
 
 // ==================== STORAGE KEYS ====================
 
@@ -161,6 +165,7 @@ export interface NightMotoSaveState {
     careerData?: CareerSaveData;
   };
   autoBusiness?: AutoBusinessState;
+  nightMotoRaceProgress?: NightMotoRaceProgress;
 }
 
 export interface SharedProfileState {
@@ -328,6 +333,7 @@ export function createDefaultNightMotoState(): NightMotoSaveState {
       careerData: createDefaultCareerSaveData(),
     },
     autoBusiness: createDefaultAutoBusinessState(),
+    nightMotoRaceProgress: createDefaultNightMotoRaceProgress(),
   };
 }
 

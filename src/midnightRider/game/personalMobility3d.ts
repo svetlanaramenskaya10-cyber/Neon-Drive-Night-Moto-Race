@@ -286,7 +286,7 @@ export function createPersonalMobilityRig(
       lLeg.knee.rotation.x = -0.26;
       rLeg.knee.rotation.x = -0.18;
     } else {
-      // Athletic surfer / skater sideways crouch stance
+      // Athletic surfer / skater sideways crouch stance anchored cleanly on deck top
       torso.rotation.set(-0.18, Math.PI * 0.36, 0);
       lArm.shoulder.rotation.set(0.18, 0, -0.46);
       rArm.shoulder.rotation.set(-0.14, 0, 0.46);

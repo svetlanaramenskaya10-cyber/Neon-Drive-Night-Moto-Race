@@ -34,13 +34,15 @@ export interface EntityFactory {
     playerWorldX: number,
     playerWorldZ: number,
     existingCars: TrafficVehicle[],
-    preferNear?: boolean
+    preferNear?: boolean,
+    playerHeadingYaw?: number
   ) => void;
   assignPlayerRouteSisters: (
     existingCars: TrafficVehicle[],
     routeId: string,
     playerWorldX: number,
-    playerWorldZ: number
+    playerWorldZ: number,
+    playerHeadingYaw?: number
   ) => void;
   clearPlayerRouteSisters: (existingCars: TrafficVehicle[]) => void;
   updateTrafficWorldPose: (car: TrafficVehicle) => void;
@@ -1008,7 +1010,8 @@ export function createEntityFactory(): EntityFactory {
     playerWorldX: number,
     playerWorldZ: number,
     existingCars: TrafficVehicle[],
-    preferNear = false
+    preferNear = false,
+    playerHeadingYaw?: number
   ) => {
     // Mayor Motorcade followers always snap directly into tight column behind their lead escort G-Wagen!
     if (car.convoyId > 0 && car.convoyRole !== 'lead') {
@@ -1026,6 +1029,38 @@ export function createEntityFactory(): EntityFactory {
     const centerIz = Math.round(playerWorldZ / CITY_BLOCK_PITCH);
     const isRareSpecial = car.kind === 'wedding_limo' || car.convoyId > 0;
 
+    const hasHeading =
+      typeof playerHeadingYaw === 'number' && Number.isFinite(playerHeadingYaw);
+    const pFwdX = hasHeading ? -Math.sin(playerHeadingYaw) : 0;
+    const pFwdZ = hasHeading ? -Math.cos(playerHeadingYaw) : -1;
+    const domAxis: RoadAxis = Math.abs(pFwdZ) >= Math.abs(pFwdX) ? 'ns' : 'ew';
+
+    // STRICT rule: NEVER allow spawned or recycled traffic in front of the player or
+    // inside peripheral camera sightlines.
+    // - On initial start (`nearMode = true`): strictly >= 145m behind the player's back (`fwdDot <= -145`), dist >= 175m.
+    // - On runtime recycle (`nearMode = false`): strictly >= 320m behind the player's back (`fwdDot <= -320`)
+    //   AND beyond the 530m traffic visibility cutoff (`dist >= 538m`, `< 615m`).
+    const isBlockedByPlayerView = (
+      candX: number,
+      candZ: number,
+      nearMode: boolean
+    ): boolean => {
+      const dx = candX - playerWorldX;
+      const dz = candZ - playerWorldZ;
+      const dist = Math.hypot(dx, dz);
+      const fwdDot = dx * pFwdX + dz * pFwdZ;
+
+      if (nearMode) {
+        if (dist < 175 || dist > 540) return true;
+        if (fwdDot > -145) return true;
+        return false;
+      }
+
+      if (dist < 538 || dist > 615) return true;
+      if (fwdDot > -320) return true;
+      return false;
+    };
+
     const pickLegalLaneIdx = (axis: RoadAxis, gridLine: number): number => {
       if (car.convoyId > 0) return 1;
       if (car.isHeavyTransit) return Math.random() < 0.78 ? 2 : 1;
@@ -1036,25 +1071,23 @@ export function createEntityFactory(): EntityFactory {
       return Math.floor(Math.random() * 3);
     };
 
-    let chosenAxis: RoadAxis = Math.random() < 0.56 ? 'ns' : 'ew';
-    let chosenGridLine = centerIx;
+    let chosenAxis: RoadAxis = domAxis;
+    let chosenGridLine = domAxis === 'ns' ? centerIx : centerIz;
     let chosenTravelSign: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
     let chosenLaneIdx = pickLegalLaneIdx(chosenAxis, chosenGridLine);
     let chosenLaneOffset = RIGHT_SIDE_LANES[chosenLaneIdx];
     let chosenAlong = 0;
 
-    // Heavily favor the player's current and adjacent avenues so moving traffic & motorcades are frequent!
+    // Parallel street offsets around player: keep within +-1 block so radial distance stays < 615m recycle threshold
     const linePool =
       car.convoyId > 0
-        ? [-1, 0, 0, 1]
-        : preferNear
-          ? [-1, 0, 0, 0, 1, -2, 2]
-          : [-1, -1, 0, 0, 0, 1, 1, -2, 2];
+        ? [0, -1, 1]
+        : [-1, 0, 1, -1, 1];
 
     const assignedRoute = getTransitRouteById(car.transitRouteId);
     const isShuttleOrTransit = Boolean(assignedRoute);
 
-    // If this vehicle is an active sister marshrutka on a multi-leg winding route, keep it on its route legs near player!
+    // If this vehicle is an active sister marshrutka on a multi-leg winding route, keep it on its route legs strictly BEHIND player!
     if (car.isPlayerRouteSister && assignedRoute?.legs && assignedRoute.legs.length > 0) {
       const legs = assignedRoute.legs;
       let bestLegIdx = 0;
@@ -1070,65 +1103,102 @@ export function createEntityFactory(): EntityFactory {
           bestLegIdx = li;
         }
       }
-      const chosenLegIdx = (bestLegIdx + (Math.random() < 0.5 ? 1 : legs.length - 1)) % legs.length;
-      const leg = legs[chosenLegIdx];
-      const rDir: 1 | -1 = Math.random() < 0.65 ? 1 : -1;
-      const tAlong = leg.startAlong + (leg.endAlong - leg.startAlong) * (0.28 + Math.random() * 0.44);
-      car.axis = leg.axis;
-      car.gridLine = leg.gridLine;
-      car.travelSign = (leg.travelSign * rDir) as -1 | 1;
-      car.routeLegIndex = chosenLegIdx;
-      car.routeDir = rDir;
-      car.laneIndex = 2;
-      car.targetLaneIndex = 2;
-      car.laneOffset = RIGHT_SIDE_LANES[2];
-      car.targetLaneOffset = RIGHT_SIDE_LANES[2];
-      car.alongCoord = tAlong;
-      car.baseSpeed = bp.minBaseKmh + Math.random() * (bp.maxBaseKmh - bp.minBaseKmh);
-      car.speed = car.baseSpeed;
-      car.passed = false;
-      car.nearMissCooldown = 0;
-      car.signalDir = 0;
-      car.signalTimer = 0;
-      car.isBraking = false;
-      car.turnPhase = 'none';
-      car.turnDir = 0;
-      car.turnProgress = 0;
-      car.lastTurnedInterKey = '';
-      car.servicePhase = 'none';
-      car.serviceTimer = 0;
-      car.serviceProgress = 0;
-      car.activeServiceZoneKey = '';
-      car.laneChangeCooldown = 5;
-      car.knockbackVelX = 0;
-      car.knockbackVelZ = 0;
-      car.passByCooldown = 0;
-      car.isGaiInspection = false;
-      car.isTerminalTurnaround = false;
-      car.car3d.setBrakeLights(false);
-      for (const lb of car.leftBlinkers) lb.visible = false;
-      for (const rb of car.rightBlinkers) rb.visible = false;
-      updateTrafficWorldPose(car);
-      car.group.scale.setScalar(car.baseScale);
-      return;
+
+      let safeLegIdx = bestLegIdx;
+      let safeAlong = legs[safeLegIdx].startAlong;
+      let safeDir: 1 | -1 = 1;
+      let foundSisterSlot = false;
+
+      for (let off = 0; off < legs.length; off++) {
+        const idx = (bestLegIdx + off) % legs.length;
+        const lg = legs[idx];
+        const perp = lg.gridLine * CITY_BLOCK_PITCH;
+        for (const frac of [0.12, 0.28, 0.45, 0.62, 0.78, 0.9]) {
+          const candAlong = lg.startAlong + (lg.endAlong - lg.startAlong) * frac;
+          const cx = lg.axis === 'ns' ? perp : candAlong;
+          const cz = lg.axis === 'ns' ? candAlong : perp;
+          if (!isBlockedByPlayerView(cx, cz, preferNear)) {
+            safeLegIdx = idx;
+            safeAlong = candAlong;
+            safeDir = Math.random() < 0.65 ? 1 : -1;
+            foundSisterSlot = true;
+            break;
+          }
+        }
+        if (foundSisterSlot) break;
+      }
+
+      if (foundSisterSlot) {
+        const leg = legs[safeLegIdx];
+        car.axis = leg.axis;
+        car.gridLine = leg.gridLine;
+        car.travelSign = (leg.travelSign * safeDir) as -1 | 1;
+        car.routeLegIndex = safeLegIdx;
+        car.routeDir = safeDir;
+        car.laneIndex = 2;
+        car.targetLaneIndex = 2;
+        car.laneOffset = RIGHT_SIDE_LANES[2];
+        car.targetLaneOffset = RIGHT_SIDE_LANES[2];
+        car.alongCoord = safeAlong;
+        car.baseSpeed = bp.minBaseKmh + Math.random() * (bp.maxBaseKmh - bp.minBaseKmh);
+        car.speed = car.baseSpeed;
+        car.passed = false;
+        car.nearMissCooldown = 0;
+        car.signalDir = 0;
+        car.signalTimer = 0;
+        car.isBraking = false;
+        car.turnPhase = 'none';
+        car.turnDir = 0;
+        car.turnProgress = 0;
+        car.lastTurnedInterKey = '';
+        car.servicePhase = 'none';
+        car.serviceTimer = 0;
+        car.serviceProgress = 0;
+        car.activeServiceZoneKey = '';
+        car.laneChangeCooldown = 5;
+        car.knockbackVelX = 0;
+        car.knockbackVelZ = 0;
+        car.passByCooldown = 0;
+        car.isGaiInspection = false;
+        car.isTerminalTurnaround = false;
+        car.car3d.setBrakeLights(false);
+        for (const lb of car.leftBlinkers) lb.visible = false;
+        for (const rb of car.rightBlinkers) rb.visible = false;
+        updateTrafficWorldPose(car);
+        car.group.scale.setScalar(preferNear ? car.baseScale : car.baseScale * 0.05);
+        return;
+      }
+      // If no fixed sister route slot is strictly behind & outside visibility, continue to general behind-player spawn
     }
 
-    for (let attempt = 0; attempt < 14; attempt++) {
-      if (assignedRoute) {
+    let placedCleanly = false;
+    for (let attempt = 0; attempt < 24; attempt++) {
+      if (assignedRoute && attempt < 12) {
         chosenAxis = assignedRoute.axis;
         const baseCenter = chosenAxis === 'ns' ? centerIx : centerIz;
         const primaryCorridor = pickCorridorLineForRoute(assignedRoute, baseCenter);
         chosenGridLine =
-          attempt < 8
+          attempt < 6
             ? primaryCorridor
-            : primaryCorridor + (attempt % 2 === 0 ? 2 : -2);
-        if (Math.abs(chosenGridLine - baseCenter) > 2) {
-          chosenGridLine = primaryCorridor;
+            : primaryCorridor + (attempt % 2 === 0 ? 1 : -1);
+        if (Math.abs(chosenGridLine - baseCenter) > 1) {
+          chosenGridLine = baseCenter + (chosenGridLine >= baseCenter ? 1 : -1);
         }
       } else {
-        chosenAxis = Math.random() < 0.56 ? 'ns' : 'ew';
-        const gridOffset = linePool[Math.floor(Math.random() * linePool.length)];
-        chosenGridLine = (chosenAxis === 'ns' ? centerIx : centerIz) + gridOffset;
+        // Favor roads parallel to player heading so traffic flows naturally behind, or cross streets strictly behind player
+        const useParallel = attempt >= 16 || Math.random() < 0.78;
+        chosenAxis = useParallel ? domAxis : domAxis === 'ns' ? 'ew' : 'ns';
+        const baseCenter = chosenAxis === 'ns' ? centerIx : centerIz;
+        const axisFwdComp = chosenAxis === 'ns' ? pFwdZ : pFwdX;
+        if (Math.abs(axisFwdComp) > 0.25) {
+          const gridOffset = linePool[Math.floor(Math.random() * linePool.length)];
+          chosenGridLine = baseCenter + gridOffset;
+        } else {
+          // Perpendicular street: gridLine itself MUST be strictly on the behind side of the player!
+          const perpFwdComp = chosenAxis === 'ns' ? pFwdX : pFwdZ;
+          const behindGridSign = perpFwdComp >= 0 ? -1 : 1;
+          chosenGridLine = baseCenter + behindGridSign * (preferNear ? 1 : 2);
+        }
       }
 
       chosenLaneIdx =
@@ -1142,37 +1212,38 @@ export function createEntityFactory(): EntityFactory {
         perpCenter - (chosenAxis === 'ns' ? playerWorldX : playerWorldZ)
       );
       const refAlong = chosenAxis === 'ns' ? playerWorldZ : playerWorldX;
-      const alongSide: -1 | 1 = Math.random() < 0.5 ? -1 : 1;
+      const axisFwdComp = chosenAxis === 'ns' ? pFwdZ : pFwdX;
+      const behindSign: -1 | 1 =
+        Math.abs(axisFwdComp) > 0.2 ? (axisFwdComp >= 0 ? -1 : 1) : Math.random() < 0.5 ? -1 : 1;
+
+      // STRICT behind placement: never flip to the forward hemisphere!
+      const alongSide: -1 | 1 = behindSign;
 
       if (preferNear) {
-        const minDist = car.convoyId > 0 ? 140 : isRareSpecial ? 165 : 38;
-        const maxDist = car.convoyId > 0 ? 310 : isRareSpecial ? 420 : 435;
-        chosenAlong =
-          refAlong + alongSide * (minDist + Math.random() * (maxDist - minDist));
-        chosenTravelSign = isRareSpecial
-          ? (-alongSide as -1 | 1)
-          : Math.random() < 0.5
-            ? -1
-            : 1;
-      } else {
-        // Spawn strictly inside the fog horizon ring AND direct incoming cars/convoys
-        // INWARD toward the player's active corridor so streets & motorcades stay active!
-        const targetRadial =
-          car.convoyId > 0
-            ? 240 + Math.random() * 90
-            : (isRareSpecial ? 468 : 448) + Math.random() * 60;
+        const minDist = car.convoyId > 0 ? 215 : isRareSpecial ? 230 : 195;
+        const maxDist = car.convoyId > 0 ? 375 : isRareSpecial ? 430 : 415;
         const alongMag =
-          perpDist >= targetRadial - 30
-            ? 35 + Math.random() * 135
-            : Math.sqrt(Math.max(900, targetRadial * targetRadial - perpDist * perpDist));
+          perpDist >= minDist - 10
+            ? 165 + Math.random() * 145
+            : Math.sqrt(Math.max(165 * 165, Math.pow(minDist + Math.random() * (maxDist - minDist), 2) - perpDist * perpDist));
+        chosenAlong = refAlong + alongSide * alongMag;
+        chosenTravelSign = isRareSpecial || Math.random() < 0.72
+          ? ((-alongSide) as -1 | 1)
+          : alongSide;
+      } else {
+        const targetRadial = 544 + Math.random() * 44; // Strictly beyond 530m visibility and < 635m recycle
+        const alongMag =
+          perpDist >= targetRadial - 45
+            ? 150 + Math.random() * 145
+            : Math.sqrt(Math.max(115600, targetRadial * targetRadial - perpDist * perpDist));
         chosenAlong = refAlong + alongSide * alongMag;
         chosenTravelSign =
-          car.convoyId > 0 || Math.random() < 0.82
-            ? (-alongSide as -1 | 1)
-            : (alongSide as -1 | 1);
+          car.convoyId > 0 || Math.random() < 0.75
+            ? ((-alongSide) as -1 | 1)
+            : alongSide;
       }
 
-      if (assignedRoute) {
+      if (assignedRoute && attempt < 12) {
         const bounds = getRouteTerminalBounds(
           assignedRoute,
           chosenAxis,
@@ -1193,19 +1264,16 @@ export function createEntityFactory(): EntityFactory {
       const distToBike = Math.hypot(candidateX - playerWorldX, candidateZ - playerWorldZ);
 
       const minAllowedDist = preferNear
-        ? car.convoyId > 0
-          ? 135
-          : isRareSpecial
-            ? 140
-            : 36
-        : car.convoyId > 0
-          ? 175
-          : isShuttleOrTransit
-            ? 395
-            : 430;
-      const maxAllowedDist = preferNear ? 525 : 548;
+        ? 185
+        : isShuttleOrTransit
+          ? 538
+          : 538;
+      const maxAllowedDist = preferNear ? 535 : 612;
+
+      const blockedByView = isBlockedByPlayerView(candidateX, candidateZ, preferNear);
 
       const crowded =
+        blockedByView ||
         distToBike < minAllowedDist ||
         distToBike > maxAllowedDist ||
         existingCars.some(
@@ -1220,7 +1288,36 @@ export function createEntityFactory(): EntityFactory {
               (car.convoyId > 0 ? 52 : car.isHeavyTransit ? 26 : 16.5)
         );
 
-      if (!crowded) break;
+      if (!crowded) {
+        placedCleanly = true;
+        break;
+      }
+    }
+
+    // Guaranteed safe deterministic fallback: place directly behind player on parallel corridor outside visibility
+    if (!placedCleanly) {
+      chosenAxis = domAxis;
+      const baseLine = chosenAxis === 'ns' ? centerIx : centerIz;
+      const lineOffsets = [0, -1, 1];
+      chosenGridLine = baseLine + lineOffsets[car.vehicleUid % lineOffsets.length];
+      chosenLaneIdx =
+        car.kind === 'gazelle_marshrutka'
+          ? 2
+          : pickLegalLaneIdx(chosenAxis, chosenGridLine);
+      chosenLaneOffset = RIGHT_SIDE_LANES[chosenLaneIdx];
+      const refAlong = chosenAxis === 'ns' ? playerWorldZ : playerWorldX;
+      const axisFwdComp = chosenAxis === 'ns' ? pFwdZ : pFwdX;
+      const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
+      const perpDist = Math.abs(
+        chosenGridLine * CITY_BLOCK_PITCH - (chosenAxis === 'ns' ? playerWorldX : playerWorldZ)
+      );
+      const safeDist = preferNear ? 225 + Math.random() * 115 : 548 + Math.random() * 28;
+      const alongMag =
+        perpDist < safeDist - 40
+          ? Math.sqrt(safeDist * safeDist - perpDist * perpDist)
+          : safeDist;
+      chosenAlong = refAlong + behindSign * Math.max(preferNear ? 195 : 420, alongMag);
+      chosenTravelSign = (-behindSign) as -1 | 1;
     }
 
     const baseSpeed =
@@ -1321,7 +1418,7 @@ export function createEntityFactory(): EntityFactory {
 
     const blinkerMat = track(
       new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#ffb800').multiplyScalar(1.75),
+        color: new THREE.Color('#ffb800').multiplyScalar(1.18),
       })
     );
     const leftBlinkers: THREE.Mesh[] = [];
@@ -1536,8 +1633,9 @@ export function createEntityFactory(): EntityFactory {
   const assignPlayerRouteSisters = (
     existingCars: TrafficVehicle[],
     routeId: string,
-    _playerWorldX: number,
-    _playerWorldZ: number
+    playerWorldX: number,
+    playerWorldZ: number,
+    playerHeadingYaw?: number
   ) => {
     const route = getTransitRouteById(routeId);
     if (!route || !route.legs || route.legs.length === 0) return;
@@ -1551,60 +1649,50 @@ export function createEntityFactory(): EntityFactory {
     if (marshCars.length === 0) return;
 
     const leg0 = route.legs[0];
-    const leg1 = route.legs[Math.min(1, route.legs.length - 1)];
 
-    // Sister #1: Ahead of player on Leg 1 (or end of Leg 0) heading in the same route direction!
-    const aheadCar = marshCars[0];
-    if (aheadCar) {
-      aheadCar.transitRouteId = route.id;
-      aheadCar.transitRouteNumber = route.number;
-      aheadCar.isPlayerRouteSister = true;
-      aheadCar.car3d.setTransitRoute?.(route.id);
-      aheadCar.axis = leg1.axis;
-      aheadCar.gridLine = leg1.gridLine;
-      aheadCar.routeLegIndex = Math.min(1, route.legs.length - 1);
-      aheadCar.routeDir = 1;
-      aheadCar.travelSign = leg1.travelSign;
-      aheadCar.alongCoord = leg1.startAlong + (leg1.endAlong - leg1.startAlong) * 0.28;
-      aheadCar.laneIndex = 2;
-      aheadCar.targetLaneIndex = 2;
-      aheadCar.laneOffset = RIGHT_SIDE_LANES[2];
-      aheadCar.targetLaneOffset = RIGHT_SIDE_LANES[2];
-      aheadCar.speed = 46;
-      aheadCar.baseSpeed = 52;
-      aheadCar.turnPhase = 'none';
-      aheadCar.servicePhase = 'none';
-      aheadCar.signalDir = 0;
-      aheadCar.lastTurnedInterKey = '';
-      aheadCar.group.scale.setScalar(aheadCar.baseScale);
-      updateTrafficWorldPose(aheadCar);
-    }
+    // Place BOTH sister marshrutkas strictly BEHIND the player so the road ahead starts completely clear!
+    const sisterOffsetsBehind = [155, 255];
+    for (let sIdx = 0; sIdx < Math.min(2, marshCars.length); sIdx++) {
+      const sisterCar = marshCars[sIdx];
+      sisterCar.transitRouteId = route.id;
+      sisterCar.transitRouteNumber = route.number;
+      sisterCar.isPlayerRouteSister = true;
+      sisterCar.car3d.setTransitRoute?.(route.id);
+      sisterCar.axis = leg0.axis;
+      sisterCar.gridLine = leg0.gridLine;
+      sisterCar.routeLegIndex = 0;
+      sisterCar.routeDir = 1;
+      sisterCar.travelSign = leg0.travelSign;
+      sisterCar.alongCoord = leg0.startAlong - leg0.travelSign * sisterOffsetsBehind[sIdx];
+      sisterCar.laneIndex = 2;
+      sisterCar.targetLaneIndex = 2;
+      sisterCar.laneOffset = RIGHT_SIDE_LANES[2];
+      sisterCar.targetLaneOffset = RIGHT_SIDE_LANES[2];
+      sisterCar.speed = 48 + sIdx * 3;
+      sisterCar.baseSpeed = 52 + sIdx * 3;
+      sisterCar.turnPhase = 'none';
+      sisterCar.servicePhase = 'none';
+      sisterCar.signalDir = 0;
+      sisterCar.lastTurnedInterKey = '';
+      sisterCar.group.scale.setScalar(sisterCar.baseScale);
+      updateTrafficWorldPose(sisterCar);
 
-    // Sister #2: Behind player on Leg 0 (~140m behind spawn along Leg 0) following along the same route!
-    const behindCar = marshCars[1];
-    if (behindCar) {
-      behindCar.transitRouteId = route.id;
-      behindCar.transitRouteNumber = route.number;
-      behindCar.isPlayerRouteSister = true;
-      behindCar.car3d.setTransitRoute?.(route.id);
-      behindCar.axis = leg0.axis;
-      behindCar.gridLine = leg0.gridLine;
-      behindCar.routeLegIndex = 0;
-      behindCar.routeDir = 1;
-      behindCar.travelSign = leg0.travelSign;
-      behindCar.alongCoord = leg0.startAlong - leg0.travelSign * 145;
-      behindCar.laneIndex = 2;
-      behindCar.targetLaneIndex = 2;
-      behindCar.laneOffset = RIGHT_SIDE_LANES[2];
-      behindCar.targetLaneOffset = RIGHT_SIDE_LANES[2];
-      behindCar.speed = 50;
-      behindCar.baseSpeed = 54;
-      behindCar.turnPhase = 'none';
-      behindCar.servicePhase = 'none';
-      behindCar.signalDir = 0;
-      behindCar.lastTurnedInterKey = '';
-      behindCar.group.scale.setScalar(behindCar.baseScale);
-      updateTrafficWorldPose(behindCar);
+      // Verify strict behind-player check relative to actual player position/heading
+      const hasYaw = typeof playerHeadingYaw === 'number' && Number.isFinite(playerHeadingYaw);
+      const fwdX = hasYaw ? -Math.sin(playerHeadingYaw) : 0;
+      const fwdZ = hasYaw ? -Math.cos(playerHeadingYaw) : -1;
+      const fwdDot =
+        (sisterCar.worldX - playerWorldX) * fwdX + (sisterCar.worldZ - playerWorldZ) * fwdZ;
+      if (fwdDot > -120) {
+        respawnTrafficVehicleInCity(
+          sisterCar,
+          playerWorldX,
+          playerWorldZ,
+          existingCars,
+          true,
+          playerHeadingYaw
+        );
+      }
     }
   };
 

@@ -19,7 +19,8 @@ export interface GpsRadarPoi {
     | 'restaurant'
     | 'pizzeria'
     | 'parked_vehicle'
-    | 'player_home';
+    | 'player_home'
+    | 'race_paddock';
   worldX: number;
   worldZ: number;
 }
@@ -61,6 +62,14 @@ export interface GpsLiveState {
     }>;
   } | null;
   busStops?: Array<{ worldX: number; worldZ: number }>;
+  raceMode?: {
+    active: boolean;
+    accentHex: string;
+    trackOutline: Array<{ worldX: number; worldZ: number }>;
+    nextCheckpointWorldX: number;
+    nextCheckpointWorldZ: number;
+    rivals: Array<{ worldX: number; worldZ: number; bodyHex: string }>;
+  } | null;
 }
 
 interface GpsNavigatorProps {
@@ -290,6 +299,49 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
         ctx.restore();
       }
 
+      // 4A-Race. Active Midnight GP Circuit Outline, Next Checkpoint & 6 Colored Rivals
+      if (st.raceMode?.active && st.raceMode.trackOutline.length >= 3) {
+        const rm = st.raceMode;
+        ctx.save();
+        ctx.strokeStyle = rm.accentHex || '#c084fc';
+        ctx.lineWidth = 3.4;
+        ctx.beginPath();
+        for (let i = 0; i < rm.trackOutline.length; i++) {
+          const [rx, ry] = projectWorld(rm.trackOutline[i].worldX, rm.trackOutline[i].worldZ);
+          if (i === 0) ctx.moveTo(rx, ry);
+          else ctx.lineTo(rx, ry);
+        }
+        ctx.closePath();
+        ctx.stroke();
+
+        // Next Checkpoint Target Ring
+        const [cx, cy] = projectWorld(rm.nextCheckpointWorldX, rm.nextCheckpointWorldZ);
+        if (cx >= -16 && cx <= cssSize + 16 && cy >= -16 && cy <= cssSize + 16) {
+          ctx.fillStyle = '#22d3ee';
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 1.6;
+          ctx.beginPath();
+          ctx.arc(cx, cy, 4.8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+
+        // 6 Colored Rival Motorcycles
+        for (let r = 0; r < rm.rivals.length; r++) {
+          const riv = rm.rivals[r];
+          const [rx, ry] = projectWorld(riv.worldX, riv.worldZ);
+          if (rx < -8 || rx > cssSize + 8 || ry < -8 || ry > cssSize + 8) continue;
+          ctx.fillStyle = riv.bodyHex;
+          ctx.strokeStyle = '#090d1c';
+          ctx.lineWidth = 1.1;
+          ctx.beginPath();
+          ctx.arc(rx, ry, 3.3, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+      }
+
       // 4B. Nearby City Bus Stops (subtle amber transit squares)
       if (st.busStops && st.busStops.length > 0) {
         ctx.save();
@@ -478,6 +530,7 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
       // 6. Live 2D Traffic Vehicle Blips
       for (let i = 0; i < st.traffic.length; i++) {
         const tc = st.traffic[i];
+        if (st.raceMode && !tc.group.visible) continue;
         const [vx, vy] = projectWorld(tc.worldX, tc.worldZ);
         if (vx < -6 || vx > cssSize + 6 || vy < -6 || vy > cssSize + 6) continue;
         ctx.fillStyle = tc.isEmergency
@@ -674,6 +727,22 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
             ctx.beginPath();
             ctx.arc(0, 0.4, 1.15, 0, Math.PI * 2);
             ctx.fill();
+            ctx.restore();
+          } else if (poi.kind === 'race_paddock') {
+            ctx.save();
+            ctx.translate(px, py);
+            ctx.fillStyle = '#9333ea';
+            ctx.strokeStyle = '#f8fafc';
+            ctx.lineWidth = 1.3;
+            ctx.beginPath();
+            ctx.arc(0, 0, 5.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+            ctx.fillStyle = '#fef08a';
+            ctx.font = 'bold 6.5px monospace';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText('GP', 0, 0.4);
             ctx.restore();
           }
         }

@@ -875,7 +875,7 @@ export function buildBillboardTemplates(
   const frameGeos: THREE.BufferGeometry[] = [];
   const lightGeos: THREE.BufferGeometry[] = [];
   const adFaceGeos: THREE.BufferGeometry[][] = [[], [], [], []];
-  const bulbCol = new THREE.Color('#fff1c2').multiplyScalar(1.35);
+  const bulbCol = new THREE.Color('#f4e2b2').multiplyScalar(1.04);
 
   for (let s = 0; s < styles.length; s++) {
     const st = styles[s];
@@ -2248,7 +2248,7 @@ function appendMultiTierFlowerbed(
     sParts.push(partCrownSphere(wx, 1.4, wz, 0.4, 0.3, 0.4, i % 2 === 0 ? colC : colA));
   }
 
-  const warmGlow = new THREE.Color('#ffe09e').multiplyScalar(1.32);
+  const warmGlow = new THREE.Color('#f0d498').multiplyScalar(1.04);
   for (const sgn of [-1, 1]) {
     const bx = x + sgn * (len * 0.5 + 0.52) * cosR;
     const bz = z - sgn * (len * 0.5 + 0.52) * sinR;
@@ -2286,7 +2286,7 @@ function appendOutdoorCafePatio(
     sParts.push(partCyl(tx, 2.68, tz, 0.12, 1.48, 0.56, 8, umbrellaHex));
 
     lParts.push(
-      partCyl(tx, 0.96, tz, 0.06, 0.075, 0.16, 6, new THREE.Color('#ffdca8').multiplyScalar(1.3))
+      partCyl(tx, 0.96, tz, 0.06, 0.075, 0.16, 6, new THREE.Color('#f0d29c').multiplyScalar(1.04))
     );
 
     // 3D Картошка фри (красная коробочка + золотистые дольки картофеля фри) на каждом столике летнего кафе!
@@ -2346,7 +2346,7 @@ function appendOutdoorCafePatio(
     }
   }
 
-  const warmFestoon = new THREE.Color('#ffe29a').multiplyScalar(1.35);
+  const warmFestoon = new THREE.Color('#f2d698').multiplyScalar(1.05);
   for (let b = -4; b <= 4; b++) {
     const [bx, bz] = toWorld(b * 1.05, 1.55);
     lParts.push(partCrownSphere(bx, 2.88 - (b % 2) * 0.06, bz, 0.09, 0.09, 0.09, warmFestoon));
@@ -2392,7 +2392,7 @@ function appendSidewalkBollard(
   sParts.push(partCyl(x, 0.48, z, 0.11, 0.125, 0.84, 8, '#94a3b8'));
   sParts.push(partCrownSphere(x, 0.91, z, 0.11, 0.07, 0.11, '#cbd5e1'));
   lParts.push(
-    partCyl(x, 0.76, z, 0.116, 0.116, 0.08, 8, new THREE.Color('#fbbf24').multiplyScalar(1.3))
+    partCyl(x, 0.76, z, 0.116, 0.116, 0.08, 8, new THREE.Color('#f5b824').multiplyScalar(1.06))
   );
 }
 
@@ -2507,7 +2507,7 @@ function appendEnclosedFootballCage(
   }
 
   // 4 Corner Stadium LED Floodlights illuminating the enclosed pitch!
-  const floodGlow = new THREE.Color('#eef8ff').multiplyScalar(1.55);
+  const floodGlow = new THREE.Color('#dbe8f5').multiplyScalar(1.08);
   for (const cx of [-halfL, halfL]) {
     for (const cz of [-halfW, halfW]) {
       const [fx, fz] = toW(cx, cz);
@@ -2574,7 +2574,7 @@ function appendBasketballCourt(
   appendParkBench(sParts, bn1x, bn1z, rotY + Math.PI);
   appendParkBench(sParts, bn2x, bn2z, rotY + Math.PI);
 
-  const courtLight = new THREE.Color('#fff4d6').multiplyScalar(1.5);
+  const courtLight = new THREE.Color('#f0e2be').multiplyScalar(1.08);
   for (const lx of [-9.5, 9.5]) {
     const [mx, mz] = toW(lx, -6.4);
     sParts.push(partCyl(mx, 2.75, mz, 0.07, 0.1, 5.3, 6, '#334155'));
@@ -2712,7 +2712,7 @@ function appendTennisCourt(
   sParts.push(partBox(ux, 0.95, uz, 0.75, 1.65, 0.75, '#334155', rotY));
   sParts.push(partBox(ux, 1.88, uz, 0.68, 0.12, 0.68, '#f8fafc', rotY));
 
-  const floodGlow = new THREE.Color('#eef8ff').multiplyScalar(1.45);
+  const floodGlow = new THREE.Color('#dbe8f5').multiplyScalar(1.08);
   for (const cx of [-10.2, 10.2]) {
     const [fx, fz] = toW(cx, 5.8);
     sParts.push(partCyl(fx, 2.7, fz, 0.07, 0.1, 5.2, 6, '#334155'));
@@ -2819,7 +2819,7 @@ function appendSkateBmxPark(
     sParts.push(partCyl(px, 0.34, pz, 0.04, 0.04, 0.48, 6, '#0f172a'));
   }
 
-  const neonGlow = new THREE.Color('#38bdf8').multiplyScalar(1.35);
+  const neonGlow = new THREE.Color('#38bdf8').multiplyScalar(1.08);
   for (const side of [-1, 1]) {
     const [lxW, lzW] = toW(side * 9.95, 0);
     lParts.push(partBox(lxW, 1.68, lzW, 0.12, 0.08, 9.6, neonGlow, rotY));
@@ -2973,7 +2973,7 @@ function appendHotDogStand(
   // 3. Low flat roller-grill & burger griddle on left counter (height 1.10..1.16m — zero view obstruction!)
   const [grX, grZ] = toW(-0.82, 0.46);
   sParts.push(partBox(grX, 1.12, grZ, 0.96, 0.07, 0.42, '#475569', rotY));
-  lParts.push(partBox(grX, 1.14, grZ, 0.86, 0.03, 0.34, new THREE.Color('#fb923c').multiplyScalar(1.25), rotY));
+  lParts.push(partBox(grX, 1.14, grZ, 0.86, 0.03, 0.34, new THREE.Color('#fb923c').multiplyScalar(1.06), rotY));
   for (let hd = 0; hd < 4; hd++) {
     const [hx, hz] = toW(-1.12 + hd * 0.16, 0.46);
     sParts.push(partCyl(hx, 1.17, hz, 0.026, 0.026, 0.24, 6, '#9a3412', Math.PI / 2, 0, rotY));
@@ -2989,7 +2989,7 @@ function appendHotDogStand(
   const [wX, wZ] = toW(1.2, 0.62);
   sParts.push(partCyl(kX, 1.2, kZ, 0.036, 0.044, 0.22, 6, '#ef4444'));
   sParts.push(partCyl(mX, 1.2, mZ, 0.036, 0.044, 0.22, 6, '#facc15'));
-  sParts.push(partCyl(wX, 1.2, wZ, 0.036, 0.044, 0.22, 6, '#f8fafc'));
+  sParts.push(partCyl(wX, 1.2, wZ, 0.036, 0.044, 0.22, 6, '#dce4ee'));
 
   // 4. Interior Vertical Shawarma Rotisserie Spit («ВЕРТЕЛ ШАУРМЫ») at left-rear (-1.22, -0.52)
   const [shX, shZ] = toW(-1.22, -0.52);
@@ -2999,13 +2999,13 @@ function appendHotDogStand(
   sParts.push(partCyl(shX, 1.68, shZ, 0.22, 0.19, 0.24, 10, '#b45309'));
   sParts.push(partBox(shX, 2.02, shZ, 0.48, 0.12, 0.44, '#475569', rotY));
   const [shHeatX, shHeatZ] = toW(-1.42, -0.52);
-  lParts.push(partBox(shHeatX, 1.52, shHeatZ, 0.06, 0.72, 0.26, new THREE.Color('#fb923c').multiplyScalar(1.5), rotY));
+  lParts.push(partBox(shHeatX, 1.52, shHeatZ, 0.06, 0.72, 0.26, new THREE.Color('#fb923c').multiplyScalar(1.12), rotY));
 
   // 5. Interior Glass Beverage Cooler Fridge at right-rear (+1.22, -0.48)
   const [frX, frZ] = toW(1.22, -0.48);
   sParts.push(partBox(frX, 1.02, frZ, 0.74, 1.94, 0.54, '#0f172a', rotY));
   const [frLitX, frLitZ] = toW(1.22, -0.25);
-  lParts.push(partBox(frLitX, 1.12, frLitZ, 0.6, 1.54, 0.06, new THREE.Color('#bae6fd').multiplyScalar(1.15), rotY));
+  lParts.push(partBox(frLitX, 1.12, frLitZ, 0.6, 1.54, 0.06, new THREE.Color('#a8d8f5').multiplyScalar(0.96), rotY));
   const drinkCols = ['#ef4444', '#38bdf8', '#22c55e', '#facc15'];
   for (let shelf = 0; shelf < 3; shelf++) {
     const sy = 0.72 + shelf * 0.42;
@@ -3019,7 +3019,7 @@ function appendHotDogStand(
   const [rfX, rfZ] = toW(0, -0.08);
   sParts.push(partBox(rfX, 2.54, rfZ, 3.74, 0.14, 2.06, '#0f172a', rotY));
   const [stripX, stripZ] = toW(0, 0.36);
-  lParts.push(partBox(stripX, 2.41, stripZ, 3.16, 0.06, 0.12, new THREE.Color('#fef3c7').multiplyScalar(1.45), rotY));
+  lParts.push(partBox(stripX, 2.41, stripZ, 3.16, 0.06, 0.12, new THREE.Color('#f0dfb6').multiplyScalar(1.06), rotY));
 
   for (let st = 0; st < 7; st++) {
     const [awX, awZ] = toW(-1.5 + st * 0.5, 1.02);
@@ -3031,7 +3031,7 @@ function appendHotDogStand(
         0.51,
         0.1,
         0.92,
-        st % 2 === 0 ? mainCol : '#fef3c7',
+        st % 2 === 0 ? mainCol : '#e5d9b6',
         rotY,
         0.24
       )
@@ -3041,7 +3041,7 @@ function appendHotDogStand(
   // Upper illuminated fascia lightbox housing (CanvasTexture banner attaches at +Z in urbanLife.ts)
   const [hdSignX, hdSignZ] = toW(0, 0.76);
   sParts.push(partBox(hdSignX, 2.86, hdSignZ, 3.68, 0.56, 0.24, '#090d16', rotY));
-  lParts.push(partBox(hdSignX, 2.86, hdSignZ, 3.52, 0.48, 0.26, new THREE.Color('#fde047').multiplyScalar(1.25), rotY));
+  lParts.push(partBox(hdSignX, 2.86, hdSignZ, 3.52, 0.48, 0.26, new THREE.Color('#e8cc46').multiplyScalar(0.98), rotY));
 
   // Giant 3D rooftop Hot-Dog emblem (left) + 3D Layered Burger emblem (right)
   const [embX, embZ] = toW(-0.85, 0.42);
@@ -3100,7 +3100,7 @@ function appendDrinkVendingBank(
       2.95,
       0.06,
       0.22,
-      new THREE.Color('#38bdf8').multiplyScalar(1.45),
+      new THREE.Color('#38bdf8').multiplyScalar(1.08),
       rotY
     )
   );
@@ -3110,7 +3110,7 @@ function appendDrinkVendingBank(
   sParts.push(partBox(m1x, 1.18, m1z, 1.32, 2.15, 0.98, '#1d4ed8', rotY));
   const [g1x, g1z] = toW(-0.88, 0.5);
   lParts.push(
-    partBox(g1x, 1.38, g1z, 0.88, 1.28, 0.05, new THREE.Color('#bae6fd').multiplyScalar(1.38), rotY)
+    partBox(g1x, 1.38, g1z, 0.88, 1.28, 0.05, new THREE.Color('#a8d8f5').multiplyScalar(1.04), rotY)
   );
   // Colorful rows of drink cans inside illuminated display + lower pickup flap
   const canCols = ['#ef4444', '#22c55e', '#facc15', '#38bdf8'];
@@ -3126,7 +3126,7 @@ function appendDrinkVendingBank(
   sParts.push(partBox(m2x, 1.18, m2z, 1.32, 2.15, 0.98, '#be123c', rotY));
   const [g2x, g2z] = toW(0.78, 0.5);
   lParts.push(
-    partBox(g2x, 1.52, g2z, 0.92, 0.92, 0.05, new THREE.Color('#fde68a').multiplyScalar(1.35), rotY)
+    partBox(g2x, 1.52, g2z, 0.92, 0.92, 0.05, new THREE.Color('#ebd280').multiplyScalar(1.04), rotY)
   );
   sParts.push(partBox(g2x, 0.72, g2z, 0.56, 0.42, 0.06, '#0f172a', rotY)); // cup dispense alcove
 
@@ -3154,12 +3154,12 @@ function appendPocketParkFountainPergola(
   // Octagonal granite fountain basin + glowing turquoise water + 2 sculpted stone tiers
   sParts.push(partCyl(x, 0.34, z, 3.65, 3.85, 0.68, 10, '#475569'));
   lParts.push(
-    partCyl(x, 0.66, z, 3.25, 3.25, 0.08, 10, new THREE.Color('#38bdf8').multiplyScalar(1.28))
+    partCyl(x, 0.66, z, 3.25, 3.25, 0.08, 10, new THREE.Color('#38bdf8').multiplyScalar(1.04))
   );
   sParts.push(partCyl(x, 1.18, z, 0.52, 0.72, 1.05, 8, '#64748b'));
   sParts.push(partCyl(x, 1.72, z, 1.65, 1.1, 0.28, 10, '#94a3b8'));
   lParts.push(
-    partCrownSphere(x, 2.25, z, 0.45, 0.68, 0.45, new THREE.Color('#bae6fd').multiplyScalar(1.45))
+    partCrownSphere(x, 2.25, z, 0.45, 0.68, 0.45, new THREE.Color('#a8d8f5').multiplyScalar(1.06))
   );
 
   // Timber & steel architectural pergola arches + benches + corner flowerbeds
@@ -3191,11 +3191,11 @@ function appendNiceScooterStationBase(
   ];
 
   const rivieraHex = variant % 2 === 0 ? '#0891b2' : '#0284c7';
-  const glowCol = new THREE.Color(variant % 2 === 0 ? '#22d3ee' : '#38bdf8').multiplyScalar(1.42);
+  const glowCol = new THREE.Color(variant % 2 === 0 ? '#22d3ee' : '#38bdf8').multiplyScalar(1.08);
   const slotColors = ['#06b6d4', '#fb7185', '#facc15', '#38bdf8', '#a855f7', '#84cc16'];
 
   // Low Riviera white-and-azure docking platform + rear charging rail
-  sParts.push(partBox(x, 0.05, z, 5.35, 0.1, 1.72, '#e2e8f0', rotY));
+  sParts.push(partBox(x, 0.05, z, 5.35, 0.1, 1.72, '#cbd5e1', rotY));
   const [stripeX, stripeZ] = toW(-0.35, -0.68);
   sParts.push(partBox(stripeX, 0.12, stripeZ, 4.45, 0.08, 0.24, rivieraHex, rotY));
   lParts.push(partBox(stripeX, 0.17, stripeZ, 4.35, 0.03, 0.12, glowCol, rotY));
@@ -3213,7 +3213,7 @@ function appendNiceScooterStationBase(
         0.16,
         0.04,
         0.16,
-        new THREE.Color(slotColors[i]).multiplyScalar(1.35),
+        new THREE.Color(slotColors[i]).multiplyScalar(1.06),
         rotY
       )
     );
@@ -3228,7 +3228,7 @@ function appendNiceScooterStationBase(
   const [scrX, scrZ] = toW(2.22, 0.03);
   lParts.push(partBox(scrX, 1.34, scrZ, 0.38, 0.62, 0.04, glowCol, rotY));
   lParts.push(
-    partCrownSphere(totX, 2.22, totZ, 0.14, 0.14, 0.14, new THREE.Color('#fde047').multiplyScalar(1.4))
+    partCrownSphere(totX, 2.22, totZ, 0.14, 0.14, 0.14, new THREE.Color('#f0d44a').multiplyScalar(1.08))
   );
 }
 
@@ -3286,8 +3286,8 @@ function appendMobilePaymentTerminal(
     const ox = offsets[i];
     const bodyHex = (variant + i) % 2 === 0 ? '#f97316' : '#0284c7';
     const trimHex = (variant + i) % 2 === 0 ? '#1d4ed8' : '#f59e0b';
-    const screenGlow = new THREE.Color((variant + i) % 2 === 0 ? '#38bdf8' : '#fde047').multiplyScalar(1.35);
-    const headerGlow = new THREE.Color('#fb923c').multiplyScalar(1.4);
+    const screenGlow = new THREE.Color((variant + i) % 2 === 0 ? '#38bdf8' : '#fde047').multiplyScalar(1.06);
+    const headerGlow = new THREE.Color('#fb923c').multiplyScalar(1.08);
 
     const [bx, bz] = toW(ox, 0);
     // Main terminal cabinet + angled upper console + curved rain visor
@@ -3300,7 +3300,7 @@ function appendMobilePaymentTerminal(
     const [sx, sz] = toW(ox, 0.28);
     lParts.push(partBox(sx, 1.34, sz, 0.44, 0.48, 0.03, screenGlow, rotY));
     const [billX, billZ] = toW(ox + 0.14, 0.285);
-    lParts.push(partBox(billX, 0.98, billZ, 0.11, 0.04, 0.03, new THREE.Color('#4ade80').multiplyScalar(1.5), rotY));
+    lParts.push(partBox(billX, 0.98, billZ, 0.11, 0.04, 0.03, new THREE.Color('#4ade80').multiplyScalar(1.1), rotY));
     const [hx, hz] = toW(ox, 1.82 > 99 ? 0 : 0.27);
     lParts.push(partBox(hx, 1.76, hz, 0.52, 0.16, 0.04, headerGlow, rotY));
   }
@@ -3328,7 +3328,7 @@ function appendGardenerFlowerbed(
   // Sculpted octagonal stone curb + rich soil + blooming shrubs & topiary domes
   sParts.push(partCyl(x, 0.22, z, 2.38, 2.48, 0.44, 12, '#cbd5e1'));
   sParts.push(partCyl(x, 0.26, z, 2.12, 2.16, 0.42, 12, '#3f2e21'));
-  lParts.push(partCyl(x, 0.05, z, 2.52, 2.52, 0.04, 12, new THREE.Color('#fef08a').multiplyScalar(1.2)));
+  lParts.push(partCyl(x, 0.05, z, 2.52, 2.52, 0.04, 12, new THREE.Color('#ebe07d').multiplyScalar(0.96)));
 
   // Central sculpted boxwood topiary + 6 surrounding hedge spheres & colorful flower clusters
   sParts.push(partCrownSphere(x, 0.95, z, 0.62, 0.78, 0.62, '#15803d'));
@@ -3384,7 +3384,7 @@ function appendCourtyardSweeperZone(
   const [lx, lz] = toW(-1.45, -1.28);
   sParts.push(partCyl(lx, 1.65, lz, 0.065, 0.11, 3.3, 8, '#1e293b'));
   lParts.push(
-    partCrownSphere(lx, 3.38, lz, 0.24, 0.28, 0.24, new THREE.Color('#fef3c7').multiplyScalar(1.5))
+    partCrownSphere(lx, 3.38, lz, 0.24, 0.28, 0.24, new THREE.Color('#f0dfb6').multiplyScalar(1.08))
   );
 
   // Neat green municipal leaf-bin beside bench
@@ -3421,7 +3421,7 @@ function appendGarbageCollectionBay(
   }
   const [roofX, roofZ] = toW(-2.55, -1.62);
   sParts.push(partBox(roofX, 1.68, roofZ, 3.92, 0.1, 1.96, '#0f172a', rotY));
-  lParts.push(partBox(roofX, 1.61, roofZ, 3.2, 0.04, 0.14, new THREE.Color('#bae6fd').multiplyScalar(1.2), rotY));
+  lParts.push(partBox(roofX, 1.61, roofZ, 3.2, 0.04, 0.14, new THREE.Color('#a8d8f5').multiplyScalar(0.98), rotY));
 
   // 3 Color-Coded Wheeled Euro-Containers (Green Mixed, Blue Recycle, Amber Plastic) + 2 Street Urns!
   const binColors = ['#15803d', '#0284c7', '#d97706'];
@@ -3461,7 +3461,7 @@ function appendCourtyardGardenPergola(
     const [rx, rz] = toW(r * 0.58, 0);
     sParts.push(partBox(rx, 2.92, rz, 0.12, 0.1, 2.68, '#b45309', rotY));
   }
-  lParts.push(partBox(x, 2.71, z, 3.6, 0.05, 0.18, new THREE.Color('#fde68a').multiplyScalar(1.35), rotY));
+  lParts.push(partBox(x, 2.71, z, 3.6, 0.05, 0.18, new THREE.Color('#ebd280').multiplyScalar(1.04), rotY));
   appendParkBench(sParts, x, z, rotY);
   const [p1x, p1z] = toW(-2.25, 0);
   const [p2x, p2z] = toW(2.25, 0);
@@ -3516,7 +3516,7 @@ function appendRoadAsphaltWorksZone(
   // Operator Control Console & Steering Levers
   const [conX, conZ] = toW(-3.2, 0.25);
   sParts.push(partBox(conX, 2.55, conZ, 1.85, 0.82, 0.55, '#0f172a', rotY));
-  lParts.push(partBox(conX, 2.78, conZ, 1.25, 0.22, 0.05, new THREE.Color('#38bdf8').multiplyScalar(1.4), rotY));
+  lParts.push(partBox(conX, 2.78, conZ, 1.25, 0.22, 0.05, new THREE.Color('#38bdf8').multiplyScalar(1.08), rotY));
 
   // Yellow weather canopy on 4 steel tubular uprights
   for (const cx of [-1.35, 1.35]) {
@@ -3529,7 +3529,7 @@ function appendRoadAsphaltWorksZone(
   sParts.push(partBox(canX, 3.68, canZ, 3.1, 0.12, 2.65, '#facc15', rotY));
   // Overhead LED work floodlights
   const [fldX, fldZ] = toW(-3.2, 0.65);
-  lParts.push(partBox(fldX, 3.58, fldZ, 1.85, 0.1, 0.15, new THREE.Color('#fef08a').multiplyScalar(1.5), rotY));
+  lParts.push(partBox(fldX, 3.58, fldZ, 1.85, 0.1, 0.15, new THREE.Color('#ebe07d').multiplyScalar(1.08), rotY));
 
   // Front Asphalt Receiving Hopper at lz = +2.6
   const [hopX, hopZ] = toW(-3.2, 2.65);
@@ -3571,20 +3571,20 @@ function appendRoadAsphaltWorksZone(
     const [rbX, rbZ] = toW(3.5 + sgn * 0.88, 1.85);
     sParts.push(partCyl(rbX, 1.85, rbZ, 0.05, 0.05, 1.25, 6, '#334155', 0, 0, rotY));
   }
-  lParts.push(partCyl(rlX, 2.58, rlZ - 0.2, 0.11, 0.11, 0.16, 8, new THREE.Color('#f59e0b').multiplyScalar(1.5), 0, 0, rotY));
+  lParts.push(partCyl(rlX, 2.58, rlZ - 0.2, 0.11, 0.11, 0.16, 8, new THREE.Color('#f59e0b').multiplyScalar(1.12), 0, 0, rotY));
 
   // --- ROAD SIGNS & TRAFFIC DETOUR BARRIERS ---
   // Warning Triangle Sign "ДОРОЖНЫЕ РАБОТЫ" at lz = +8.2
   const [sgn1X, sgn1Z] = toW(0, 8.2);
   sParts.push(partCyl(sgn1X, 0.95, sgn1Z, 0.04, 0.04, 1.9, 6, '#cbd5e1', 0, 0, rotY));
   sParts.push(partBox(sgn1X, 1.92, sgn1Z, 1.15, 0.98, 0.04, '#dc2626', rotY));
-  sParts.push(partBox(sgn1X, 1.92, sgn1Z + 0.025, 0.82, 0.72, 0.04, '#f8fafc', rotY));
+  sParts.push(partBox(sgn1X, 1.92, sgn1Z + 0.025, 0.82, 0.72, 0.04, '#dce4ee', rotY));
   sParts.push(partBox(sgn1X, 1.86, sgn1Z + 0.05, 0.38, 0.45, 0.04, '#0f172a', rotY)); // worker silhouette
 
   // Directional Chevron Detour Sign "ОБЪЕЗД >>>" at lz = +6.2
   const [sgn2X, sgn2Z] = toW(4.2, 6.2);
   sParts.push(partBox(sgn2X, 1.45, sgn2Z, 1.85, 0.65, 0.05, '#dc2626', rotY));
-  sParts.push(partBox(sgn2X, 1.45, sgn2Z + 0.03, 1.65, 0.48, 0.04, '#f8fafc', rotY));
+  sParts.push(partBox(sgn2X, 1.45, sgn2Z + 0.03, 1.65, 0.48, 0.04, '#dce4ee', rotY));
   for (let c = -2; c <= 2; c++) {
     const [arrX, arrZ] = toW(4.2 + c * 0.32, 6.25);
     sParts.push(partBox(arrX, 1.45, arrZ, 0.18, 0.34, 0.03, '#dc2626', rotY, 0, 0.42));
@@ -3593,7 +3593,7 @@ function appendRoadAsphaltWorksZone(
   // Red and White striped safety barricades
   for (let b = 0; b < 4; b++) {
     const [barX, barZ] = toW(-4.8 + b * 2.2, 5.2);
-    sParts.push(partBox(barX, 0.42, barZ, 1.85, 0.82, 0.38, b % 2 === 0 ? '#dc2626' : '#f8fafc', rotY));
+    sParts.push(partBox(barX, 0.42, barZ, 1.85, 0.82, 0.38, b % 2 === 0 ? '#dc2626' : '#dce4ee', rotY));
     sParts.push(partBox(barX, 0.88, barZ, 0.22, 0.14, 0.22, '#f59e0b', rotY));
   }
 
@@ -3602,7 +3602,7 @@ function appendRoadAsphaltWorksZone(
     const [cnX, cnZ] = toW(1.8 + c * 0.95, -2.5 - c * 1.4);
     sParts.push(partBox(cnX, 0.03, cnZ, 0.45, 0.05, 0.45, '#ea580c', rotY));
     sParts.push(partCyl(cnX, 0.42, cnZ, 0.06, 0.22, 0.78, 8, '#ea580c', 0, 0, rotY));
-    sParts.push(partCyl(cnX, 0.46, cnZ, 0.12, 0.15, 0.22, 8, '#f8fafc', 0, 0, rotY)); // reflective band
+    sParts.push(partCyl(cnX, 0.46, cnZ, 0.12, 0.15, 0.22, 8, '#dce4ee', 0, 0, rotY)); // reflective band
   }
 
   // --- CONSTRUCTION WORKERS' LUNCH BREAK STATION (Обеденный перерыв) ---
@@ -3864,7 +3864,7 @@ function appendResidentialGarageRow(
       // Concrete interior floor + illuminated ceiling strip
       const [intX, intZ] = toW(bs.lx, -0.6);
       sParts.push(partBox(intX, 0.05, intZ, 2.8, 0.06, 5.6, '#1e293b', rotY));
-      lParts.push(partBox(intX, 2.85, intZ, 0.12, 0.04, 3.6, new THREE.Color('#fde68a').multiplyScalar(1.35), rotY));
+      lParts.push(partBox(intX, 2.85, intZ, 0.12, 0.04, 3.6, new THREE.Color('#ebd280').multiplyScalar(1.04), rotY));
       // Tool rack and spare tires on back wall
       const [shX, shZ] = toW(bs.lx - 1.05, -2.8);
       sParts.push(partBox(shX, 1.25, shZ, 0.65, 2.1, 0.45, '#451a03', rotY));
@@ -3886,13 +3886,13 @@ function appendResidentialGarageRow(
     // Numbered Plaque "ГАРАЖ №X" above door
     const [numX, numZ] = toW(bs.lx, 2.65);
     sParts.push(partBox(numX, 2.72, numZ, 0.72, 0.22, 0.04, '#1e293b', rotY));
-    sParts.push(partBox(numX, 2.72, numZ + 0.02, 0.58, 0.14, 0.03, '#f8fafc', rotY));
+    sParts.push(partBox(numX, 2.72, numZ + 0.02, 0.58, 0.14, 0.03, '#dce4ee', rotY));
 
     // Exterior bulkhead lamp fixture with warm light above door
     const [lmpX, lmpZ] = toW(bs.lx, 2.78);
     sParts.push(partBox(lmpX, 2.85, lmpZ, 0.16, 0.16, 0.12, '#334155', rotY));
     lParts.push(
-      partCrownSphere(lmpX, 2.85, lmpZ + 0.06, 0.09, 0.09, 0.09, new THREE.Color('#fef08a').multiplyScalar(1.5))
+      partCrownSphere(lmpX, 2.85, lmpZ + 0.06, 0.09, 0.09, 0.09, new THREE.Color('#ebe07d').multiplyScalar(1.06))
     );
   }
 
@@ -3929,7 +3929,7 @@ function appendResidentialGarageRow(
           1.05,
           1.25,
           0.06,
-          new THREE.Color((floor + wx) % 2 === 0 ? '#fde68a' : '#fef08a').multiplyScalar(1.2),
+          new THREE.Color((floor + wx) % 2 === 0 ? '#e8ce7a' : '#ebe07d').multiplyScalar(0.95),
           rotY
         )
       );
@@ -3967,25 +3967,25 @@ function appendResidentialGarageRow(
   const [drX, drZ] = toW(-8.5 - 0.38, 8.68);
   sParts.push(partBox(drX, 2.06, drZ, 1.15, 2.25, 0.08, '#1e293b', rotY));
   // Warm lit vestibule glass transom
-  lParts.push(partBox(drX, 2.15, drZ - 0.04, 1.95, 2.45, 0.08, new THREE.Color('#fde68a').multiplyScalar(1.25), rotY));
+  lParts.push(partBox(drX, 2.15, drZ - 0.04, 1.95, 2.45, 0.08, new THREE.Color('#e8ce7a').multiplyScalar(0.96), rotY));
 
   // GLOWING ДОМОФОН NUMERIC INTERCOM UNIT on right doorframe (Y = 2.12m)
   const [dmX, dmZ] = toW(-8.5 + 0.78, 8.68);
   sParts.push(partBox(dmX, 2.12, dmZ, 0.26, 0.44, 0.08, '#0f172a', rotY));
   // Glowing cyan numeric LED display
-  lParts.push(partBox(dmX, 2.24, dmZ + 0.045, 0.2, 0.14, 0.03, new THREE.Color('#22d3ee').multiplyScalar(2.2), rotY));
+  lParts.push(partBox(dmX, 2.24, dmZ + 0.045, 0.2, 0.14, 0.03, new THREE.Color('#22d3ee').multiplyScalar(1.16), rotY));
   // Illuminated amber keypad buttons
-  lParts.push(partBox(dmX, 2.02, dmZ + 0.045, 0.18, 0.2, 0.03, new THREE.Color('#fde047').multiplyScalar(1.6), rotY));
+  lParts.push(partBox(dmX, 2.02, dmZ + 0.045, 0.18, 0.2, 0.03, new THREE.Color('#e8cc46').multiplyScalar(1.06), rotY));
 
   // Overhead Sturdy Canopy (козырёк) with warm porch lantern fixture
   const [cnX, cnZ] = toW(-8.5, 7.8);
   sParts.push(partBox(cnX, 3.65, cnZ, 3.8, 0.24, 2.8, '#1e293b', rotY));
-  lParts.push(partBox(cnX, 3.52, cnZ, 1.8, 0.08, 0.6, new THREE.Color('#fef08a').multiplyScalar(1.6), rotY));
+  lParts.push(partBox(cnX, 3.52, cnZ, 1.8, 0.08, 0.6, new THREE.Color('#ebe07d').multiplyScalar(1.06), rotY));
 
   // Entrance plaque "ПОДЪЕЗД №1" mounted flush on facade directly above canopy!
   const [plqX, plqZ] = toW(-8.5, 8.62);
   sParts.push(partBox(plqX, 4.08, plqZ, 1.4, 0.28, 0.05, '#1e293b', rotY));
-  sParts.push(partBox(plqX, 4.08, plqZ + 0.025, 1.25, 0.2, 0.03, '#f8fafc', rotY));
+  sParts.push(partBox(plqX, 4.08, plqZ + 0.025, 1.25, 0.2, 0.03, '#dce4ee', rotY));
 
   // Park bench beside the entrance stairs (trash urn is dynamic & knockable)
   const [bnX, bnZ] = toW(-8.5 - 2.65, 5.8);
@@ -4004,22 +4004,22 @@ function appendResidentialGarageRow(
     for (let ox = -5.0; ox <= 5.0; ox += 2.5) {
       const [owX, owZ] = toW(17.5 + ox, 8.65);
       sParts.push(partBox(owX, ofy, owZ, 2.1, 2.3, 0.08, '#0284c7', rotY));
-      lParts.push(partBox(owX, ofy, owZ + 0.02, 1.95, 2.15, 0.04, new THREE.Color('#38bdf8').multiplyScalar(1.3), rotY));
+      lParts.push(partBox(owX, ofy, owZ + 0.02, 1.95, 2.15, 0.04, new THREE.Color('#38bdf8').multiplyScalar(1.0), rotY));
     }
   }
 
   // Modern corporate cantilever glass canopy over entrance
   const [ocX, ocZ] = toW(17.5, 8.2);
   sParts.push(partBox(ocX, 3.85, ocZ, 6.8, 0.22, 3.2, '#334155', rotY));
-  lParts.push(partBox(ocX, 3.74, ocZ, 6.2, 0.08, 2.6, new THREE.Color('#38bdf8').multiplyScalar(1.4), rotY));
+  lParts.push(partBox(ocX, 3.74, ocZ, 6.2, 0.08, 2.6, new THREE.Color('#38bdf8').multiplyScalar(1.04), rotY));
 
   // Glowing illuminated corporate sign: "БИЗНЕС-ЦЕНТР · OFFICE TOWER"
   const [sgnX, sgnZ] = toW(17.5, 8.25);
-  lParts.push(partBox(sgnX, 4.25, sgnZ, 5.8, 0.52, 0.08, new THREE.Color('#67e8f9').multiplyScalar(1.8), rotY));
+  lParts.push(partBox(sgnX, 4.25, sgnZ, 5.8, 0.52, 0.08, new THREE.Color('#5ad3ea').multiplyScalar(1.12), rotY));
 
   // Sliding glass entrance doors with illuminated warm reception foyer
   const [foyerX, foyerZ] = toW(17.5, 8.65);
-  lParts.push(partBox(foyerX, 1.85, foyerZ, 4.4, 3.2, 0.12, new THREE.Color('#fde68a').multiplyScalar(1.35), rotY));
+  lParts.push(partBox(foyerX, 1.85, foyerZ, 4.4, 3.2, 0.12, new THREE.Color('#e8ce7a').multiplyScalar(0.96), rotY));
   sParts.push(partBox(foyerX, 1.85, foyerZ + 0.05, 4.6, 3.3, 0.06, '#0f172a', rotY));
 
   // Paved office driveway apron & parking bay for resident's car (z=3.0..7.8, clear of z=8.65 facade)
@@ -4028,8 +4028,8 @@ function appendResidentialGarageRow(
   // White parking stall stripes framing Z = 6.0 parallel stall
   const [pk1X, pk1Z] = toW(17.5, 4.5);
   const [pk2X, pk2Z] = toW(17.5, 7.3);
-  sParts.push(partBox(pk1X, 0.03, pk1Z, 5.2, 0.015, 0.12, '#f8fafc', rotY));
-  sParts.push(partBox(pk2X, 0.03, pk2Z, 5.2, 0.015, 0.12, '#f8fafc', rotY));
+  sParts.push(partBox(pk1X, 0.03, pk1Z, 5.2, 0.015, 0.12, '#dce4ee', rotY));
+  sParts.push(partBox(pk2X, 0.03, pk2Z, 5.2, 0.015, 0.12, '#dce4ee', rotY));
 
   // --- 7. COURTYARD CHILDREN'S PLAYGROUND & CHALK ART (Классики 1..10, солнышко, качели и песочница) ---
   // Located right in the courtyard apron beside garages and residential building porch!
@@ -4052,7 +4052,7 @@ function appendResidentialGarageRow(
   for (const hc of hopCoords) {
     const [hsqX, hsqZ] = toW(10.5 + hc.lx, 2.2 + hc.lz);
     // Chalk outer outline
-    sParts.push(partBox(hsqX, 0.025, hsqZ, 0.62, 0.015, 0.52, '#f8fafc', rotY));
+    sParts.push(partBox(hsqX, 0.025, hsqZ, 0.62, 0.015, 0.52, '#dce4ee', rotY));
     sParts.push(partBox(hsqX, 0.026, hsqZ, 0.54, 0.015, 0.44, '#1e293b', rotY));
     // Chalk digit mark
     sParts.push(partBox(hsqX, 0.028, hsqZ, 0.22, 0.015, 0.28, hc.col, rotY));
@@ -4134,7 +4134,7 @@ function appendResidentialGarageRow(
   // Basketball Hoop & Backboard on Garage Brick Pier Wall
   const [bballX, bballZ] = toW(-3.38, 2.65);
   // White/orange wooden backboard
-  sParts.push(partBox(bballX, 3.1, bballZ, 1.45, 0.95, 0.08, '#f8fafc', rotY));
+  sParts.push(partBox(bballX, 3.1, bballZ, 1.45, 0.95, 0.08, '#dce4ee', rotY));
   sParts.push(partBox(bballX, 3.05, bballZ + 0.05, 0.55, 0.42, 0.02, '#ea580c', rotY)); // target square
   // Metal ring & net
   sParts.push(partBox(bballX, 2.78, bballZ + 0.35, 0.48, 0.04, 0.48, '#ef4444', rotY));
@@ -4217,7 +4217,7 @@ function appendStreetMusicianPlaza(
     sParts.push(partCyl(grX, 0.84, grZ + 0.02, 0.16, 0.16, 0.03, 14, '#09090b', Math.PI / 2, 0, yaw));
     sParts.push(partBox(grX, 1.18, grZ + 0.02, 0.22, 0.11, 0.03, '#334155', yaw));
     // Power & signal LED indicator on front corner
-    lParts.push(partBox(grX, 1.32, grZ + 0.03, 0.05, 0.035, 0.02, new THREE.Color('#22c55e').multiplyScalar(1.3), yaw));
+    lParts.push(partBox(grX, 1.32, grZ + 0.03, 0.05, 0.035, 0.02, new THREE.Color('#22c55e').multiplyScalar(1.06), yaw));
   }
 
   // Stage Floor Monitor Wedge facing the performers
@@ -4237,13 +4237,13 @@ function appendStreetMusicianPlaza(
   const [lpX, lpZ] = toW(-2.4, -1.8);
   sParts.push(partCyl(lpX, 1.8, lpZ, 0.06, 0.09, 3.6, 8, '#1e293b', 0, 0, rotY));
   sParts.push(partBox(lpX, 3.75, lpZ + 0.35, 0.05, 0.05, 0.75, '#1e293b', rotY));
-  lParts.push(partBox(lpX, 3.7, lpZ + 0.65, 0.28, 0.36, 0.28, new THREE.Color('#fef08a').multiplyScalar(1.4), rotY));
+  lParts.push(partBox(lpX, 3.7, lpZ + 0.65, 0.28, 0.36, 0.28, new THREE.Color('#ebe07d').multiplyScalar(1.06), rotY));
 
   // 220V Outdoor Distribution Box mounted on streetlamp pole with hazard plate & live power indicator
   const [boxX, boxZ] = toW(-2.34, -1.72);
   sParts.push(partBox(boxX, 1.15, boxZ, 0.24, 0.32, 0.16, '#334155', rotY));
   sParts.push(partBox(boxX, 1.15, boxZ + 0.085, 0.16, 0.12, 0.015, '#eab308', rotY));
-  lParts.push(partBox(boxX, 1.26, boxZ + 0.088, 0.04, 0.03, 0.015, new THREE.Color('#ef4444').multiplyScalar(1.4), rotY));
+  lParts.push(partBox(boxX, 1.26, boxZ + 0.088, 0.04, 0.03, 0.015, new THREE.Color('#ef4444').multiplyScalar(1.1), rotY));
 
   // Thick black insulated power cable: external feed under cable protector -> 220V box -> speakers & monitor
   const [dropX, dropZ] = toW(-2.34, -1.66);

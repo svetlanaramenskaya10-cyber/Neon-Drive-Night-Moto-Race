@@ -5,16 +5,19 @@ import {
   CarTaxiFront,
   CheckCircle2,
   Compass,
+  Flag,
   History,
   Lock,
   MapPin,
   Pizza,
+  Play,
   RotateCcw,
   Shuffle,
   Sparkles,
   Star,
   Timer,
   TrendingUp,
+  Trophy,
   UserCheck,
   X,
   XCircle,
@@ -46,6 +49,14 @@ import type {
 import type { PizzaOrderOffer, PizzaProfessionState } from '../game/pizzaDelivery';
 import type { WeatherPreset } from '../game/types';
 import { formatUsd } from '../game/economy';
+import {
+  getRaceDifficultyProfile,
+  MIDNIGHT_GP_STAGES,
+  NightMotoRaceProgress,
+  RACE_DIFFICULTIES,
+  RaceDifficulty,
+  RaceStageId,
+} from '../game/race/nightMotoRaceTracks';
 
 interface ProfessionsHubModalProps {
   isOpen: boolean;
@@ -54,6 +65,8 @@ interface ProfessionsHubModalProps {
   pizzaState: PizzaProfessionState;
   pizzaOffers: PizzaOrderOffer[];
   taxiOffers?: TaxiOrderOffer[];
+  raceProgress?: NightMotoRaceProgress;
+  raceDifficulty?: RaceDifficulty;
   playerCredits: number;
   playerWorldX: number;
   playerWorldZ: number;
@@ -66,6 +79,9 @@ interface ProfessionsHubModalProps {
   onStartMarshrutkaRoute: (routeId: string) => void;
   onAcceptTaxiOffer: (offerId: string, job?: Job) => void;
   onOpenTaxiDispatch?: () => void;
+  onOpenMidnightGp?: () => void;
+  onChangeRaceDifficulty?: (difficulty: RaceDifficulty) => void;
+  onStartRaceStage?: (stageId: RaceStageId, difficulty?: RaceDifficulty) => void;
   onStartRandomJob: (job: Job) => void;
   onReplayHistoryItem: (item: CompletedMissionHistoryItem) => void;
   onCancelActiveMission: () => void;
@@ -80,6 +96,8 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
   pizzaState,
   pizzaOffers,
   taxiOffers,
+  raceProgress,
+  raceDifficulty = 'easy',
   playerCredits,
   playerWorldX,
   playerWorldZ,
@@ -92,6 +110,9 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
   onStartMarshrutkaRoute,
   onAcceptTaxiOffer,
   onOpenTaxiDispatch,
+  onOpenMidnightGp,
+  onChangeRaceDifficulty,
+  onStartRaceStage,
   onStartRandomJob,
   onReplayHistoryItem,
   onCancelActiveMission,
@@ -230,6 +251,38 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
           </button>
         </div>
 
+        {/* Flagship Main Quest Banner: Midnight GP Night Moto Race */}
+        {onOpenMidnightGp && (
+          <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3 bg-[#120d26] border-b border-purple-400/35">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="w-9 h-9 rounded-lg bg-purple-500/20 border border-purple-400/50 flex items-center justify-center shrink-0">
+                <Trophy className="w-4 h-4 text-purple-300" />
+              </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2 text-xs font-display font-bold text-white">
+                  <span>Главный квест: Ночная мотогонка «Midnight GP»</span>
+                  {raceProgress && (
+                    <span className="text-[11px] font-mono-num tabular-nums text-purple-200">
+                      ({raceProgress.unlockedStageNumber}/5 эт. · Побед: {raceProgress.totalWins})
+                    </span>
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-300 truncate">
+                  5 ночных трасс с поворотами, 6 цветных соперников, старт с девушками и призы до $2 800
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={onOpenMidnightGp}
+              className="px-4 py-2 rounded-lg bg-purple-500 hover:bg-purple-400 text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer transition-colors"
+            >
+              <Flag className="w-3.5 h-3.5" />
+              <span>Открыть кубок / Выбор этапа</span>
+            </button>
+          </div>
+        )}
+
         {/* Category Filter Strip */}
         <div className="flex items-center gap-1.5 px-4 sm:px-6 py-2.5 bg-[#090d1b] border-b border-white/10 overflow-x-auto">
           {PROFESSION_CATEGORIES.map((cat) => {
@@ -353,6 +406,8 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                       <Pizza className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
                     ) : selectedProf.id === 'taxi_driver' ? (
                       <CarTaxiFront className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
+                    ) : selectedProf.id === 'racer' ? (
+                      <Flag className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
                     ) : selectedProf.category === 'transit' ? (
                       <Bus className="w-5 h-5" style={{ color: selectedProf.accentHex }} />
                     ) : (
@@ -530,6 +585,109 @@ export const ProfessionsHubModal: React.FC<ProfessionsHubModalProps> = ({
                     );
                   })
                 )}
+              </div>
+            ) : selectedProf.id === 'racer' ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h4 className="text-sm font-display font-bold text-white flex items-center gap-2">
+                    <Flag className="w-4 h-4 text-purple-300" />
+                    <span>Этапы кубка Midnight GP (5 трасс · 6 соперников)</span>
+                  </h4>
+                  {onOpenMidnightGp && (
+                    <button
+                      type="button"
+                      onClick={onOpenMidnightGp}
+                      className="px-3 py-1.5 rounded-lg bg-purple-500/20 hover:bg-purple-500/35 border border-purple-400/45 text-xs font-semibold text-purple-200 cursor-pointer"
+                    >
+                      Подробный брифинг кубка
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-3 rounded-xl bg-[#0c1224] border border-white/10 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-semibold text-slate-300">
+                      Сложность соперников
+                    </span>
+                    <div className="inline-flex items-center gap-1 p-1 rounded-lg bg-[#080d1d] border border-white/10">
+                      {RACE_DIFFICULTIES.map((prof) => {
+                        const active = prof.id === raceDifficulty;
+                        return (
+                          <button
+                            key={prof.id}
+                            type="button"
+                            onClick={() => onChangeRaceDifficulty?.(prof.id)}
+                            className={`min-h-[32px] px-2.5 py-1 rounded-md text-xs font-semibold whitespace-nowrap shrink-0 cursor-pointer transition-colors ${
+                              active
+                                ? 'bg-purple-500 text-white'
+                                : 'text-slate-300 hover:text-white hover:bg-white/8'
+                            }`}
+                          >
+                            {prof.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-slate-400">
+                    {getRaceDifficultyProfile(raceDifficulty).shortDesc}
+                  </div>
+                </div>
+
+                <div className="space-y-2.5">
+                  {MIDNIGHT_GP_STAGES.map((st) => {
+                    const unlocked = !raceProgress || st.stageNumber <= raceProgress.unlockedStageNumber;
+                    const rec = raceProgress?.stages[st.id];
+                    const activeDiff = getRaceDifficultyProfile(raceDifficulty);
+                    return (
+                      <div
+                        key={st.id}
+                        className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                          unlocked
+                            ? 'bg-[#0c1224] border-white/15'
+                            : 'bg-[#090d1a] border-white/8 opacity-65'
+                        }`}
+                      >
+                        <div className="min-w-0 space-y-1 flex-1">
+                          <div className="flex flex-wrap items-center gap-2 text-xs">
+                            <span
+                              className="px-2 py-0.5 rounded font-mono-num font-bold text-slate-950"
+                              style={{ backgroundColor: unlocked ? st.accentHex : '#475569' }}
+                            >
+                              Этап {st.stageNumber}
+                            </span>
+                            <span className="font-bold text-white">{st.title}</span>
+                            <span className="text-slate-400 font-mono-num tabular-nums">
+                              · {st.trajectoryTag} · ~{Math.round(st.rivalTargetSpeedKmh * activeDiff.speedScale)} км/ч
+                            </span>
+                          </div>
+                          <div className="text-xs text-slate-300">{st.subtitle}</div>
+                          <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono-num tabular-nums text-slate-400">
+                            <span className="text-amber-300 font-semibold">
+                              1 место: {formatUsd(st.prizesUsd[0])}
+                            </span>
+                            <span>Круги: {st.laps} ({st.approxLapKm} км/кр)</span>
+                            {rec?.bestPlace && (
+                              <span className="text-emerald-300">
+                                Рекорд: {rec.bestPlace} место
+                              </span>
+                            )}
+                          </div>
+                        </div>
+
+                        <button
+                          type="button"
+                          disabled={!unlocked || hasAnyActiveJob}
+                          onClick={() => onStartRaceStage?.(st.id, raceDifficulty)}
+                          className="min-h-[38px] px-4 py-1.5 rounded-lg bg-purple-500 hover:bg-purple-400 disabled:opacity-45 disabled:cursor-not-allowed text-white font-bold text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                        >
+                          {unlocked ? <Play className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                          <span>{unlocked ? 'Выйти на старт' : 'Подиум пред.'}</span>
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ) : isPlayableProf(selectedProf) ? (
               <div className="space-y-3">

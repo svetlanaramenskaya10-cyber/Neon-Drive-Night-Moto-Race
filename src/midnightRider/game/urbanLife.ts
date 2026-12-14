@@ -314,6 +314,11 @@ export interface UrbanLifeRig {
     onBasketballAudio?: (type: 'bounce' | 'rim', worldX: number, worldZ: number) => void
   ) => void;
   warmUpStep: (maxSlots?: number) => boolean;
+  reseedDynamicBehindPlayer: (
+    playerX: number,
+    playerZ: number,
+    playerHeadingYaw?: number
+  ) => void;
   resolveUrbanStaticCollisions: (
     worldX: number,
     worldZ: number,
@@ -841,8 +846,9 @@ export function buildUrbanLifeRig(
   const humanVertexMat = track(
     new THREE.MeshStandardMaterial({
       vertexColors: true,
-      roughness: 0.64,
-      metalness: 0.06,
+      roughness: 0.78,
+      metalness: 0.04,
+      envMapIntensity: 0.42,
     })
   );
 
@@ -4395,10 +4401,10 @@ export function buildUrbanLifeRig(
      ========================================================================== */
   const PED_COUNT = 16; // Calm, evenly distributed street walkers & occasional cyclists across 5x5 blocks
   const SIDEWALK_COUNT = 12;
-  const PED_VISIBLE_DIST = 230;
-  const PED_FULL_DIST = 212;
+  const PED_VISIBLE_DIST = 375;
+  const PED_FULL_DIST = 340;
   const PED_ANIM_DIST = 148;
-  const PED_RECYCLE_DIST = 248;
+  const PED_RECYCLE_DIST = 485;
 
   interface PedestrianAgent {
     group: THREE.Group;
@@ -4513,62 +4519,134 @@ export function buildUrbanLifeRig(
     playerX: number,
     playerZ: number,
     idx: number,
-    initialSeed: boolean
+    initialSeed: boolean,
+    playerHeadingYaw = 0
   ) => {
     const centerIx = Math.round(playerX / CITY_BLOCK_PITCH);
     const centerIz = Math.round(playerZ / CITY_BLOCK_PITCH);
     const h = hash2D(idx * 37 + centerIx * 17, centerIz * 31 + 19);
     const isMicro = isMicroMobilityUnit(p.unitKind);
+    const pFwdX = -Math.sin(playerHeadingYaw);
+    const pFwdZ = -Math.cos(playerHeadingYaw);
+    const domAxis: RoadAxis = Math.abs(pFwdZ) >= Math.abs(pFwdX) ? 'ns' : 'ew';
+    const minBehindMeters = initialSeed ? 95 : 210;
+    const minRadialDist = initialSeed ? 110 : 380;
+
+    const isSpotStrictlyBehind = (wx: number, wz: number): boolean => {
+      const dx = wx - playerX;
+      const dz = wz - playerZ;
+      const dist = Math.hypot(dx, dz);
+      const fwdDot = dx * pFwdX + dz * pFwdZ;
+      return fwdDot <= -minBehindMeters && dist >= minRadialDist;
+    };
+
     p.cornerCooldown = 2.0;
     p.dodgeLatOffset = 0;
 
     if (p.role === 'sidewalk') {
-      const strat = STRATIFIED_SEGMENTS[idx % STRATIFIED_SEGMENTS.length];
       p.sideSign = ((idx + (h & 1)) & 1) === 0 ? 1 : -1;
       p.dirSign = (h & 2) === 0 ? 1 : -1;
 
       if (initialSeed) {
-        p.axis = strat.axis;
-        const step = 204 / strat.slotsTotal;
-        const segLocal =
-          -102 + (strat.slotInSeg + (isMicro ? 0.82 : 0.42)) * step;
-        if (p.axis === 'ns') {
-          p.gridIx = centerIx + strat.lineOff;
-          p.gridIz = centerIz + strat.segOff;
-          p.alongCoord = (p.gridIz + 0.5) * CITY_BLOCK_PITCH + segLocal;
-        } else {
-          p.gridIz = centerIz + strat.lineOff;
-          p.gridIx = centerIx + strat.segOff;
-          p.alongCoord = (p.gridIx + 0.5) * CITY_BLOCK_PITCH + segLocal;
-        }
-      } else {
-        // Recycle strictly in the far 204m..232m fog horizon ring (or behind distant corners) so pedestrians never pop in visibly
-        p.axis = idx % 2 === 0 ? 'ns' : 'ew';
-        const lineChoices = [-2, -1, 0, 1, 2];
-        const lineOff = lineChoices[(idx + (h >>> 3)) % lineChoices.length];
-        const targetR = 204 + ((h >>> 6) % 28);
-
+        p.axis = domAxis;
+        const lineChoices = [0, -1, 1];
+        const lineOff = lineChoices[idx % lineChoices.length];
+        const axisFwdComp = p.axis === 'ns' ? pFwdZ : pFwdX;
+        const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
+        const alongBackDist = 115 + ((idx * 37 + (h & 63)) % 185);
         if (p.axis === 'ns') {
           p.gridIx = centerIx + lineOff;
-          const perpDist = Math.abs(p.gridIx * CITY_BLOCK_PITCH - playerX);
-          const dz =
-            perpDist >= targetR - 18
-              ? 48 + ((h >>> 10) % 68)
-              : Math.sqrt(Math.max(1800, targetR * targetR - perpDist * perpDist));
-          p.alongCoord = playerZ + ((h & 4) === 0 ? 1 : -1) * dz;
+          p.alongCoord = playerZ + behindSign * alongBackDist;
           p.gridIz = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
         } else {
           p.gridIz = centerIz + lineOff;
-          const perpDist = Math.abs(p.gridIz * CITY_BLOCK_PITCH - playerZ);
-          const dx =
-            perpDist >= targetR - 18
-              ? 48 + ((h >>> 10) % 68)
-              : Math.sqrt(Math.max(1800, targetR * targetR - perpDist * perpDist));
-          p.alongCoord = playerX + ((h & 4) === 0 ? 1 : -1) * dx;
+          p.alongCoord = playerX + behindSign * alongBackDist;
           p.gridIx = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
         }
+      } else {
+        // Recycle strictly behind the player AND beyond the 375m pedestrian visibility horizon
+        const lineChoices = [-1, 0, 1];
+        const targetR = 384 + ((h >>> 6) % 28); // 384..412m > PED_VISIBLE_DIST (375m) and < PED_RECYCLE_DIST (485m)
+        let placedSidewalk = false;
 
-        // Prevent clumping on spawn: nudge alongCoord if another same-band agent is nearby on the same sidewalk
+        for (let attempt = 0; attempt < 6; attempt++) {
+          const tryAxis: RoadAxis = attempt < 4 ? domAxis : domAxis === 'ns' ? 'ew' : 'ns';
+          const lineOff = lineChoices[(idx + attempt + (h >>> 3)) % lineChoices.length];
+          const axisFwdComp = tryAxis === 'ns' ? pFwdZ : pFwdX;
+
+          if (Math.abs(axisFwdComp) > 0.25) {
+            const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
+            p.axis = tryAxis;
+            if (p.axis === 'ns') {
+              p.gridIx = centerIx + lineOff;
+              const perpDist = Math.abs(p.gridIx * CITY_BLOCK_PITCH - playerX);
+              const dz =
+                perpDist >= targetR - 25
+                  ? 160 + ((h >>> 10) % 90)
+                  : Math.sqrt(Math.max(48400, targetR * targetR - perpDist * perpDist));
+              p.alongCoord = playerZ + behindSign * dz;
+              p.gridIz = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+            } else {
+              p.gridIz = centerIz + lineOff;
+              const perpDist = Math.abs(p.gridIz * CITY_BLOCK_PITCH - playerZ);
+              const dx =
+                perpDist >= targetR - 25
+                  ? 160 + ((h >>> 10) % 90)
+                  : Math.sqrt(Math.max(48400, targetR * targetR - perpDist * perpDist));
+              p.alongCoord = playerX + behindSign * dx;
+              p.gridIx = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+            }
+          } else {
+            // Perpendicular sidewalk: choose grid line strictly behind player
+            const perpFwdComp = tryAxis === 'ns' ? pFwdX : pFwdZ;
+            const behindGridSign = perpFwdComp >= 0 ? -1 : 1;
+            p.axis = tryAxis;
+            if (p.axis === 'ns') {
+              p.gridIx = centerIx + behindGridSign * 2;
+              p.alongCoord = playerZ + (((idx + attempt) % 2 === 0 ? 1 : -1) * (120 + (h & 63)));
+              p.gridIz = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+            } else {
+              p.gridIz = centerIz + behindGridSign * 2;
+              p.alongCoord = playerX + (((idx + attempt) % 2 === 0 ? 1 : -1) * (120 + (h & 63)));
+              p.gridIx = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+            }
+          }
+
+          const laneBandTry = getSidewalkLaneOffset(p.dirSign, idx, isMicro);
+          const testX =
+            p.axis === 'ns'
+              ? evalNsRoadAtZ(p.gridIx, p.alongCoord).centerX + p.sideSign * laneBandTry
+              : p.alongCoord;
+          const testZ =
+            p.axis === 'ns'
+              ? p.alongCoord
+              : evalEwRoadAtX(p.gridIz, p.alongCoord).centerZ + p.sideSign * laneBandTry;
+
+          if (isSpotStrictlyBehind(testX, testZ) && Math.hypot(testX - playerX, testZ - playerZ) < 465) {
+            placedSidewalk = true;
+            break;
+          }
+        }
+
+        if (!placedSidewalk) {
+          p.axis = domAxis;
+          const lineOff = lineChoices[idx % lineChoices.length];
+          const axisFwdComp = p.axis === 'ns' ? pFwdZ : pFwdX;
+          const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
+          if (p.axis === 'ns') {
+            p.gridIx = centerIx + lineOff;
+            p.alongCoord = playerZ + behindSign * (392 + (idx % 4) * 8);
+            p.gridIz = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+          } else {
+            p.gridIz = centerIz + lineOff;
+            p.alongCoord = playerX + behindSign * (392 + (idx % 4) * 8);
+            p.gridIx = Math.floor(p.alongCoord / CITY_BLOCK_PITCH);
+          }
+        }
+
+        // Prevent clumping on spawn: nudge alongCoord further behind if another same-band agent is nearby
+        const axisFwdComp = p.axis === 'ns' ? pFwdZ : pFwdX;
+        const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
         for (let k = 0; k < pedestrians.length; k++) {
           const other = pedestrians[k];
           if (
@@ -4580,7 +4658,7 @@ export function buildUrbanLifeRig(
             (p.axis === 'ns' ? other.gridIx === p.gridIx : other.gridIz === p.gridIz) &&
             Math.abs(other.alongCoord - p.alongCoord) < 22
           ) {
-            p.alongCoord += p.dirSign * 26;
+            p.alongCoord += behindSign * 26;
           }
         }
       }
@@ -4597,24 +4675,43 @@ export function buildUrbanLifeRig(
       }
     } else {
       const cwIdx = idx - SIDEWALK_COUNT;
-      const cwOffsets: Array<[number, number]> = [
-        [0, 0],
-        [0, -1],
-        [0, 1],
-        [-1, 0],
-        [1, 0],
-        [-1, -1],
-        [1, -1],
-        [-1, 1],
-        [1, 1],
-        [0, -2],
-        [0, 2],
-        [-2, 0],
-        [2, 0],
-      ];
-      const pair = cwOffsets[cwIdx % cwOffsets.length];
-      p.gridIx = centerIx + pair[0];
-      p.gridIz = centerIz + pair[1];
+      // Search candidate intersections strictly BEHIND the player's current facing vector
+      const candidates: Array<{ ix: number; iz: number; score: number }> = [];
+      for (let ox = -2; ox <= 2; ox++) {
+        for (let oz = -2; oz <= 2; oz++) {
+          const ix = centerIx + ox;
+          const iz = centerIz + oz;
+          const wx = ix * CITY_BLOCK_PITCH;
+          const wz = iz * CITY_BLOCK_PITCH;
+          const dx = wx - playerX;
+          const dz = wz - playerZ;
+          const dist = Math.hypot(dx, dz);
+          const fwdDot = dx * pFwdX + dz * pFwdZ;
+          if (initialSeed) {
+            if (fwdDot <= -95 && dist >= 115 && dist <= 430) {
+              candidates.push({ ix, iz, score: dist });
+            }
+          } else {
+            if (fwdDot <= -190 && dist >= 380 && dist <= 465) {
+              candidates.push({ ix, iz, score: Math.abs(dist - 405) });
+            }
+          }
+        }
+      }
+
+      if (candidates.length > 0) {
+        candidates.sort((a, b) => a.score - b.score);
+        const picked = candidates[cwIdx % Math.min(candidates.length, 4)];
+        p.gridIx = picked.ix;
+        p.gridIz = picked.iz;
+      } else {
+        // Fallback strictly behind player on dominant axis
+        const stepIx = domAxis === 'ew' ? (pFwdX >= 0 ? -1 : 1) * (initialSeed ? 1 : 2) : ((cwIdx % 3) - 1);
+        const stepIz = domAxis === 'ns' ? (pFwdZ >= 0 ? -1 : 1) * (initialSeed ? 1 : 2) : ((cwIdx % 3) - 1);
+        p.gridIx = centerIx + stepIx;
+        p.gridIz = centerIz + stepIz;
+      }
+
       p.axis = cwIdx % 2 === 0 ? 'ns' : 'ew';
       p.sideSign = (cwIdx & 1) === 0 ? 1 : -1;
       p.dirSign = (h & 1) === 0 ? 1 : -1;
@@ -4866,7 +4963,7 @@ export function buildUrbanLifeRig(
     { id: 'bmw_m4_comp', neon: '#38bdf8', hazard: false, baseScale: 1.04 },
     { id: 'gazelle_marshrutka', body: '#eab308', neon: '#fbbf24', hazard: true, baseScale: 1.03 },
     { id: 'range_rover_sv', neon: '#fbbf24', hazard: false, baseScale: 1.09 },
-    { id: 'taxi_cab', body: '#f8fafc', neon: '#fbbf24', hazard: true, baseScale: 1.03 },
+    { id: 'taxi_cab', body: '#dce4ee', neon: '#fbbf24', hazard: true, baseScale: 1.03 },
     { id: 'g_wagon', neon: '#38bdf8', hazard: false, baseScale: 1.09 },
     { id: 'audi_rs6_avant', neon: '#ef4444', hazard: false, baseScale: 1.07 },
     { id: 'ae86_neo', neon: '#00ffff', hazard: false, baseScale: 0.99 },
@@ -4901,7 +4998,7 @@ export function buildUrbanLifeRig(
 
   const hazardBlinkerGeo = track(new THREE.BoxGeometry(0.2, 0.11, 0.15));
   const hazardBlinkerMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb800').multiplyScalar(1.55) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb800').multiplyScalar(1.18) })
   );
 
   const createParkedVehicleSlot = (seedIdx: number): ParkedCurbVehicle => {
@@ -5024,9 +5121,9 @@ export function buildUrbanLifeRig(
       map: signAtlasTex,
       emissiveMap: signAtlasTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.52,
-      roughness: 0.32,
-      metalness: 0.15,
+      emissiveIntensity: 0.34,
+      roughness: 0.52,
+      metalness: 0.12,
       side: THREE.DoubleSide,
     })
   );
@@ -5169,7 +5266,7 @@ export function buildUrbanLifeRig(
   const shelterBenchMat = track(
     new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.62, metalness: 0.12 })
   );
-  const shelterLightBarMat = track(new THREE.MeshBasicMaterial({ color: 0xfef3c7 }));
+  const shelterLightBarMat = track(new THREE.MeshBasicMaterial({ color: 0xe6d6ad }));
   const busFlagMat = track(new THREE.MeshBasicMaterial({ color: 0x0284c7 }));
   const scheduleTex = track(createBusStopScheduleTexture(maxAnisotropy));
   const scheduleMat = track(
@@ -5177,8 +5274,8 @@ export function buildUrbanLifeRig(
       map: scheduleTex,
       emissiveMap: scheduleTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.85,
-      roughness: 0.25,
+      emissiveIntensity: 0.42,
+      roughness: 0.55,
       side: THREE.DoubleSide,
     })
   );
@@ -5521,8 +5618,8 @@ export function buildUrbanLifeRig(
     new THREE.MeshStandardMaterial({
       color: 0xfacc15,
       emissive: 0x785008,
-      emissiveIntensity: 0.35,
-      roughness: 0.6,
+      emissiveIntensity: 0.16,
+      roughness: 0.72,
     })
   );
   const tramScheduleCanvas = document.createElement('canvas');
@@ -5578,8 +5675,8 @@ export function buildUrbanLifeRig(
       map: tramScheduleTex,
       emissiveMap: tramScheduleTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.88,
-      roughness: 0.25,
+      emissiveIntensity: 0.44,
+      roughness: 0.55,
       side: THREE.DoubleSide,
     })
   );
@@ -5633,8 +5730,8 @@ export function buildUrbanLifeRig(
       map: marshrutkaScheduleTex,
       emissiveMap: marshrutkaScheduleTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.9,
-      roughness: 0.25,
+      emissiveIntensity: 0.44,
+      roughness: 0.55,
       side: THREE.DoubleSide,
     })
   );
@@ -5747,7 +5844,7 @@ export function buildUrbanLifeRig(
   marshStageLampArm.position.set(0.38, 3.55, -1.75);
   const marshStageLampHead = new THREE.Mesh(
     track(new THREE.SphereGeometry(0.2, 10, 8)),
-    track(new THREE.MeshBasicMaterial({ color: new THREE.Color('#fef08a').multiplyScalar(1.45) }))
+    track(new THREE.MeshBasicMaterial({ color: new THREE.Color('#efe2b0').multiplyScalar(1.06) }))
   );
   marshStageLampHead.position.set(0.08, 3.48, -1.75);
   const marshStagePassengerGroup = new THREE.Group();
@@ -6303,22 +6400,22 @@ export function buildUrbanLifeRig(
   /* --- Night Roadwork Zones Pool --- */
   const coneOrangeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xf97316,
-      emissive: 0x9a3412,
-      emissiveIntensity: 0.35,
-      roughness: 0.5,
+      color: 0xea6a18,
+      emissive: 0x7c2d12,
+      emissiveIntensity: 0.08,
+      roughness: 0.72,
     })
   );
   const coneStripeMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xf8fafc,
-      emissive: 0xe2e8f0,
-      emissiveIntensity: 0.55,
-      roughness: 0.35,
+      color: 0xdce4ee,
+      emissive: 0x64748b,
+      emissiveIntensity: 0.10,
+      roughness: 0.70,
     })
   );
   const beaconOnMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb800').multiplyScalar(1.65) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb800').multiplyScalar(1.18) })
   );
   const beaconOffMat = track(new THREE.MeshBasicMaterial({ color: 0x332008 }));
 
@@ -6430,15 +6527,15 @@ export function buildUrbanLifeRig(
       map: gaiSignTex,
       emissiveMap: gaiSignTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.9,
-      roughness: 0.25,
+      emissiveIntensity: 0.38,
+      roughness: 0.58,
       side: THREE.DoubleSide,
     })
   );
   const gaiBoothGeo = getOrBakeParts('gai_dps_booth_v1', () => [
     // White-and-blue modular ДПС cabin with panoramic tinted glass & roof overhang
     { geo: unitBox, hex: 0x334155, pos: [0, 0.08, 0], scale: [2.15, 0.16, 2.45] },
-    { geo: unitBox, hex: 0xf8fafc, pos: [0, 1.24, 0], scale: [1.96, 2.16, 2.24] },
+    { geo: unitBox, hex: 0xd8e0ea, pos: [0, 1.24, 0], scale: [1.96, 2.16, 2.24] },
     { geo: unitBox, hex: 0x2563eb, pos: [0, 0.68, 0], scale: [2.0, 0.36, 2.28] },
     { geo: unitBox, hex: 0xef4444, pos: [0, 0.46, 0], scale: [2.01, 0.08, 2.29] },
     { geo: unitBox, hex: 0x0f172a, pos: [-0.99, 1.54, 0], scale: [0.04, 0.86, 1.72] },
@@ -6448,10 +6545,10 @@ export function buildUrbanLifeRig(
   ]);
   const gaiSignPlaneGeo = track(new THREE.PlaneGeometry(1.78, 0.64));
   const gaiStrobeRedMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1e38').multiplyScalar(1.85) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1e38').multiplyScalar(1.22) })
   );
   const gaiStrobeBlueMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#2563eb').multiplyScalar(1.9) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#2563eb').multiplyScalar(1.25) })
   );
   const gaiStrobeOffMat = track(new THREE.MeshBasicMaterial({ color: 0x1e293b }));
   const gaiStrobeGeo = track(new THREE.BoxGeometry(0.36, 0.14, 0.2));
@@ -6481,7 +6578,7 @@ export function buildUrbanLifeRig(
     root.add(boothMesh, signFace);
 
     // 2. Parked Police Patrol Cruiser angled at shoulder (-X road side, ahead of inspection pocket)
-    const cruiserCar = createCar3D('titan_2099', '#f8fafc', '#2563eb', false, undefined, true);
+    const cruiserCar = createCar3D('titan_2099', '#dce4ee', '#2563eb', false, undefined, true);
     cruiserCar.group.position.set(-3.35, -SIDEWALK_ELEVATION + 0.03, -6.2);
     cruiserCar.group.rotation.y = Math.PI - 0.24;
     const strobeRed = new THREE.Mesh(gaiStrobeGeo, gaiStrobeRedMat);
@@ -7074,10 +7171,10 @@ export function buildUrbanLifeRig(
      ========================================================================== */
   const MAX_AMBULANCE_SCENES = 2;
   const strobeRedMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1e38').multiplyScalar(1.8) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#ff1e38').multiplyScalar(1.22) })
   );
   const strobeBlueMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#2563eb').multiplyScalar(1.85) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#2563eb').multiplyScalar(1.25) })
   );
   const strobeOffMat = track(new THREE.MeshBasicMaterial({ color: 0x1e293b }));
   const strobeLensGeo = track(new THREE.BoxGeometry(0.42, 0.14, 0.22));
@@ -7152,7 +7249,7 @@ export function buildUrbanLifeRig(
       },
       {
         geo: unitCapsule,
-        hex: 0xf8fafc,
+        hex: 0xdce4ee,
         pos: [0, 0.78, 0.14],
         rot: [Math.PI / 2, 0, 0],
         scale: [0.76, 1.05, 0.26],
@@ -7207,7 +7304,7 @@ export function buildUrbanLifeRig(
 
   const createOneAmbulanceRescueScene = (idx: number) => {
     const baseScale = 1.05;
-    const car3d = createCar3D('ambulance', '#f8fafc', '#ef4444', false, undefined, false);
+    const car3d = createCar3D('ambulance', '#dce4ee', '#ef4444', false, undefined, false);
     car3d.setBrakeLights(true);
     const ambGroup = new THREE.Group();
     ambGroup.add(car3d.group);
@@ -7332,32 +7429,62 @@ export function buildUrbanLifeRig(
     idx: number,
     playerX: number,
     playerZ: number,
-    initial: boolean
+    initial: boolean,
+    playerHeadingYaw = 0
   ) => {
-    // Snap strictly to valid sparse tram corridors:
-    // NS tram lines: ix % 4 === 0 (1040m spacing, includes ix = 0 Central Ave!)
-    // EW tram lines: ((iz % 5) + 5) % 5 === 2 (1300m spacing!)
+    // Snap strictly to valid sparse tram corridors, ALWAYS strictly behind the player!
+    // NS tram lines: ix % 4 === 0 (1040m spacing)
+    // EW tram lines: ((iz % 5) + 5) % 5 === 2 (1300m spacing)
+    const pFwdX = -Math.sin(playerHeadingYaw);
+    const pFwdZ = -Math.cos(playerHeadingYaw);
     const nearestNsTram = Math.round(playerX / (CITY_BLOCK_PITCH * 4)) * 4;
     const nearestEwTram =
       Math.round((playerZ - 2 * CITY_BLOCK_PITCH) / (CITY_BLOCK_PITCH * 5)) * 5 + 2;
 
-    tram.axis = idx < 4 ? 'ns' : 'ew';
-    tram.travelSign = (idx & 1) === 0 ? 1 : -1;
+    const nsPerpDist = Math.abs(nearestNsTram * CITY_BLOCK_PITCH - playerX);
+    const ewPerpDist = Math.abs(nearestEwTram * CITY_BLOCK_PITCH - playerZ);
+    const preferredAxis: RoadAxis = idx < 4 ? 'ns' : 'ew';
+
+    const canPlaceParallel = (axis: RoadAxis): boolean => {
+      const fwdComp = axis === 'ns' ? pFwdZ : pFwdX;
+      const perpDist = axis === 'ns' ? nsPerpDist : ewPerpDist;
+      const maxPerp = initial ? 410 : 495;
+      return Math.abs(fwdComp) > 0.25 && perpDist < maxPerp;
+    };
+
+    if (canPlaceParallel(preferredAxis)) {
+      tram.axis = preferredAxis;
+    } else if (canPlaceParallel('ns')) {
+      tram.axis = 'ns';
+    } else if (canPlaceParallel('ew')) {
+      tram.axis = 'ew';
+    } else {
+      tram.axis = Math.abs(pFwdZ) >= Math.abs(pFwdX) ? 'ns' : 'ew';
+    }
+
+    const axisFwdComp = tram.axis === 'ns' ? pFwdZ : pFwdX;
+    const behindSign: -1 | 1 = axisFwdComp >= 0 ? -1 : 1;
+    tram.travelSign = (idx & 1) === 0 ? ((-behindSign) as -1 | 1) : behindSign;
 
     if (tram.axis === 'ns') {
       tram.gridLine = nearestNsTram;
-      const slotOffset = idx < 2 ? -105 : 145;
-      tram.alongCoord = initial
-        ? playerZ + slotOffset + (idx & 1) * 45
-        : playerZ + (tram.travelSign > 0 ? -295 : 295) + (idx % 3) * 42;
+      const minRadial = initial ? 175 + (idx % 4) * 52 : 538 + (idx % 3) * 16;
+      const dz =
+        nsPerpDist < minRadial - 35
+          ? Math.sqrt(minRadial * minRadial - nsPerpDist * nsPerpDist)
+          : minRadial;
+      tram.alongCoord = playerZ + behindSign * Math.max(initial ? 160 : 360, dz);
     } else {
       tram.gridLine = nearestEwTram;
-      tram.alongCoord = initial
-        ? playerX + (idx === 4 ? -95 : 115)
-        : playerX + (tram.travelSign > 0 ? -295 : 295) + (idx % 2) * 55;
+      const minRadial = initial ? 185 + (idx % 3) * 55 : 540 + (idx % 2) * 18;
+      const dx =
+        ewPerpDist < minRadial - 35
+          ? Math.sqrt(minRadial * minRadial - ewPerpDist * ewPerpDist)
+          : minRadial;
+      tram.alongCoord = playerX + behindSign * Math.max(initial ? 160 : 360, dx);
     }
 
-    // Keep same-track trams cleanly spaced apart by >= 95m
+    // Keep same-track trams cleanly spaced apart by >= 95m (nudging further BEHIND player)
     for (let k = 0; k < tramVehicles.length; k++) {
       const other = tramVehicles[k];
       if (
@@ -7367,7 +7494,7 @@ export function buildUrbanLifeRig(
         other.travelSign === tram.travelSign &&
         Math.abs(other.alongCoord - tram.alongCoord) < 95
       ) {
-        tram.alongCoord -= tram.travelSign * 110;
+        tram.alongCoord += behindSign * 105;
       }
     }
     tram.speed = 38;
@@ -8119,7 +8246,7 @@ export function buildUrbanLifeRig(
       blending: THREE.AdditiveBlending,
     })
   );
-  const carHeadlightLensMat = track(new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  const carHeadlightLensMat = track(new THREE.MeshBasicMaterial({ color: 0xf5deb3 }));
 
   const blockActivitySlots: BlockActivitySlot[] = [];
 
@@ -8128,7 +8255,7 @@ export function buildUrbanLifeRig(
     // Chassis frame + heavy axles
     { geo: unitBox, hex: 0x0f172a, pos: [0, 0.56, 0], scale: [2.36, 0.34, 7.9] },
     // Forward cab (white & municipal emerald trim + dark panoramic windshield + bumper + grille + side mirrors)
-    { geo: unitBox, hex: 0xf8fafc, pos: [0, 1.56, 2.75], scale: [2.44, 1.88, 2.15] },
+    { geo: unitBox, hex: 0xdce4ee, pos: [0, 1.56, 2.75], scale: [2.44, 1.88, 2.15] },
     { geo: unitBox, hex: 0x10b981, pos: [0, 0.92, 2.78], scale: [2.48, 0.52, 2.18] },
     { geo: unitBox, hex: 0x0f172a, pos: [0, 1.82, 3.84], scale: [2.18, 0.78, 0.08] },
     { geo: unitBox, hex: 0x1e293b, pos: [0, 0.54, 3.92], scale: [2.52, 0.36, 0.28] },
@@ -8151,7 +8278,7 @@ export function buildUrbanLifeRig(
     { geo: unitCyl, hex: 0x090d16, pos: [1.22, 0.52, -2.68], rot: [0, 0, Math.PI / 2], scale: [0.52, 0.36, 0.52] },
   ]);
   const amberBeaconOnMat = track(
-    new THREE.MeshBasicMaterial({ color: new THREE.Color('#f59e0b').multiplyScalar(1.9) })
+    new THREE.MeshBasicMaterial({ color: new THREE.Color('#f59e0b').multiplyScalar(1.20) })
   );
 
   const soccerBallGeo = getOrBakeParts('sport_soccer_ball_v1', () => [
@@ -14491,7 +14618,7 @@ export function buildUrbanLifeRig(
 
       const distToBike = Math.hypot(p.worldX - playerX, p.worldZ - playerZ);
       if (distToBike > PED_RECYCLE_DIST) {
-        respawnPedestrian(p, playerX, playerZ, i, false);
+        respawnPedestrian(p, playerX, playerZ, i, false, _playerHeadingYaw);
       }
 
       let moving = true;
@@ -14809,7 +14936,7 @@ export function buildUrbanLifeRig(
     ) {
       lastMarketQueryX = playerX;
       lastMarketQueryZ = playerZ;
-      cachedMarketAnchors = getNearbySupermarketPedestrianAnchors(playerX, playerZ, 210);
+      cachedMarketAnchors = getNearbySupermarketPedestrianAnchors(playerX, playerZ, 385);
     }
 
     const activeAnchorCount = Math.min(MAX_MARKET_ANCHORS, cachedMarketAnchors.length);
@@ -21012,7 +21139,7 @@ export function buildUrbanLifeRig(
         }
 
         const dTramTurn = Math.hypot(tram.worldX - playerX, tram.worldZ - playerZ);
-        const tFade = smoothWindowFade(dTramTurn, 230, 272);
+        const tFade = smoothWindowFade(dTramTurn, 485, 525);
         tram.group.visible = tFade > 0.02;
         if (tram.group.visible) {
           tram.group.position.set(tram.worldX, 0.01, tram.worldZ);
@@ -21174,13 +21301,13 @@ export function buildUrbanLifeRig(
       }
 
       const dTram = Math.hypot(tram.worldX - playerX, tram.worldZ - playerZ);
-      if (dTram > 395) {
-        respawnTramInCity(tram, i, playerX, playerZ, false);
+      if (dTram > 635) {
+        respawnTramInCity(tram, i, playerX, playerZ, false, _playerHeadingYaw);
         tram.group.visible = false;
         continue;
       }
 
-      const tramFade = smoothWindowFade(dTram, 230, 272);
+      const tramFade = smoothWindowFade(dTram, 485, 525);
       tram.group.visible = tramFade > 0.02;
       if (tram.group.visible) {
         tram.group.position.set(tram.worldX, 0.01, tram.worldZ);
@@ -22101,6 +22228,60 @@ export function buildUrbanLifeRig(
     updateUrbanLife,
     resolveUrbanStaticCollisions,
     warmUpStep,
+    reseedDynamicBehindPlayer: (
+      playerX: number,
+      playerZ: number,
+      playerHeadingYaw = 0
+    ) => {
+      for (let i = 0; i < pedestrians.length; i++) {
+        const p = pedestrians[i];
+        respawnPedestrian(p, playerX, playerZ, i, true, playerHeadingYaw);
+        const pedSurfY = queryCitySurface(p.worldX, p.worldZ, p.group.rotation.y).groundY;
+        const pedY = Math.max(
+          pedSurfY + 0.008,
+          p.role === 'sidewalk' || Math.abs(p.alongCoord) > 14.4 ? SIDEWALK_ELEVATION + 0.008 : 0.01
+        );
+        p.group.position.set(p.worldX, pedY, p.worldZ);
+        const distNow = Math.hypot(p.worldX - playerX, p.worldZ - playerZ);
+        const fadeScale = smoothWindowFade(distNow, PED_FULL_DIST, PED_VISIBLE_DIST);
+        p.group.visible = fadeScale > 0.03;
+        if (p.group.visible) {
+          p.group.scale.setScalar(fadeScale);
+        }
+      }
+      for (let i = 0; i < tramVehicles.length; i++) {
+        const tram = tramVehicles[i];
+        respawnTramInCity(tram, i, playerX, playerZ, true, playerHeadingYaw);
+        const railLaneOffset = 1.8;
+        if (tram.axis === 'ns') {
+          const ev = evalNsRoadAtZ(tram.gridLine, tram.alongCoord);
+          const s = tram.travelSign;
+          const inv = 1 / Math.hypot(ev.dxdz, 1);
+          const tx = ev.dxdz * s * inv;
+          const tz = s * inv;
+          tram.worldX = ev.centerX - tz * railLaneOffset;
+          tram.worldZ = tram.alongCoord;
+          tram.headingYaw = Math.atan2(tx, tz);
+        } else {
+          const ev = evalEwRoadAtX(tram.gridLine, tram.alongCoord);
+          const s = tram.travelSign;
+          const inv = 1 / Math.hypot(1, ev.dzdx);
+          const tx = s * inv;
+          const tz = ev.dzdx * s * inv;
+          tram.worldX = tram.alongCoord;
+          tram.worldZ = ev.centerZ + tx * railLaneOffset;
+          tram.headingYaw = Math.atan2(tx, tz);
+        }
+        const dTram = Math.hypot(tram.worldX - playerX, tram.worldZ - playerZ);
+        const tramFade = smoothWindowFade(dTram, 485, 525);
+        tram.group.visible = tramFade > 0.02;
+        if (tram.group.visible) {
+          tram.group.position.set(tram.worldX, 0.01, tram.worldZ);
+          tram.group.rotation.set(0, tram.headingYaw, 0);
+          tram.group.scale.setScalar(tram.baseScale * tramFade);
+        }
+      }
+    },
     triggerHornReaction,
     startPizzaWaiterScene,
     startPizzaResidentScene,
