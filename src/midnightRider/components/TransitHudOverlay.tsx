@@ -54,101 +54,110 @@ export const TransitHudOverlay: React.FC<TransitHudOverlayProps> = ({
   const smoothRounded = Math.round(shift.smoothnessPct);
 
   return (
-    <div
-      className="pointer-events-auto w-64 sm:w-72 px-2.5 py-1.5 rounded-lg bg-[#070a15]/94 border text-slate-100 space-y-1.5 shadow-lg"
-      style={{ borderColor: `${shift.accentHex}70` }}
-    >
+    <div className="pointer-events-auto w-56 sm:w-64 px-2 py-1.5 rounded-lg bg-[#070a14]/88 border border-white/12 text-slate-100 space-y-1 shadow-md">
       {/* Compact Row 1: Route Badge + Next Stop + Distance + Schedule + Controls */}
       <div className="flex items-center justify-between gap-1.5">
         <div className="flex items-center gap-1.5 min-w-0">
           <span
-            className="px-1.5 py-0.5 rounded font-display font-bold text-[10px] text-slate-950 shrink-0 leading-none"
+            className="px-1 py-0.5 rounded font-display font-bold text-[9.5px] text-slate-950 shrink-0 leading-none"
             style={{ backgroundColor: shift.accentHex }}
           >
             {shift.routeNumber}
           </span>
-          <span className="text-[11px] font-semibold text-white truncate">
+          <span className="text-[11px] font-medium text-slate-100 truncate">
             {curStop ? curStop.name : shift.routeTitle}
           </span>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
-          <span className="text-[11px] font-mono-num font-bold text-amber-300 tabular-nums">
+        <div className="flex items-center gap-1 shrink-0">
+          <span className="text-[10.5px] font-mono-num font-semibold text-amber-200 tabular-nums">
             {distMeters} м
           </span>
-          <span className={`text-[10px] font-mono-num font-bold tabular-nums ${latenessColor}`}>
+          <span className={`text-[10px] font-mono-num font-semibold tabular-nums ${latenessColor}`}>
             {shortDeltaLabel}
           </span>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
             title={expanded ? 'Свернуть маршрут' : 'Развернуть маршрут'}
-            className="p-0.5 rounded bg-white/8 hover:bg-white/15 text-slate-300 hover:text-white cursor-pointer transition-colors"
+            className="p-0.5 rounded bg-white/6 hover:bg-white/14 text-slate-300 hover:text-white cursor-pointer transition-colors"
           >
-            {expanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+            {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
           <button
             type="button"
             onClick={onCancelShift}
             title="Отказаться от рейса"
-            className="p-0.5 rounded bg-rose-500/20 hover:bg-rose-500/35 text-rose-200 cursor-pointer transition-colors"
+            className="p-0.5 rounded bg-white/6 hover:bg-rose-500/30 text-slate-400 hover:text-rose-200 cursor-pointer transition-colors"
           >
             <X className="w-3 h-3" />
           </button>
         </div>
       </div>
 
-      {/* Compact Row 2: Boarding Progress OR Live 1-Line Telemetry */}
-      {shift.activeObstacleWarning ? (
-        <div className="flex items-center gap-1 text-[10px] font-semibold text-amber-200 truncate">
-          <AlertTriangle className="w-3 h-3 text-amber-300 shrink-0" />
-          <span className="truncate">{shift.activeObstacleWarning}</span>
-        </div>
-      ) : shift.isBoardingNow && curStop ? (
-        <div className="space-y-1">
-          <div className="flex items-center justify-between gap-1.5 text-[10px] text-emerald-300 font-semibold">
-            <span className="truncate">
-              {(shift.boardingTotal ?? 0) > 0 || (shift.alightingTotal ?? 0) > 0
-                ? `Посадка: ${shift.boardingRemaining ?? 0}/${shift.boardingTotal ?? 0}${
-                    (shift.alightingRemaining ?? 0) > 0 ? ` · Выход: ${shift.alightingRemaining}` : ''
-                  }`
-                : 'Дверь открыта · Посадка...'}
-            </span>
-            <span className="font-mono-num tabular-nums shrink-0">
-              {Math.round(curStop.dwellProgress01 * 100)}%
-            </span>
+      {/* Compact Row 2: Boarding Progress OR Live Occupancy (never hidden by road warnings!) */}
+      {shift.isBoardingNow && curStop ? (() => {
+        const boardTotal = shift.boardingTotal ?? 0;
+        const boardDone = Math.max(0, boardTotal - (shift.boardingRemaining ?? 0));
+        const alightTotal = shift.alightingTotal ?? 0;
+        const alightDone = Math.max(0, alightTotal - (shift.alightingRemaining ?? 0));
+        const dwellPct = Math.max(0, Math.min(100, Math.round(curStop.dwellProgress01 * 100)));
+        return (
+          <div className="space-y-1">
+            <div className="flex items-center justify-between gap-1.5 text-[10px] font-medium">
+              <span className="text-emerald-300 truncate font-mono-num tabular-nums">
+                {boardTotal > 0
+                  ? `Зашло: ${boardDone}/${boardTotal}`
+                  : alightTotal > 0
+                    ? `Вышло: ${alightDone}/${alightTotal}`
+                    : 'Дверь открыта · Посадка...'}
+                {boardTotal > 0 && alightTotal > 0 ? ` · Вышло: ${alightDone}/${alightTotal}` : ''}
+              </span>
+              <span className="text-slate-300 font-mono-num tabular-nums shrink-0">
+                Салон {shift.passengersOnboard}/{shift.maxCapacity} ·{' '}
+                <span className="text-emerald-300">{dwellPct}%</span>
+              </span>
+            </div>
+            <div className="h-1 rounded-full bg-white/12 overflow-hidden">
+              <div
+                className="h-full bg-gradient-to-r from-emerald-500 to-lime-300 transition-all duration-100"
+                style={{ width: `${Math.max(6, dwellPct)}%` }}
+              />
+            </div>
           </div>
-          <div className="h-1 rounded bg-white/10 overflow-hidden">
-            <div
-              className="h-full bg-emerald-400 transition-all duration-100"
-              style={{ width: `${Math.max(8, Math.round(curStop.dwellProgress01 * 100))}%` }}
-            />
-          </div>
-        </div>
-      ) : (
+        );
+      })() : (
         <div className="flex items-center justify-between gap-2 text-[10px] font-mono-num tabular-nums text-slate-300">
           <span>
             Салон {shift.passengersOnboard}/{shift.maxCapacity}
-            {curStop ? ` · +${curStop.waitingPassengers}` : ''}
+            {curStop ? ` · Ждут +${curStop.waitingPassengers}` : ''}
           </span>
           <span
             className={
               smoothRounded >= 85
                 ? 'text-emerald-300'
                 : smoothRounded >= 60
-                  ? 'text-amber-300'
+                  ? 'text-amber-200'
                   : 'text-rose-400'
             }
           >
             {smoothRounded}%
           </span>
-          <span className="text-amber-300 font-semibold">+{formatUsd(shift.fareEarnedCredits)}</span>
+          <span className="text-amber-200 font-semibold">+{formatUsd(shift.fareEarnedCredits)}</span>
+        </div>
+      )}
+
+      {/* Optional Road Obstacle Warning (independent strip so boarding progress never vanishes) */}
+      {shift.activeObstacleWarning && (
+        <div className="flex items-center gap-1 text-[10px] font-medium text-amber-200 truncate">
+          <AlertTriangle className="w-3 h-3 text-amber-300 shrink-0" />
+          <span className="truncate">{shift.activeObstacleWarning}</span>
         </div>
       )}
 
       {/* Always-visible compact Next Stop preview */}
       {!expanded && (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-400 truncate">
+        <div className="flex items-center justify-between gap-2 text-[9.5px] text-slate-400 truncate">
           <span className="truncate">
             {nextStop ? `Далее: ${nextStop.name}` : 'Далее: Конечная остановка'}
           </span>

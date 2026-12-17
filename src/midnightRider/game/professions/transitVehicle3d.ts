@@ -215,26 +215,26 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
   const spinGroup = new THREE.Group();
   tiltPivot.add(spinGroup);
 
-  // 1. Dark Obsidian Contrast Frame / Rim (separates arrow from night sky & bright signs)
+  // 1. Dark Obsidian Contrast Frame / Rim (slender swept silhouette)
   const rimShape = new THREE.Shape();
-  rimShape.moveTo(0, -0.58);
-  rimShape.lineTo(-0.22, -0.74);
-  rimShape.lineTo(-0.18, 0.02);
-  rimShape.lineTo(-0.56, -0.08);
-  rimShape.lineTo(0, 0.86);
-  rimShape.lineTo(0.56, -0.08);
-  rimShape.lineTo(0.18, 0.02);
-  rimShape.lineTo(0.22, -0.74);
+  rimShape.moveTo(0, -0.54);
+  rimShape.lineTo(-0.145, -0.66);
+  rimShape.lineTo(-0.115, 0.04);
+  rimShape.lineTo(-0.42, -0.04);
+  rimShape.lineTo(0, 0.84);
+  rimShape.lineTo(0.42, -0.04);
+  rimShape.lineTo(0.115, 0.04);
+  rimShape.lineTo(0.145, -0.66);
   rimShape.closePath();
 
   const rimGeo = new THREE.ExtrudeGeometry(rimShape, {
-    depth: 0.14,
+    depth: 0.06,
     bevelEnabled: true,
-    bevelSize: 0.035,
-    bevelThickness: 0.035,
+    bevelSize: 0.016,
+    bevelThickness: 0.016,
     bevelSegments: 2,
   });
-  rimGeo.translate(0, 0, -0.07);
+  rimGeo.translate(0, 0, -0.03);
   rimGeo.rotateX(-Math.PI / 2);
 
   const rimMat = new THREE.MeshStandardMaterial({
@@ -245,84 +245,84 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
   const rimMesh = new THREE.Mesh(rimGeo, rimMat);
   spinGroup.add(rimMesh);
 
-  // 2. Main Volumetric Lit Arrow Body (long shaft + swept wings + sharp arrowhead)
+  // 2. Sleek Volumetric Lit Arrow Body
   const coreShape = new THREE.Shape();
-  coreShape.moveTo(0, -0.52);
-  coreShape.lineTo(-0.165, -0.67);
-  coreShape.lineTo(-0.125, 0.06);
-  coreShape.lineTo(-0.46, -0.02);
+  coreShape.moveTo(0, -0.49);
+  coreShape.lineTo(-0.108, -0.60);
+  coreShape.lineTo(-0.082, 0.07);
+  coreShape.lineTo(-0.35, 0.0);
   coreShape.lineTo(0, 0.78);
-  coreShape.lineTo(0.46, -0.02);
-  coreShape.lineTo(0.125, 0.06);
-  coreShape.lineTo(0.165, -0.67);
+  coreShape.lineTo(0.35, 0.0);
+  coreShape.lineTo(0.082, 0.07);
+  coreShape.lineTo(0.108, -0.60);
   coreShape.closePath();
 
   const coreGeo = new THREE.ExtrudeGeometry(coreShape, {
-    depth: 0.16,
+    depth: 0.07,
     bevelEnabled: true,
-    bevelSize: 0.028,
-    bevelThickness: 0.038,
+    bevelSize: 0.014,
+    bevelThickness: 0.018,
     bevelSegments: 2,
   });
-  coreGeo.translate(0, 0, -0.06);
+  coreGeo.translate(0, 0, -0.025);
   coreGeo.rotateX(-Math.PI / 2);
 
   const coreMat = new THREE.MeshStandardMaterial({
     color: '#22d3ee',
     emissive: '#22d3ee',
-    emissiveIntensity: 0.46,
+    emissiveIntensity: 0.42,
     roughness: 0.24,
-    metalness: 0.18,
+    metalness: 0.22,
   });
   const coreMesh = new THREE.Mesh(coreGeo, coreMat);
   spinGroup.add(coreMesh);
 
-  // 3. Raised Central Spine Ridge highlighting forward axis toward the sharp tip
+  // 3. Subtle Raised Central Spine Ridge
   const spineShape = new THREE.Shape();
-  spineShape.moveTo(-0.048, -0.54);
-  spineShape.lineTo(-0.048, 0.24);
-  spineShape.lineTo(0, 0.68);
-  spineShape.lineTo(0.048, 0.24);
-  spineShape.lineTo(0.048, -0.54);
+  spineShape.moveTo(-0.032, -0.50);
+  spineShape.lineTo(-0.032, 0.24);
+  spineShape.lineTo(0, 0.69);
+  spineShape.lineTo(0.032, 0.24);
+  spineShape.lineTo(0.032, -0.50);
   spineShape.closePath();
 
   const spineGeo = new THREE.ExtrudeGeometry(spineShape, {
-    depth: 0.06,
+    depth: 0.032,
     bevelEnabled: true,
-    bevelSize: 0.014,
-    bevelThickness: 0.018,
+    bevelSize: 0.01,
+    bevelThickness: 0.012,
     bevelSegments: 1,
   });
-  spineGeo.translate(0, 0, 0.085);
+  spineGeo.translate(0, 0, 0.042);
   spineGeo.rotateX(-Math.PI / 2);
 
   const spineMat = new THREE.MeshStandardMaterial({
     color: '#bae6fd',
     emissive: '#7dd3fc',
-    emissiveIntensity: 0.62,
+    emissiveIntensity: 0.52,
     roughness: 0.18,
-    metalness: 0.24,
+    metalness: 0.26,
   });
   const spineMesh = new THREE.Mesh(spineGeo, spineMat);
   spinGroup.add(spineMesh);
 
-  // 4. Subtle Directional Halo Ring under the volumetric body
-  const haloRingGeo = new THREE.RingGeometry(0.68, 0.78, 32);
+  // 4. Ultra-thin Hairline Halo Ring under the body
+  const haloRingGeo = new THREE.RingGeometry(0.62, 0.665, 36);
   haloRingGeo.rotateX(-Math.PI / 2);
   const haloRingMat = new THREE.MeshBasicMaterial({
     color: '#22d3ee',
     transparent: true,
-    opacity: 0.34,
+    opacity: 0.16,
     side: THREE.DoubleSide,
   });
   const haloRing = new THREE.Mesh(haloRingGeo, haloRingMat);
-  haloRing.position.y = -0.11;
+  haloRing.position.y = -0.06;
   spinGroup.add(haloRing);
 
-  // 5. Floating Upright Distance Badge Sprite ("240 м")
+  // 5. Refined Minimalist Distance Badge Sprite ("240 м")
   const badgeCanvas = document.createElement('canvas');
-  badgeCanvas.width = 192;
-  badgeCanvas.height = 68;
+  badgeCanvas.width = 168;
+  badgeCanvas.height = 52;
   const badgeCtx = badgeCanvas.getContext('2d');
   const badgeTex = new THREE.CanvasTexture(badgeCanvas);
   badgeTex.colorSpace = THREE.SRGBColorSpace;
@@ -332,12 +332,12 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
   const badgeMat = new THREE.SpriteMaterial({
     map: badgeTex,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.94,
     depthWrite: false,
   });
   const badgeSprite = new THREE.Sprite(badgeMat);
-  badgeSprite.position.set(0, 0.68, 0);
-  badgeSprite.scale.set(1.12, 0.4, 1);
+  badgeSprite.position.set(0, 0.44, 0);
+  badgeSprite.scale.set(0.88, 0.28, 1);
   badgeSprite.renderOrder = 6;
   group.add(badgeSprite);
 
@@ -353,10 +353,10 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
     const h = badgeCanvas.height;
     badgeCtx.clearRect(0, 0, w, h);
 
-    const pad = 4;
+    const pad = 3;
     const rw = w - pad * 2;
     const rh = h - pad * 2;
-    const r = 18;
+    const r = 11;
 
     badgeCtx.beginPath();
     badgeCtx.moveTo(pad + r, pad);
@@ -370,16 +370,16 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
     badgeCtx.quadraticCurveTo(pad, pad, pad + r, pad);
     badgeCtx.closePath();
 
-    badgeCtx.fillStyle = nearBadge ? 'rgba(6, 26, 20, 0.92)' : 'rgba(7, 11, 24, 0.9)';
+    badgeCtx.fillStyle = nearBadge ? 'rgba(6, 22, 18, 0.90)' : 'rgba(7, 10, 20, 0.88)';
     badgeCtx.fill();
-    badgeCtx.lineWidth = 3.5;
+    badgeCtx.lineWidth = 1.6;
     badgeCtx.strokeStyle = borderColorHex;
     badgeCtx.stroke();
 
-    badgeCtx.font = '700 30px "Plus Jakarta Sans", system-ui, sans-serif';
+    badgeCtx.font = '700 26px "Plus Jakarta Sans", system-ui, sans-serif';
     badgeCtx.textAlign = 'center';
     badgeCtx.textBaseline = 'middle';
-    badgeCtx.fillStyle = nearBadge ? '#bbf7d0' : '#f8fafc';
+    badgeCtx.fillStyle = nearBadge ? '#bbf7d0' : '#f1f5f9';
     badgeCtx.fillText(distText, w / 2, h / 2 + 1);
 
     badgeTex.needsUpdate = true;
@@ -414,7 +414,7 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
       // Smooth proximity progression below 90 meters: faster pulse + shift to emerald arrival tone
       const near01 = Math.max(0, Math.min(1, 1 - (distMeters - 8) / 82));
       const pulseSpeed = 3.6 + near01 * 5.0;
-      const bob = Math.sin(elapsedSec * pulseSpeed) * (0.055 + near01 * 0.045) * scaleMult;
+      const bob = Math.sin(elapsedSec * pulseSpeed) * (0.042 + near01 * 0.036) * scaleMult;
 
       group.position.set(anchorX, anchorY + bob, anchorZ);
       group.scale.setScalar(scaleMult);
@@ -424,7 +424,7 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
       tiltPivot.rotation.y = cameraYaw;
       spinGroup.rotation.y = targetYaw - cameraYaw;
 
-      const pulseScale = 1 + Math.sin(elapsedSec * pulseSpeed) * (0.04 + near01 * 0.08);
+      const pulseScale = 1 + Math.sin(elapsedSec * pulseSpeed) * (0.03 + near01 * 0.06);
       spinGroup.scale.setScalar(pulseScale);
 
       _wfBaseColor.set(accentHex || '#22d3ee');
@@ -433,15 +433,15 @@ export function createWayfinderArrowRig(): WayfinderArrowRig {
 
       coreMat.color.copy(_wfWorkColor);
       coreMat.emissive.copy(_wfWorkColor);
-      coreMat.emissiveIntensity = 0.44 + near01 * 0.24;
+      coreMat.emissiveIntensity = 0.4 + near01 * 0.22;
 
       spineMat.color.copy(_wfSpineColor);
       spineMat.emissive.copy(_wfSpineColor);
-      spineMat.emissiveIntensity = 0.58 + near01 * 0.26;
+      spineMat.emissiveIntensity = 0.5 + near01 * 0.24;
 
       haloRingMat.color.copy(_wfWorkColor);
-      haloRingMat.opacity = 0.3 + near01 * 0.22;
-      haloRing.scale.setScalar(1 + Math.sin(elapsedSec * (pulseSpeed + 1.2)) * 0.07);
+      haloRingMat.opacity = 0.14 + near01 * 0.14;
+      haloRing.scale.setScalar(1 + Math.sin(elapsedSec * (pulseSpeed + 1.2)) * 0.05);
 
       const distLabel = formatWayfinderDist(distMeters);
       const badgeBorderHex = `#${_wfWorkColor.getHexString()}`;

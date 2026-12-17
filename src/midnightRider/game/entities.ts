@@ -1002,7 +1002,7 @@ export function createEntityFactory(): EntityFactory {
     for (const rb of follower.rightBlinkers) rb.visible = false;
 
     updateTrafficWorldPose(follower);
-    follower.group.scale.setScalar(preferNear ? follower.baseScale : follower.baseScale * 0.05);
+    follower.group.scale.setScalar(follower.baseScale);
   };
 
   const respawnTrafficVehicleInCity = (
@@ -1036,10 +1036,10 @@ export function createEntityFactory(): EntityFactory {
     const domAxis: RoadAxis = Math.abs(pFwdZ) >= Math.abs(pFwdX) ? 'ns' : 'ew';
 
     // STRICT rule: NEVER allow spawned or recycled traffic in front of the player or
-    // inside peripheral camera sightlines.
-    // - On initial start (`nearMode = true`): strictly >= 145m behind the player's back (`fwdDot <= -145`), dist >= 175m.
-    // - On runtime recycle (`nearMode = false`): strictly >= 320m behind the player's back (`fwdDot <= -320`)
-    //   AND beyond the 530m traffic visibility cutoff (`dist >= 538m`, `< 615m`).
+    // inside camera sightlines (including during fast 180-deg pivot turns).
+    // - On initial start (`nearMode = true`): strictly >= 170m behind player's back (`fwdDot <= -170`), dist >= 195m.
+    // - On runtime recycle (`nearMode = false`): strictly >= 360m behind player's back (`fwdDot <= -360`)
+    //   AND beyond the 540m traffic visibility cutoff (`dist >= 548m`, `< 625m`).
     const isBlockedByPlayerView = (
       candX: number,
       candZ: number,
@@ -1051,13 +1051,13 @@ export function createEntityFactory(): EntityFactory {
       const fwdDot = dx * pFwdX + dz * pFwdZ;
 
       if (nearMode) {
-        if (dist < 175 || dist > 540) return true;
-        if (fwdDot > -145) return true;
+        if (dist < 195 || dist > 540) return true;
+        if (fwdDot > -170) return true;
         return false;
       }
 
-      if (dist < 538 || dist > 615) return true;
-      if (fwdDot > -320) return true;
+      if (dist < 548 || dist > 625) return true;
+      if (fwdDot > -360) return true;
       return false;
     };
 
@@ -1165,7 +1165,7 @@ export function createEntityFactory(): EntityFactory {
         for (const lb of car.leftBlinkers) lb.visible = false;
         for (const rb of car.rightBlinkers) rb.visible = false;
         updateTrafficWorldPose(car);
-        car.group.scale.setScalar(preferNear ? car.baseScale : car.baseScale * 0.05);
+        car.group.scale.setScalar(car.baseScale);
         return;
       }
       // If no fixed sister route slot is strictly behind & outside visibility, continue to general behind-player spawn
@@ -1220,22 +1220,22 @@ export function createEntityFactory(): EntityFactory {
       const alongSide: -1 | 1 = behindSign;
 
       if (preferNear) {
-        const minDist = car.convoyId > 0 ? 215 : isRareSpecial ? 230 : 195;
-        const maxDist = car.convoyId > 0 ? 375 : isRareSpecial ? 430 : 415;
+        const minDist = car.convoyId > 0 ? 225 : isRareSpecial ? 240 : 205;
+        const maxDist = car.convoyId > 0 ? 395 : isRareSpecial ? 445 : 430;
         const alongMag =
           perpDist >= minDist - 10
-            ? 165 + Math.random() * 145
-            : Math.sqrt(Math.max(165 * 165, Math.pow(minDist + Math.random() * (maxDist - minDist), 2) - perpDist * perpDist));
+            ? 180 + Math.random() * 145
+            : Math.sqrt(Math.max(180 * 180, Math.pow(minDist + Math.random() * (maxDist - minDist), 2) - perpDist * perpDist));
         chosenAlong = refAlong + alongSide * alongMag;
         chosenTravelSign = isRareSpecial || Math.random() < 0.72
           ? ((-alongSide) as -1 | 1)
           : alongSide;
       } else {
-        const targetRadial = 544 + Math.random() * 44; // Strictly beyond 530m visibility and < 635m recycle
+        const targetRadial = 554 + Math.random() * 44; // Strictly beyond 540m visibility and < 648m recycle
         const alongMag =
           perpDist >= targetRadial - 45
-            ? 150 + Math.random() * 145
-            : Math.sqrt(Math.max(115600, targetRadial * targetRadial - perpDist * perpDist));
+            ? 170 + Math.random() * 145
+            : Math.sqrt(Math.max(129600, targetRadial * targetRadial - perpDist * perpDist));
         chosenAlong = refAlong + alongSide * alongMag;
         chosenTravelSign =
           car.convoyId > 0 || Math.random() < 0.75
@@ -1264,11 +1264,11 @@ export function createEntityFactory(): EntityFactory {
       const distToBike = Math.hypot(candidateX - playerWorldX, candidateZ - playerWorldZ);
 
       const minAllowedDist = preferNear
-        ? 185
+        ? 195
         : isShuttleOrTransit
-          ? 538
-          : 538;
-      const maxAllowedDist = preferNear ? 535 : 612;
+          ? 548
+          : 548;
+      const maxAllowedDist = preferNear ? 538 : 624;
 
       const blockedByView = isBlockedByPlayerView(candidateX, candidateZ, preferNear);
 
@@ -1311,12 +1311,12 @@ export function createEntityFactory(): EntityFactory {
       const perpDist = Math.abs(
         chosenGridLine * CITY_BLOCK_PITCH - (chosenAxis === 'ns' ? playerWorldX : playerWorldZ)
       );
-      const safeDist = preferNear ? 225 + Math.random() * 115 : 548 + Math.random() * 28;
+      const safeDist = preferNear ? 235 + Math.random() * 115 : 558 + Math.random() * 28;
       const alongMag =
         perpDist < safeDist - 40
           ? Math.sqrt(safeDist * safeDist - perpDist * perpDist)
           : safeDist;
-      chosenAlong = refAlong + behindSign * Math.max(preferNear ? 195 : 420, alongMag);
+      chosenAlong = refAlong + behindSign * Math.max(preferNear ? 205 : 440, alongMag);
       chosenTravelSign = (-behindSign) as -1 | 1;
     }
 
@@ -1360,7 +1360,7 @@ export function createEntityFactory(): EntityFactory {
     for (const rb of car.rightBlinkers) rb.visible = false;
 
     updateTrafficWorldPose(car);
-    car.group.scale.setScalar(preferNear ? car.baseScale : car.baseScale * 0.05);
+    car.group.scale.setScalar(car.baseScale);
 
     if (car.convoyId > 0 && car.convoyRole === 'lead') {
       for (let i = 0; i < existingCars.length; i++) {
@@ -1681,9 +1681,10 @@ export function createEntityFactory(): EntityFactory {
       const hasYaw = typeof playerHeadingYaw === 'number' && Number.isFinite(playerHeadingYaw);
       const fwdX = hasYaw ? -Math.sin(playerHeadingYaw) : 0;
       const fwdZ = hasYaw ? -Math.cos(playerHeadingYaw) : -1;
+      const sisterDist = Math.hypot(sisterCar.worldX - playerWorldX, sisterCar.worldZ - playerWorldZ);
       const fwdDot =
         (sisterCar.worldX - playerWorldX) * fwdX + (sisterCar.worldZ - playerWorldZ) * fwdZ;
-      if (fwdDot > -120) {
+      if (fwdDot > -170 || sisterDist < 195) {
         respawnTrafficVehicleInCity(
           sisterCar,
           playerWorldX,

@@ -121,6 +121,11 @@ import {
 } from './game/economy';
 import { buildCyberCockpitRig, CockpitRig } from './game/cockpit';
 import {
+  buildVehicleCockpitManager,
+  CockpitVehicleKind,
+  VehicleCockpitManager,
+} from './game/vehicleCockpits';
+import {
   createEntityFactory,
   EntityFactory,
   FULL_NEON_DRIFT_TRAFFIC_ROSTER,
@@ -986,6 +991,7 @@ export default function App({
   const simRef = useRef<{
     audio: CyberAudioEngine | null;
     cockpitRig: CockpitRig | null;
+    vehicleCockpitManager: VehicleCockpitManager | null;
     superbikeRig: SuperbikeRig | null;
     playerMarshrutkaRig: PlayerMarshrutkaRig | null;
     ensurePlayerMarshrutkaRig: ((routeId: string) => PlayerMarshrutkaRig) | null;
@@ -1208,6 +1214,7 @@ export default function App({
   }>({
     audio: null,
     cockpitRig: null,
+    vehicleCockpitManager: null,
     superbikeRig: null,
     playerMarshrutkaRig: null,
     ensurePlayerMarshrutkaRig: null,
@@ -3192,7 +3199,7 @@ export default function App({
     sim.prevTransitDoorOpen = false;
     sim.transitWaypointIndex = 0;
     sim.transitLastStopIndex = 0;
-    sim.routeObstacleRig?.clear();
+    if (sim.routeObstacleRig) sim.routeObstacleRig.clear();
     if (sim.entityFactory) sim.entityFactory.clearPlayerRouteSisters(sim.traffic);
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
     stateRefs.current.playerVehicleMode = 'bike';
@@ -3204,11 +3211,36 @@ export default function App({
     setIsFuelEmptyUi(sim.isFuelEmpty);
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
     if (sim.transitBeaconRig) sim.transitBeaconRig.group.visible = false;
-    if (sim.superbikeRig) {
-      sim.superbikeRig.rootGroup.visible = stateRefs.current.cameraMode === CameraMode.Chase;
-    }
-    if (sim.cockpitRig) {
-      sim.cockpitRig.cockpitGroup.visible = stateRefs.current.cameraMode === CameraMode.Cockpit;
+    activateFirstPersonOnBoard('bike');
+  };
+
+  const activateFirstPersonOnBoard = (
+    kind: 'bike' | 'marshrutka' | 'taxi' | 'car' | PersonalMobilityId | 'on_foot'
+  ) => {
+    const sim = simRef.current;
+    stateRefs.current.cameraMode = CameraMode.Cockpit;
+    setCameraMode(CameraMode.Cockpit);
+    saveManager.update(
+      (d) => {
+        d.settings.cameraMode = CameraMode.Cockpit;
+      },
+      false,
+      'auto_cockpit_board'
+    );
+    sim.vehCamOrbitYaw = 0;
+    sim.vehCamOrbitPitch = 0;
+    sim.camOrbitDistScale = 1.0;
+    sim.vehCamIdleTimer = 0;
+    hideAllPlayerVehicleRigs();
+    if (kind === 'bike') {
+      sim.superbikeRig?.setRiderMounted?.(true);
+      if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = true;
+      sim.vehicleCockpitManager?.setVisible(null);
+    } else if (kind !== 'on_foot') {
+      if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+      sim.vehicleCockpitManager?.setVisible(kind as CockpitVehicleKind);
+    } else {
+      sim.vehicleCockpitManager?.setVisible(null);
     }
   };
 
@@ -3341,6 +3373,7 @@ export default function App({
     sim.touchWheelie = false;
 
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    sim.vehicleCockpitManager?.setVisible(null);
     if (curMode === 'bike') {
       sim.superbikeRig?.setRiderMounted?.(false);
     } else if (isMobility) {
@@ -3541,6 +3574,7 @@ export default function App({
     stateRefs.current.playerVehicleMode = target.kind;
     stateRefs.current.lastDrivenVehicleMode = target.kind;
     setPlayerVehicleMode(target.kind);
+    activateFirstPersonOnBoard(target.kind);
     setParkedVehicleKind(null);
     setNearParkedVehiclePrompt(null);
     setIsSprintingOnFoot(false);
@@ -4474,14 +4508,12 @@ export default function App({
 
     if (sim.playerMarshrutkaRig) {
       sim.playerMarshrutkaRig.setRoute(route.id);
-      sim.playerMarshrutkaRig.rootGroup.visible = true;
     }
-    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
-    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
 
     stateRefs.current.playerVehicleMode = 'marshrutka';
     stateRefs.current.lastDrivenVehicleMode = 'marshrutka';
     setPlayerVehicleMode('marshrutka');
+    activateFirstPersonOnBoard('marshrutka');
     stateRefs.current.isProfessionsHubOpen = false;
     stateRefs.current.isTransitModalOpen = false;
     stateRefs.current.isTransitResultOpen = false;
@@ -4586,12 +4618,7 @@ export default function App({
     setIsFuelEmptyUi(sim.isFuelEmpty);
     if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
     if (sim.taxiBeaconRig) sim.taxiBeaconRig.group.visible = false;
-    if (sim.superbikeRig) {
-      sim.superbikeRig.rootGroup.visible = stateRefs.current.cameraMode === CameraMode.Chase;
-    }
-    if (sim.cockpitRig) {
-      sim.cockpitRig.cockpitGroup.visible = stateRefs.current.cameraMode === CameraMode.Cockpit;
-    }
+    activateFirstPersonOnBoard('bike');
   };
 
   const computeTaxiRoadPose = (
@@ -4785,6 +4812,30 @@ export default function App({
     sim.envRig?.urbanLife.cancelMarshrutkaStopExchange();
     sim.envRig?.urbanLife.cancelTaxiPassengerExchange();
     sim.ensureAllTrafficReady();
+    if (sim.entityFactory) {
+      const tFwdX = -Math.sin(sim.headingYaw);
+      const tFwdZ = -Math.cos(sim.headingYaw);
+      for (let i = 0; i < sim.traffic.length; i++) {
+        const car = sim.traffic[i];
+        const dxT = car.worldX - sim.worldX;
+        const dzT = car.worldZ - sim.worldZ;
+        const distT = Math.hypot(dxT, dzT);
+        const fwdDotT = dxT * tFwdX + dzT * tFwdZ;
+        if (distT < 210 || (fwdDotT > -170 && distT < 540)) {
+          sim.entityFactory.respawnTrafficVehicleInCity(
+            car,
+            sim.worldX,
+            sim.worldZ,
+            sim.traffic,
+            true,
+            sim.headingYaw
+          );
+        }
+        car.group.visible =
+          Math.hypot(car.worldX - sim.worldX, car.worldZ - sim.worldZ) < 540;
+      }
+    }
+    sim.envRig?.urbanLife.reseedDynamicBehindPlayer(sim.worldX, sim.worldZ, sim.headingYaw);
 
     if (sim.taxiFuelLiters < 6) {
       sim.taxiFuelLiters = 28;
@@ -4800,14 +4851,12 @@ export default function App({
     const taxiRig = sim.ensurePlayerTaxiRig?.(order.tier);
     if (taxiRig) {
       taxiRig.setTier(order.tier);
-      taxiRig.rootGroup.visible = true;
     }
-    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
-    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
 
     stateRefs.current.playerVehicleMode = 'taxi';
     stateRefs.current.lastDrivenVehicleMode = 'taxi';
     setPlayerVehicleMode('taxi');
+    activateFirstPersonOnBoard('taxi');
     stateRefs.current.isProfessionsHubOpen = false;
     stateRefs.current.isTaxiDispatchOpen = false;
     stateRefs.current.isTaxiResultOpen = false;
@@ -5443,6 +5492,7 @@ export default function App({
   const hideAllPlayerVehicleRigs = () => {
     const sim = simRef.current;
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    sim.vehicleCockpitManager?.setVisible(null);
     if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = false;
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
     if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
@@ -5475,12 +5525,12 @@ export default function App({
     }
     const sim = simRef.current;
     sim.audio?.init();
-    if (stateRefs.current.screenMode === 'garage') {
+    const enteredHighwayFromGarage = stateRefs.current.screenMode === 'garage';
+    if (enteredHighwayFromGarage) {
       stateRefs.current.screenMode = 'highway';
       setScreenMode('highway');
       sim.envRig?.setSceneMode('highway');
       sim.ensureAllTrafficReady();
-      sim.traffic.forEach((c) => (c.group.visible = true));
       sim.orbs.forEach((o) => (o.group.visible = true));
     }
     if (stateRefs.current.playerLocation === 'interior') {
@@ -5511,6 +5561,7 @@ export default function App({
       sim.playerCarRoot.visible = true;
     }
 
+    const teleportDist = Math.hypot(poseX - sim.worldX, poseZ - sim.worldZ);
     sim.worldX = poseX;
     sim.worldZ = poseZ;
     sim.headingYaw = poseYaw;
@@ -5524,6 +5575,32 @@ export default function App({
     sim.keys = {};
     sim.hp = 100;
     setHp(100);
+    if (enteredHighwayFromGarage || teleportDist > 45) {
+      if (sim.entityFactory) {
+        const pFwdX = -Math.sin(poseYaw);
+        const pFwdZ = -Math.cos(poseYaw);
+        for (let i = 0; i < sim.traffic.length; i++) {
+          const tc = sim.traffic[i];
+          const dxC = tc.worldX - poseX;
+          const dzC = tc.worldZ - poseZ;
+          const dC = Math.hypot(dxC, dzC);
+          const fDot = dxC * pFwdX + dzC * pFwdZ;
+          if (enteredHighwayFromGarage || dC < 210 || (fDot > -170 && dC < 540)) {
+            sim.entityFactory.respawnTrafficVehicleInCity(
+              tc,
+              poseX,
+              poseZ,
+              sim.traffic,
+              true,
+              poseYaw
+            );
+          }
+          tc.group.visible =
+            Math.hypot(tc.worldX - poseX, tc.worldZ - poseZ) < 540;
+        }
+      }
+      sim.envRig?.urbanLife.reseedDynamicBehindPlayer(poseX, poseZ, poseYaw);
+    }
 
     const fuelL = sim.ownedCarFuelMap[car.id] ?? 48;
     sim.ownedCarFuelMap[car.id] = fuelL;
@@ -5535,6 +5612,7 @@ export default function App({
     stateRefs.current.playerVehicleMode = 'car';
     stateRefs.current.lastDrivenVehicleMode = 'car';
     setPlayerVehicleMode('car');
+    activateFirstPersonOnBoard('car');
 
     closeGarageFleetModal();
     closePcBrowserModal();
@@ -5556,12 +5634,12 @@ export default function App({
     }
     const sim = simRef.current;
     sim.audio?.init();
-    if (stateRefs.current.screenMode === 'garage') {
+    const enteredHighwayFromGarage = stateRefs.current.screenMode === 'garage';
+    if (enteredHighwayFromGarage) {
       stateRefs.current.screenMode = 'highway';
       setScreenMode('highway');
       sim.envRig?.setSceneMode('highway');
       sim.ensureAllTrafficReady();
-      sim.traffic.forEach((c) => (c.group.visible = true));
       sim.orbs.forEach((o) => (o.group.visible = true));
     }
     if (stateRefs.current.playerLocation === 'interior') {
@@ -5590,10 +5668,37 @@ export default function App({
       mRig.rootGroup.visible = true;
     }
 
+    const teleportDist = Math.hypot(poseX - sim.worldX, poseZ - sim.worldZ);
     sim.worldX = poseX;
     sim.worldZ = poseZ;
     sim.headingYaw = poseYaw;
     sim.groundY = queryCitySurface(poseX, poseZ, poseYaw).groundY;
+    if (enteredHighwayFromGarage || teleportDist > 45) {
+      if (sim.entityFactory) {
+        const pFwdX = -Math.sin(poseYaw);
+        const pFwdZ = -Math.cos(poseYaw);
+        for (let i = 0; i < sim.traffic.length; i++) {
+          const tc = sim.traffic[i];
+          const dxC = tc.worldX - poseX;
+          const dzC = tc.worldZ - poseZ;
+          const dC = Math.hypot(dxC, dzC);
+          const fDot = dxC * pFwdX + dzC * pFwdZ;
+          if (enteredHighwayFromGarage || dC < 210 || (fDot > -170 && dC < 540)) {
+            sim.entityFactory.respawnTrafficVehicleInCity(
+              tc,
+              poseX,
+              poseZ,
+              sim.traffic,
+              true,
+              poseYaw
+            );
+          }
+          tc.group.visible =
+            Math.hypot(tc.worldX - poseX, tc.worldZ - poseZ) < 540;
+        }
+      }
+      sim.envRig?.urbanLife.reseedDynamicBehindPlayer(poseX, poseZ, poseYaw);
+    }
     sim.speed = 0;
     sim.lateralVel = 0;
     sim.leanAngle = 0;
@@ -5625,6 +5730,7 @@ export default function App({
     stateRefs.current.playerVehicleMode = mobilityId;
     stateRefs.current.lastDrivenVehicleMode = mobilityId;
     setPlayerVehicleMode(mobilityId);
+    activateFirstPersonOnBoard(mobilityId);
 
     closeGarageFleetModal();
     closePcBrowserModal();
@@ -5653,12 +5759,12 @@ export default function App({
     }
     const sim = simRef.current;
     sim.audio?.init();
-    if (stateRefs.current.screenMode === 'garage') {
+    const enteredHighwayFromGarage = stateRefs.current.screenMode === 'garage';
+    if (enteredHighwayFromGarage) {
       stateRefs.current.screenMode = 'highway';
       setScreenMode('highway');
       sim.envRig?.setSceneMode('highway');
       sim.ensureAllTrafficReady();
-      sim.traffic.forEach((c) => (c.group.visible = true));
       sim.orbs.forEach((o) => (o.group.visible = true));
     }
     if (stateRefs.current.playerLocation === 'interior') {
@@ -5680,6 +5786,8 @@ export default function App({
     setParkedVehicleKind(null);
     setNearParkedVehiclePrompt(null);
 
+    const prevX = sim.worldX;
+    const prevZ = sim.worldZ;
     if (spawnOverride) {
       sim.worldX = spawnOverride.worldX;
       sim.worldZ = spawnOverride.worldZ;
@@ -5692,11 +5800,33 @@ export default function App({
       sim.headingYaw = anchor.facingYaw;
       sim.groundY = queryCitySurface(sim.worldX, sim.worldZ, sim.headingYaw).groundY;
     }
-
-    const cam = stateRefs.current.cameraMode;
-    sim.superbikeRig?.setRiderMounted?.(true);
-    if (sim.superbikeRig) sim.superbikeRig.rootGroup.visible = cam === CameraMode.Chase;
-    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = cam === CameraMode.Cockpit;
+    const teleportDist = Math.hypot(sim.worldX - prevX, sim.worldZ - prevZ);
+    if (enteredHighwayFromGarage || teleportDist > 45) {
+      if (sim.entityFactory) {
+        const pFwdX = -Math.sin(sim.headingYaw);
+        const pFwdZ = -Math.cos(sim.headingYaw);
+        for (let i = 0; i < sim.traffic.length; i++) {
+          const tc = sim.traffic[i];
+          const dxC = tc.worldX - sim.worldX;
+          const dzC = tc.worldZ - sim.worldZ;
+          const dC = Math.hypot(dxC, dzC);
+          const fDot = dxC * pFwdX + dzC * pFwdZ;
+          if (enteredHighwayFromGarage || dC < 210 || (fDot > -170 && dC < 540)) {
+            sim.entityFactory.respawnTrafficVehicleInCity(
+              tc,
+              sim.worldX,
+              sim.worldZ,
+              sim.traffic,
+              true,
+              sim.headingYaw
+            );
+          }
+          tc.group.visible =
+            Math.hypot(tc.worldX - sim.worldX, tc.worldZ - sim.worldZ) < 540;
+        }
+      }
+      sim.envRig?.urbanLife.reseedDynamicBehindPlayer(sim.worldX, sim.worldZ, sim.headingYaw);
+    }
 
     sim.speed = 0;
     sim.parkedLatch = true;
@@ -5709,6 +5839,7 @@ export default function App({
     stateRefs.current.playerVehicleMode = 'bike';
     stateRefs.current.lastDrivenVehicleMode = 'bike';
     setPlayerVehicleMode('bike');
+    activateFirstPersonOnBoard('bike');
 
     closeGarageFleetModal();
     closePcBrowserModal();
@@ -7179,41 +7310,24 @@ export default function App({
       o.group.visible = true;
     });
 
-    const mode = stateRefs.current.cameraMode;
-    const isBikeNow = !keepTaxi && !keepMarsh;
-    if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = isBikeNow && mode === CameraMode.Cockpit;
-    if (sim.superbikeRig) {
-      sim.superbikeRig.rootGroup.visible = isBikeNow && mode === CameraMode.Chase;
-      sim.superbikeRig.rootGroup.scale.setScalar(1.0);
-    }
-    if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
-    for (const mId of PERSONAL_MOBILITY_ORDER) {
-      const mRig = sim.playerMobilityRigs[mId];
-      if (mRig) mRig.rootGroup.visible = false;
-    }
+    const boardTargetMode: 'bike' | 'marshrutka' | 'taxi' = keepTaxi
+      ? 'taxi'
+      : keepMarsh
+        ? 'marshrutka'
+        : 'bike';
     if (keepTaxi && stateRefs.current.careerState.activeTaxiOrder) {
       const tOrd = stateRefs.current.careerState.activeTaxiOrder;
       const tRig = sim.ensurePlayerTaxiRig?.(tOrd.tier);
-      if (tRig) {
-        tRig.setTier(tOrd.tier);
-        tRig.rootGroup.visible = true;
-      }
-      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+      if (tRig) tRig.setTier(tOrd.tier);
     } else if (keepMarsh && stateRefs.current.careerState.activeTransitShift) {
       const mRig = sim.ensurePlayerMarshrutkaRig?.(
         stateRefs.current.careerState.activeTransitShift.routeId
       );
-      if (mRig) {
-        mRig.setRoute(stateRefs.current.careerState.activeTransitShift.routeId);
-        mRig.rootGroup.visible = true;
-      }
-      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
-    } else {
-      if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
-      if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
+      if (mRig) mRig.setRoute(stateRefs.current.careerState.activeTransitShift.routeId);
     }
 
     resetHighwayEntities(preserveActiveShift);
+    activateFirstPersonOnBoard(boardTargetMode);
     syncMissionTargetToGps(stateRefs.current.missionState);
     const activeTarget = getActiveMissionTargetCoord(stateRefs.current.missionState);
     if (activeTarget) {
@@ -7396,6 +7510,7 @@ export default function App({
       o.group.visible = false;
     });
     if (sim.cockpitRig) sim.cockpitRig.cockpitGroup.visible = false;
+    sim.vehicleCockpitManager?.setVisible(null);
     if (sim.playerMarshrutkaRig) sim.playerMarshrutkaRig.rootGroup.visible = false;
     if (sim.playerTaxiRig) sim.playerTaxiRig.rootGroup.visible = false;
     if (sim.playerCarRoot) sim.playerCarRoot.visible = false;
@@ -7680,6 +7795,7 @@ export default function App({
       );
       simRef.current.playerCharacterRig?.setFirstPersonMode(next !== CameraMode.Chase);
       if (simRef.current.cockpitRig) simRef.current.cockpitRig.cockpitGroup.visible = false;
+      simRef.current.vehicleCockpitManager?.setVisible(null);
       if (stateRefs.current.screenMode === 'highway') {
         showPopup(
           `КАМЕРА (ПЕШКОМ): ${next === CameraMode.Chase ? '3-Е ЛИЦО' : '1-Е ЛИЦО'}`,
@@ -7702,13 +7818,32 @@ export default function App({
     );
 
     if (stateRefs.current.screenMode === 'highway') {
+      const vMode = stateRefs.current.playerVehicleMode;
+      const showExt = next === CameraMode.Chase;
       if (simRef.current.cockpitRig) {
         simRef.current.cockpitRig.cockpitGroup.visible =
-          stateRefs.current.playerVehicleMode === 'bike' && next === CameraMode.Cockpit;
+          vMode === 'bike' && next === CameraMode.Cockpit;
+      }
+      if (vMode !== 'bike' && next === CameraMode.Cockpit) {
+        simRef.current.vehicleCockpitManager?.setVisible(vMode as CockpitVehicleKind);
+      } else {
+        simRef.current.vehicleCockpitManager?.setVisible(null);
       }
       if (simRef.current.superbikeRig) {
-        simRef.current.superbikeRig.rootGroup.visible =
-          stateRefs.current.playerVehicleMode === 'bike' && next === CameraMode.Chase;
+        simRef.current.superbikeRig.rootGroup.visible = vMode === 'bike' && showExt;
+      }
+      if (simRef.current.playerMarshrutkaRig) {
+        simRef.current.playerMarshrutkaRig.rootGroup.visible = vMode === 'marshrutka' && showExt;
+      }
+      if (simRef.current.playerTaxiRig) {
+        simRef.current.playerTaxiRig.rootGroup.visible = vMode === 'taxi' && showExt;
+      }
+      if (simRef.current.playerCarRoot) {
+        simRef.current.playerCarRoot.visible = vMode === 'car' && showExt;
+      }
+      for (const mKey of PERSONAL_MOBILITY_ORDER) {
+        const mRig = simRef.current.playerMobilityRigs[mKey];
+        if (mRig) mRig.rootGroup.visible = vMode === mKey && showExt;
       }
       showPopup(`КАМЕРА: ${CAMERA_LABELS[next].toUpperCase()}`, 'cyan');
     }
@@ -8287,7 +8422,7 @@ export default function App({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = startInHighway ? 1.22 : 1.15;
+    renderer.toneMappingExposure = startInHighway ? 1.16 : 1.12;
 
     const canvasEl = renderer.domElement;
     canvasEl.className = 'block w-full h-full outline-none';
@@ -8312,12 +8447,12 @@ export default function App({
       const h = Math.max(1, mount.clientHeight || window.innerHeight);
       const nextComposer = new EffectComposer(renderer);
       nextComposer.addPass(new RenderPass(scene, camera));
-      // Match playgamefree.app HDR bloom (strength 0.38, radius 0.30, threshold 1.32)
+      // Soft selective HDR bloom (only emissive neon & taillights glow; zero white paint/road blowout!)
       const nextBloom = new UnrealBloomPass(
         new THREE.Vector2(Math.max(1, Math.floor(w / 3)), Math.max(1, Math.floor(h / 3))),
-        0.38,
-        0.30,
-        1.32
+        startInHighway ? 0.15 : 0.28,
+        startInHighway ? 0.20 : 0.26,
+        startInHighway ? 1.85 : 1.28
       );
       nextComposer.addPass(nextBloom);
       nextComposer.setSize(w, h);
@@ -8361,13 +8496,18 @@ export default function App({
       }
       return cockpitRig;
     };
+    const vehicleCockpitManager = buildVehicleCockpitManager(maxAnisotropy);
+    vehicleCockpitManager.setVisible(null);
+    camera.add(vehicleCockpitManager.cockpitGroup);
+    simRef.current.vehicleCockpitManager = vehicleCockpitManager;
     scene.add(camera);
-    if (
-      startInHighway &&
-      startCam === CameraMode.Cockpit &&
-      stateRefs.current.playerVehicleMode === 'bike'
-    ) {
-      ensureCockpitRig().cockpitGroup.visible = true;
+    if (startInHighway && startCam === CameraMode.Cockpit) {
+      const bootMode = stateRefs.current.playerVehicleMode;
+      if (bootMode === 'bike') {
+        ensureCockpitRig().cockpitGroup.visible = true;
+      } else if (bootMode !== 'on_foot') {
+        vehicleCockpitManager.setVisible(bootMode as CockpitVehicleKind);
+      }
     }
 
     // Detailed 3D Superbike + Rider (built eagerly only for Garage or Chase Cam; deferred past Frame 1 in Cockpit mode)
@@ -8653,7 +8793,7 @@ export default function App({
         groundY: simRef.current.groundY,
       };
       const tRig = ensurePlayerTaxiRig(bootTaxi.tier);
-      tRig.rootGroup.visible = true;
+      tRig.rootGroup.visible = startCam === CameraMode.Chase;
       tRig.rootGroup.position.set(tPose.worldX, simRef.current.groundY, tPose.worldZ);
       tRig.rootGroup.rotation.set(0, tPose.headingYaw, 0);
       const bFwdX = -Math.sin(tPose.headingYaw);
@@ -8665,7 +8805,7 @@ export default function App({
       if (simRef.current.playerMarshrutkaRig) simRef.current.playerMarshrutkaRig.rootGroup.visible = false;
     } else if (startInHighway && stateRefs.current.playerVehicleMode === 'marshrutka' && stateRefs.current.careerState.activeTransitShift) {
       const mRig = ensurePlayerMarshrutkaRig(stateRefs.current.careerState.activeTransitShift.routeId);
-      mRig.rootGroup.visible = true;
+      mRig.rootGroup.visible = startCam === CameraMode.Chase;
       mRig.rootGroup.position.set(simRef.current.worldX, simRef.current.groundY, simRef.current.worldZ);
       mRig.rootGroup.rotation.set(0, simRef.current.headingYaw, 0);
       if (simRef.current.cockpitRig) simRef.current.cockpitRig.cockpitGroup.visible = false;
@@ -9444,9 +9584,9 @@ export default function App({
           dt
         );
         if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.45, 6, dt);
-          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.34, 6, dt);
-          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.86, 6, dt);
+          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.28, 6, dt);
+          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.26, 6, dt);
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.28, 6, dt);
         }
 
         if (!sim.isDraggingTurntable) {
@@ -9528,14 +9668,14 @@ export default function App({
       }
       renderer.toneMappingExposure = THREE.MathUtils.damp(
         renderer.toneMappingExposure,
-        1.22,
+        1.16,
         6,
         dt
       );
       if (bloomPass) {
-        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.20, 6, dt);
-        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.22, 6, dt);
-        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.44, 6, dt);
+        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.15, 6, dt);
+        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.20, 6, dt);
+        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.85, 6, dt);
       }
 
       const activeBikeId = stateRefs.current.bikeId;
@@ -13281,13 +13421,10 @@ export default function App({
           const dz = sim.worldZ - car.worldZ;
           const distCarToPlayer = Math.hypot(dx, dz);
 
-          // Distance LOD aligned beyond night fog horizon (530m) so cars emerge smoothly from mist instead of popping
-          car.group.visible = distCarToPlayer < 530;
-          if (distCarToPlayer < 530 && car.group.scale.x < car.baseScale - 0.002) {
-            const nextScale = THREE.MathUtils.damp(car.group.scale.x, car.baseScale, 5.5, dt);
-            car.group.scale.setScalar(
-              Math.abs(car.baseScale - nextScale) < 0.005 ? car.baseScale : nextScale
-            );
+          // Distance LOD aligned beyond night fog horizon (540m) at full 100% scale so cars never shrink or pop
+          car.group.visible = distCarToPlayer < 540;
+          if (Math.abs(car.group.scale.x - car.baseScale) > 0.002) {
+            car.group.scale.setScalar(car.baseScale);
           }
           if (distCarToPlayer < 135) {
             const visualSteer =
@@ -13309,13 +13446,13 @@ export default function App({
             });
           }
 
-          if (distCarToPlayer > 530) {
+          if (distCarToPlayer > 540) {
             if (car.convoyId > 0) {
-              if (car.convoyRole === 'lead' && distCarToPlayer > 590) {
+              if (car.convoyRole === 'lead' && distCarToPlayer > 605) {
                 const allConvoyFar = traffic.every(
                   (other) =>
                     other.convoyId !== car.convoyId ||
-                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 520
+                    Math.hypot(sim.worldX - other.worldX, sim.worldZ - other.worldZ) > 535
                 );
                 if (allConvoyFar) {
                   entityFactory.respawnTrafficVehicleInCity(
@@ -13328,7 +13465,7 @@ export default function App({
                   );
                 }
               }
-            } else if (distCarToPlayer > (car.isPlayerRouteSister ? 740 : 635)) {
+            } else if (distCarToPlayer > (car.isPlayerRouteSister ? 750 : 648)) {
               entityFactory.respawnTrafficVehicleInCity(
                 car,
                 sim.worldX,
@@ -13565,16 +13702,9 @@ export default function App({
             }
           }
 
-          // E. Deep Fog Horizon Fade (485m..528m) so traffic never shrinks or pops in clear sight
-          let fadeFactor = 1.0;
-          if (distCarToPlayer > 485) {
-            const tFade = Math.min(1, (distCarToPlayer - 485) / (528 - 485));
-            fadeFactor = Math.max(0.02, 1 - tFade * tFade * (3 - 2 * tFade));
-          }
-          const targetScale = car.baseScale * fadeFactor;
-          if (Math.abs(car.group.scale.x - targetScale) > 0.015) {
-            const nextScale = THREE.MathUtils.damp(car.group.scale.x, targetScale, 8.0, dt);
-            car.group.scale.setScalar(nextScale);
+          // E. Maintain 100% full vehicle scale inside the 540m fog envelope (zero scale-popping)
+          if (Math.abs(car.group.scale.x - car.baseScale) > 0.002) {
+            car.group.scale.setScalar(car.baseScale);
           }
         }
 
@@ -14086,9 +14216,32 @@ export default function App({
           : 0;
 
       const bikeElevY = sim.groundY + sim.hopY;
+      const vib = Math.sin(elapsed * 38) * (Math.abs(sim.speed) / 300) * 0.0022;
+
+      if (!isOnFootRender && !sim.isOrbitDragging && document.pointerLockElement !== mount) {
+        sim.vehCamIdleTimer = Math.max(0, sim.vehCamIdleTimer - dt);
+        const isTurningVeh = Math.abs(sim.steerFiltered) > 0.04 || left || right;
+        if (
+          (isTurningVeh || sim.vehCamIdleTimer <= 0) &&
+          (isTurningVeh || Math.abs(sim.speed) > 1.5 || camMode !== CameraMode.Chase)
+        ) {
+          const yawDiffVeh = Math.atan2(
+            Math.sin(-sim.vehCamOrbitYaw),
+            Math.cos(-sim.vehCamOrbitYaw)
+          );
+          const camFollowRate = isTurningVeh ? 14.5 : 8.5;
+          sim.vehCamOrbitYaw = Math.atan2(
+            Math.sin(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt)),
+            Math.cos(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt))
+          );
+          const targetRestPitch = camMode === CameraMode.Chase ? -0.14 : 0;
+          sim.vehCamOrbitPitch = THREE.MathUtils.damp(sim.vehCamOrbitPitch, targetRestPitch, 7.5, dt);
+        }
+      }
 
       if (sim.towPhase !== 'idle' && sim.towTruckRig) {
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
+        vehicleCockpitManager.setVisible(null);
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         sim.towTruckRig.mountPoint.getWorldPosition(_towMountPos);
         const wProg = sim.towWinchProgress;
@@ -14247,6 +14400,7 @@ export default function App({
         camera.lookAt(focusX, sim.towTruckY + 1.15, focusZ);
       } else if (isOnFootRender) {
         if (cockpitRig) cockpitRig.cockpitGroup.visible = false;
+        vehicleCockpitManager.setVisible(null);
 
         // Render parked bike, marshrutka, taxi, owned car, or personal mobility only when outdoors
         const pv = !inInterior ? sim.parkedVehicle : null;
@@ -14416,23 +14570,6 @@ export default function App({
         if (isWardrobeCam && activeIntRigCam) {
           activeIntRigCam.rootGroup.visible = true;
           activeIntRigCam.update(dt, elapsed, sim.groundY, sim.worldZ);
-        }
-
-        if (!isOnFootRender && !sim.isOrbitDragging && document.pointerLockElement !== mount) {
-          sim.vehCamIdleTimer = Math.max(0, sim.vehCamIdleTimer - dt);
-          const isTurningVeh = Math.abs(sim.steerFiltered) > 0.04 || left || right;
-          if ((isTurningVeh || sim.vehCamIdleTimer <= 0) && (isTurningVeh || Math.abs(sim.speed) > 1.5)) {
-            const yawDiffVeh = Math.atan2(
-              Math.sin(-sim.vehCamOrbitYaw),
-              Math.cos(-sim.vehCamOrbitYaw)
-            );
-            const camFollowRate = isTurningVeh ? 14.5 : 8.5;
-            sim.vehCamOrbitYaw = Math.atan2(
-              Math.sin(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt)),
-              Math.cos(sim.vehCamOrbitYaw + yawDiffVeh * Math.min(1, camFollowRate * dt))
-            );
-            sim.vehCamOrbitPitch = THREE.MathUtils.damp(sim.vehCamOrbitPitch, -0.14, 7.5, dt);
-          }
         }
 
         const is1stPersonFoot = !isWardrobeCam && camMode !== CameraMode.Chase;
@@ -14612,29 +14749,51 @@ export default function App({
         }
         const activeShift = stateRefs.current.careerState.activeTransitShift;
         const marshRig = ensurePlayerMarshrutkaRig(activeShift?.routeId || 'marsh_7');
-        marshRig.rootGroup.visible = true;
+        const isFirstPersonVeh = camMode !== CameraMode.Chase;
+        marshRig.rootGroup.visible = !isFirstPersonVeh;
         marshRig.rootGroup.position.set(sim.worldX, sim.groundY + sim.hopY, sim.worldZ);
         marshRig.rootGroup.rotation.set(0, sim.headingYaw, 0);
-        marshRig.updateVisuals({
-          speedKmh: sim.speed,
-          steerAngle: sim.steerFiltered * 0.42,
-          pitchAngle: sim.pitchAngle,
-          rollAngle: sim.steerFiltered * Math.min(0.06, Math.abs(sim.speed) / 700),
-          isBraking: brake,
-          doorOpen: Boolean(activeShift?.doorOpen),
-          dt,
-        });
+        if (!isFirstPersonVeh) {
+          marshRig.updateVisuals({
+            speedKmh: sim.speed,
+            steerAngle: sim.steerFiltered * 0.42,
+            pitchAngle: sim.pitchAngle,
+            rollAngle: sim.steerFiltered * Math.min(0.06, Math.abs(sim.speed) / 700),
+            isBraking: brake,
+            doorOpen: Boolean(activeShift?.doorOpen),
+            dt,
+          });
+        }
 
-        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
-        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.25;
-        const vDist = 7.6 * sim.camOrbitDistScale;
-        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.95;
-        camera.position.set(
-          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
-          Math.max(sim.groundY + 0.5, vPivotY - Math.sin(vPitch) * vDist + sy),
-          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
-        );
-        camera.rotation.set(vPitch, vYaw, 0);
+        if (isFirstPersonVeh) {
+          vehicleCockpitManager.setVisible(camMode === CameraMode.Cockpit ? 'marshrutka' : null);
+          const headYaw = THREE.MathUtils.clamp(sim.vehCamOrbitYaw, -0.85, 0.85);
+          const headPitch = THREE.MathUtils.clamp(sim.vehCamOrbitPitch, -0.28, 0.24);
+          if (camMode === CameraMode.Cockpit && (Math.abs(headYaw) > 0.001 || Math.abs(headPitch) > 0.001)) {
+            vehicleCockpitManager.cockpitGroup.rotation.set(-headPitch, -headYaw, 0, 'ZXY');
+          } else {
+            vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          }
+          camera.position.set(
+            sim.worldX + fwdX * 1.15 - rightX * 0.34 + rightX * sx,
+            sim.groundY + sim.hopY + 2.02 + vib + sy,
+            sim.worldZ + fwdZ * 1.15 - rightZ * 0.34 + rightZ * sx
+          );
+          camera.rotation.set(sim.pitchAngle * 0.72 + headPitch, sim.headingYaw + headYaw, sim.steerFiltered * 0.04);
+        } else {
+          vehicleCockpitManager.setVisible(null);
+          vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+          const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.25;
+          const vDist = 7.6 * sim.camOrbitDistScale;
+          const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.95;
+          camera.position.set(
+            sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+            Math.max(sim.groundY + 0.5, vPivotY - Math.sin(vPitch) * vDist + sy),
+            sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
+          );
+          camera.rotation.set(vPitch, vYaw, 0);
+        }
       } else if (stateRefs.current.playerVehicleMode === 'taxi') {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
@@ -14650,29 +14809,51 @@ export default function App({
         }
         const activeTaxi = stateRefs.current.careerState.activeTaxiOrder;
         const tRig = ensurePlayerTaxiRig(activeTaxi?.tier || 'economy');
-        tRig.rootGroup.visible = true;
+        const isFirstPersonVeh = camMode !== CameraMode.Chase;
+        tRig.rootGroup.visible = !isFirstPersonVeh;
         tRig.rootGroup.position.set(sim.worldX, sim.groundY + sim.hopY, sim.worldZ);
         tRig.rootGroup.rotation.set(0, sim.headingYaw, 0);
-        tRig.updateVisuals({
-          speedKmh: sim.speed,
-          steerAngle: sim.steerFiltered * 0.42,
-          pitchAngle: sim.pitchAngle,
-          rollAngle: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 780),
-          isBraking: brake,
-          doorOpen: Boolean(activeTaxi?.doorOpen),
-          dt,
-        });
+        if (!isFirstPersonVeh) {
+          tRig.updateVisuals({
+            speedKmh: sim.speed,
+            steerAngle: sim.steerFiltered * 0.42,
+            pitchAngle: sim.pitchAngle,
+            rollAngle: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 780),
+            isBraking: brake,
+            doorOpen: Boolean(activeTaxi?.doorOpen),
+            dt,
+          });
+        }
 
-        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
-        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
-        const vDist = 5.4 * sim.camOrbitDistScale;
-        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.58;
-        camera.position.set(
-          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
-          Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
-          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
-        );
-        camera.rotation.set(vPitch, vYaw, 0);
+        if (isFirstPersonVeh) {
+          vehicleCockpitManager.setVisible(camMode === CameraMode.Cockpit ? 'taxi' : null);
+          const headYaw = THREE.MathUtils.clamp(sim.vehCamOrbitYaw, -0.85, 0.85);
+          const headPitch = THREE.MathUtils.clamp(sim.vehCamOrbitPitch, -0.28, 0.24);
+          if (camMode === CameraMode.Cockpit && (Math.abs(headYaw) > 0.001 || Math.abs(headPitch) > 0.001)) {
+            vehicleCockpitManager.cockpitGroup.rotation.set(-headPitch, -headYaw, 0, 'ZXY');
+          } else {
+            vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          }
+          camera.position.set(
+            sim.worldX + fwdX * 0.22 - rightX * 0.32 + rightX * sx,
+            sim.groundY + sim.hopY + 1.26 + vib + sy,
+            sim.worldZ + fwdZ * 0.22 - rightZ * 0.32 + rightZ * sx
+          );
+          camera.rotation.set(sim.pitchAngle * 0.75 + headPitch, sim.headingYaw + headYaw, sim.steerFiltered * 0.05);
+        } else {
+          vehicleCockpitManager.setVisible(null);
+          vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+          const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
+          const vDist = 5.4 * sim.camOrbitDistScale;
+          const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.58;
+          camera.position.set(
+            sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+            Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
+            sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
+          );
+          camera.rotation.set(vPitch, vYaw, 0);
+        }
       } else if (stateRefs.current.playerVehicleMode === 'car') {
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
@@ -14690,36 +14871,58 @@ export default function App({
           stateRefs.current.autoBusiness.ownedCars.find(
             (c) => c.id === stateRefs.current.activeOwnedCarId
           ) ?? stateRefs.current.autoBusiness.ownedCars[0];
+        const isFirstPersonVeh = camMode !== CameraMode.Chase;
         if (ownedCar) {
           const carRig = ensurePlayerCarRig(ownedCar);
           if (carRig && sim.playerCarRoot) {
-            sim.playerCarRoot.visible = true;
+            sim.playerCarRoot.visible = !isFirstPersonVeh;
             sim.playerCarRoot.position.set(sim.worldX, sim.groundY + sim.hopY, sim.worldZ);
             sim.playerCarRoot.rotation.set(0, sim.headingYaw, 0);
-            carRig.setBrakeLights(brake);
-            carRig.setReverseLights?.(sim.speed < -0.5);
-            carRig.updateVisuals({
-              forwardSpeed: sim.speed,
-              steerAngle: sim.steerFiltered * 0.42,
-              pitch: sim.pitchAngle,
-              roll: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 760),
-              nitroActive: sim.isBoosting,
-              shieldActive: false,
-              dt,
-            });
-            sim.playerCarCond?.updateAnimation(elapsed);
+            if (!isFirstPersonVeh) {
+              carRig.setBrakeLights(brake);
+              carRig.setReverseLights?.(sim.speed < -0.5);
+              carRig.updateVisuals({
+                forwardSpeed: sim.speed,
+                steerAngle: sim.steerFiltered * 0.42,
+                pitch: sim.pitchAngle,
+                roll: sim.steerFiltered * Math.min(0.05, Math.abs(sim.speed) / 760),
+                nitroActive: sim.isBoosting,
+                shieldActive: false,
+                dt,
+              });
+              sim.playerCarCond?.updateAnimation(elapsed);
+            }
           }
         }
-        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
-        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
-        const vDist = 5.6 * sim.camOrbitDistScale;
-        const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.54;
-        camera.position.set(
-          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
-          Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
-          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
-        );
-        camera.rotation.set(vPitch, vYaw, 0);
+        if (isFirstPersonVeh) {
+          vehicleCockpitManager.setVisible(camMode === CameraMode.Cockpit ? 'car' : null);
+          const headYaw = THREE.MathUtils.clamp(sim.vehCamOrbitYaw, -0.85, 0.85);
+          const headPitch = THREE.MathUtils.clamp(sim.vehCamOrbitPitch, -0.28, 0.24);
+          if (camMode === CameraMode.Cockpit && (Math.abs(headYaw) > 0.001 || Math.abs(headPitch) > 0.001)) {
+            vehicleCockpitManager.cockpitGroup.rotation.set(-headPitch, -headYaw, 0, 'ZXY');
+          } else {
+            vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          }
+          camera.position.set(
+            sim.worldX + fwdX * 0.22 - rightX * 0.32 + rightX * sx,
+            sim.groundY + sim.hopY + 1.24 + vib + sy,
+            sim.worldZ + fwdZ * 0.22 - rightZ * 0.32 + rightZ * sx
+          );
+          camera.rotation.set(sim.pitchAngle * 0.75 + headPitch, sim.headingYaw + headYaw, sim.steerFiltered * 0.055);
+        } else {
+          vehicleCockpitManager.setVisible(null);
+          vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+          const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.22;
+          const vDist = 5.6 * sim.camOrbitDistScale;
+          const vPivotY = sim.groundY + sim.hopY * 0.55 + 1.54;
+          camera.position.set(
+            sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * vDist + rightX * sx,
+            Math.max(sim.groundY + 0.45, vPivotY - Math.sin(vPitch) * vDist + sy),
+            sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * vDist + rightZ * sx
+          );
+          camera.rotation.set(vPitch, vYaw, 0);
+        }
       } else if (
         stateRefs.current.playerVehicleMode === 'moped' ||
         stateRefs.current.playerVehicleMode === 'quad' ||
@@ -14741,40 +14944,67 @@ export default function App({
           if (otherRig && mKey !== activeMobId) otherRig.rootGroup.visible = false;
         }
         const mRig = ensurePlayerMobilityRig(activeMobId);
+        const isFirstPersonVeh = camMode !== CameraMode.Chase;
         mRig.setRiderMounted(true);
-        mRig.rootGroup.visible = true;
+        mRig.rootGroup.visible = !isFirstPersonVeh;
         mRig.rootGroup.position.set(sim.worldX, sim.groundY, sim.worldZ);
         mRig.rootGroup.rotation.set(0, sim.headingYaw, 0);
-        mRig.updateVisuals({
-          speedKmh: sim.speed,
-          steerAngle: sim.steerFiltered * 0.36,
-          leanAngle: sim.leanAngle,
-          pitchAngle: sim.pitchAngle,
-          altitudeMeters: Math.max(0, sim.hopY),
-          trickFlipRoll: activeMobId === 'skateboard' ? sim.skateFlipRoll : 0,
-          trickSpinYaw: activeMobId === 'skateboard' ? sim.skateSpinYaw : 0,
-          trickOlliePitch: activeMobId === 'skateboard' ? sim.skateOlliePitch : 0,
-          isGrinding: activeMobId === 'skateboard' ? sim.skateGrinding : false,
-          isGrabbing: activeMobId === 'skateboard' ? sim.skateGrab01 > 0.5 : false,
-          throttle01: sim.throttlePos,
-          timeSec: elapsed,
-          dt,
-        });
-        const camBack = (activeMobId === 'quad' ? 4.35 : activeMobId === 'skateboard' ? 3.4 : 3.75) * sim.camOrbitDistScale;
-        const camPivotUp = activeMobId === 'quad' ? 1.44 : activeMobId === 'skateboard' ? 1.2 : 1.3;
-        const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
-        const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.28;
-        camera.position.set(
-          sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * camBack + rightX * sx,
-          Math.max(sim.groundY + 0.35, camPivotUp + sim.groundY + sim.hopY * 0.65 - Math.sin(vPitch) * camBack + sy),
-          sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * camBack + rightZ * sx
-        );
-        camera.rotation.set(
-          vPitch,
-          vYaw,
-          Math.abs(sim.vehCamOrbitYaw) < 0.35 ? sim.leanAngle * 0.22 : 0
-        );
+        if (!isFirstPersonVeh) {
+          mRig.updateVisuals({
+            speedKmh: sim.speed,
+            steerAngle: sim.steerFiltered * 0.36,
+            leanAngle: sim.leanAngle,
+            pitchAngle: sim.pitchAngle,
+            altitudeMeters: Math.max(0, sim.hopY),
+            trickFlipRoll: activeMobId === 'skateboard' ? sim.skateFlipRoll : 0,
+            trickSpinYaw: activeMobId === 'skateboard' ? sim.skateSpinYaw : 0,
+            trickOlliePitch: activeMobId === 'skateboard' ? sim.skateOlliePitch : 0,
+            isGrinding: activeMobId === 'skateboard' ? sim.skateGrinding : false,
+            isGrabbing: activeMobId === 'skateboard' ? sim.skateGrab01 > 0.5 : false,
+            throttle01: sim.throttlePos,
+            timeSec: elapsed,
+            dt,
+          });
+        }
+        if (isFirstPersonVeh) {
+          vehicleCockpitManager.setVisible(camMode === CameraMode.Cockpit ? activeMobId : null);
+          const headYaw = THREE.MathUtils.clamp(sim.vehCamOrbitYaw, -0.85, 0.85);
+          const headPitch = THREE.MathUtils.clamp(sim.vehCamOrbitPitch, -0.28, 0.24);
+          if (camMode === CameraMode.Cockpit && (Math.abs(headYaw) > 0.001 || Math.abs(headPitch) > 0.001)) {
+            vehicleCockpitManager.cockpitGroup.rotation.set(-headPitch, -headYaw, 0, 'ZXY');
+          } else {
+            vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          }
+          const eyeFwd = activeMobId === 'quad' ? 0.08 : activeMobId === 'moped' ? 0.06 : activeMobId === 'escooter' ? 0.04 : 0;
+          const eyeH = activeMobId === 'quad' ? 1.28 : activeMobId === 'moped' ? 1.26 : activeMobId === 'escooter' ? 1.62 : 1.64;
+          const basePitch = activeMobId === 'skateboard' ? -0.065 + sim.pitchAngle * 0.65 : -0.015 + sim.pitchAngle * 0.8;
+          const baseRoll = activeMobId === 'quad' ? sim.steerFiltered * 0.09 : sim.leanAngle * 0.22;
+          camera.position.set(
+            sim.worldX + fwdX * eyeFwd + rightX * sx,
+            sim.groundY + sim.hopY + eyeH + vib + sy,
+            sim.worldZ + fwdZ * eyeFwd + rightZ * sx
+          );
+          camera.rotation.set(basePitch + headPitch, sim.headingYaw + headYaw, baseRoll);
+        } else {
+          vehicleCockpitManager.setVisible(null);
+          vehicleCockpitManager.cockpitGroup.rotation.set(0, 0, 0, 'YXZ');
+          const camBack = (activeMobId === 'quad' ? 4.35 : activeMobId === 'skateboard' ? 3.4 : 3.75) * sim.camOrbitDistScale;
+          const camPivotUp = activeMobId === 'quad' ? 1.44 : activeMobId === 'skateboard' ? 1.2 : 1.3;
+          const vYaw = sim.headingYaw + sim.vehCamOrbitYaw;
+          const vPitch = sim.vehCamOrbitPitch + sim.pitchAngle * 0.28;
+          camera.position.set(
+            sim.worldX + Math.sin(vYaw) * Math.cos(vPitch) * camBack + rightX * sx,
+            Math.max(sim.groundY + 0.35, camPivotUp + sim.groundY + sim.hopY * 0.65 - Math.sin(vPitch) * camBack + sy),
+            sim.worldZ + Math.cos(vYaw) * Math.cos(vPitch) * camBack + rightZ * sx
+          );
+          camera.rotation.set(
+            vPitch,
+            vYaw,
+            Math.abs(sim.vehCamOrbitYaw) < 0.35 ? sim.leanAngle * 0.22 : 0
+          );
+        }
       } else if (camMode === CameraMode.Chase) {
+        vehicleCockpitManager.setVisible(null);
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
           droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
@@ -14824,6 +15054,7 @@ export default function App({
           Math.abs(sim.vehCamOrbitYaw) < 0.35 ? sim.leanAngle * 0.26 : 0
         );
       } else {
+        vehicleCockpitManager.setVisible(null);
         if (playerCharacterRig) playerCharacterRig.rootGroup.visible = false;
         if (droppedBagRig && sim.droppedBag?.active) {
           droppedBagRig.rootGroup.visible = sim.droppedBag.location === 'street';
@@ -14845,7 +15076,6 @@ export default function App({
           superbikeRig.rootGroup.visible = false;
         }
 
-        const vib = Math.sin(elapsed * 38) * (Math.abs(sim.speed) / 300) * 0.0022;
         const wheelieLiftY = Math.sin(sim.wheelieAngle) * 0.42;
         const forkDipY = sim.forkDive * 0.042;
         camera.position.set(
@@ -14860,8 +15090,16 @@ export default function App({
         );
       }
 
-      // Update Projected Motorcycle Headlight Cone (or keep parked vehicle's headlight shining when on foot)
+      // Update Projected Vehicle Headlight SpotLight cleanly ahead of bumper (or keep parked vehicle's headlight shining when on foot)
       if (isOnFootRender && sim.parkedVehicle) {
+        const parkedFwdOffset =
+          sim.parkedVehicle.kind === 'marshrutka'
+            ? 2.75
+            : sim.parkedVehicle.kind === 'car' || sim.parkedVehicle.kind === 'taxi'
+              ? 2.15
+              : sim.parkedVehicle.kind === 'quad'
+                ? 1.1
+                : 0.85;
         envRig.updateBikeHeadlight(
           sim.parkedVehicle.worldX,
           sim.parkedVehicle.worldZ,
@@ -14869,9 +15107,19 @@ export default function App({
           0,
           0,
           stateRefs.current.highBeam,
-          sim.parkedVehicle.groundY
+          sim.parkedVehicle.groundY,
+          parkedFwdOffset
         );
       } else {
+        const activeVM = stateRefs.current.playerVehicleMode;
+        const activeFwdOffset =
+          activeVM === 'marshrutka'
+            ? 2.75
+            : activeVM === 'car' || activeVM === 'taxi'
+              ? 2.15
+              : activeVM === 'quad'
+                ? 1.1
+                : 0.85;
         envRig.updateBikeHeadlight(
           sim.worldX,
           sim.worldZ,
@@ -14879,7 +15127,8 @@ export default function App({
           sim.leanAngle,
           sim.pitchAngle + sim.wheelieAngle,
           stateRefs.current.highBeam,
-          bikeElevY
+          bikeElevY,
+          activeFwdOffset
         );
       }
 
@@ -15143,20 +15392,19 @@ export default function App({
       if (!inInterior && wfTargetX !== null && wfTargetZ !== null) {
         const vModeWf = stateRefs.current.playerVehicleMode;
         const wfIsOnFootFirstPerson = isOnFootRender && camMode !== CameraMode.Chase;
-        const wfIsBikeFirstPerson =
+        const wfIsVehFirstPerson =
           !isOnFootRender &&
-          vModeWf === 'bike' &&
           (camMode === CameraMode.Cockpit || camMode === CameraMode.Visor);
-        const wfIsFirstPerson = wfIsBikeFirstPerson || wfIsOnFootFirstPerson;
+        const wfIsFirstPerson = wfIsVehFirstPerson || wfIsOnFootFirstPerson;
 
         const wfLookYaw = wfIsOnFootFirstPerson ? sim.camOrbitYaw : sim.headingYaw;
         const wfFwdX = -Math.sin(wfLookYaw);
         const wfFwdZ = -Math.cos(wfLookYaw);
 
-        const wfArrowY = wfIsBikeFirstPerson
-          ? sim.groundY + sim.hopY + 1.88
+        const wfArrowY = wfIsVehFirstPerson
+          ? camera.position.y + (vModeWf === 'marshrutka' ? 0.36 : 0.32)
           : wfIsOnFootFirstPerson
-            ? camera.position.y + 0.62
+            ? camera.position.y + 0.3
             : sim.groundY +
               sim.hopY +
               (vModeWf === 'marshrutka'
@@ -15166,8 +15414,8 @@ export default function App({
                   : vModeWf === 'quad'
                     ? 2.95
                     : 2.88);
-        const wfAnchorX = wfIsFirstPerson ? sim.worldX + wfFwdX * 3.05 : sim.worldX;
-        const wfAnchorZ = wfIsFirstPerson ? sim.worldZ + wfFwdZ * 3.05 : sim.worldZ;
+        const wfAnchorX = wfIsFirstPerson ? sim.worldX + wfFwdX * 3.8 : sim.worldX;
+        const wfAnchorZ = wfIsFirstPerson ? sim.worldZ + wfFwdZ * 3.8 : sim.worldZ;
         const camDx = camera.position.x - sim.worldX;
         const camDz = camera.position.z - sim.worldZ;
         const wfCamYaw = wfIsFirstPerson
@@ -15185,8 +15433,8 @@ export default function App({
           wfCamYaw,
           wfHex,
           elapsed,
-          wfIsFirstPerson ? 0.72 : 1.0,
-          wfIsFirstPerson ? 0.76 : 0.54
+          wfIsFirstPerson ? 0.42 : 0.92,
+          wfIsFirstPerson ? 0.60 : 0.54
         );
       } else if (wayfinderArrowRig) {
         wayfinderArrowRig.group.visible = false;
@@ -15416,6 +15664,133 @@ export default function App({
           },
           sim.leanAngle,
           sim.leanVel,
+          dt
+        );
+      } else if (
+        camMode === CameraMode.Cockpit &&
+        stateRefs.current.playerVehicleMode !== 'bike' &&
+        stateRefs.current.playerVehicleMode !== 'on_foot'
+      ) {
+        const vKind = stateRefs.current.playerVehicleMode as CockpitVehicleKind;
+        const activeOwned =
+          vKind === 'car'
+            ? (stateRefs.current.autoBusiness.ownedCars.find(
+                (c) => c.id === stateRefs.current.activeOwnedCarId
+              ) ?? stateRefs.current.autoBusiness.ownedCars[0])
+            : undefined;
+        const activeTaxiNow = stateRefs.current.careerState.activeTaxiOrder;
+        const activeShiftNow = stateRefs.current.careerState.activeTransitShift;
+        const activeMobUnit =
+          vKind === 'quad' || vKind === 'moped' || vKind === 'escooter' || vKind === 'skateboard'
+            ? stateRefs.current.autoBusiness.ownedMobility[vKind]
+            : undefined;
+        const fuelFrac =
+          vKind === 'car'
+            ? Math.max(0, Math.min(1, (sim.ownedCarFuelMap[activeOwned?.id ?? ''] ?? 48) / 56))
+            : vKind === 'taxi'
+              ? Math.max(0, Math.min(1, sim.taxiFuelLiters / TAXI_FUEL_MAX_LITERS))
+              : vKind === 'marshrutka'
+                ? Math.max(0, Math.min(1, sim.marshrutkaFuelLiters / MARSHRUTKA_FUEL_MAX_LITERS))
+                : vKind === 'quad'
+                  ? Math.max(0, Math.min(1, sim.quadFuelLiters / 20))
+                  : vKind === 'moped'
+                    ? Math.max(0, Math.min(1, sim.mopedFuelLiters / 12))
+                    : 1;
+        const vBodyHex =
+          vKind === 'car'
+            ? (activeOwned?.upgrades.paintHex ?? '#0ea5e9')
+            : vKind === 'taxi'
+              ? activeTaxiNow?.tier === 'business_vip'
+                ? '#1e293b'
+                : activeTaxiNow?.tier === 'night_transfer'
+                  ? '#4f46e5'
+                  : activeTaxiNow?.tier === 'comfort'
+                    ? '#f59e0b'
+                    : '#facc15'
+              : vKind === 'marshrutka'
+                ? (activeShiftNow?.accentHex ?? '#facc15')
+                : (activeMobUnit?.bodyHex ?? PERSONAL_MOBILITY_SPECS[vKind]?.defaultBodyHex ?? '#0ea5e9');
+        const vNeonHex =
+          vKind === 'car'
+            ? (activeOwned?.upgrades.neonHex ?? '#00f2ff')
+            : vKind === 'taxi'
+              ? '#facc15'
+              : vKind === 'marshrutka'
+                ? (activeShiftNow?.accentHex ?? '#f59e0b')
+                : (activeMobUnit?.neonHex ?? PERSONAL_MOBILITY_SPECS[vKind]?.defaultNeonHex ?? '#00f2ff');
+        const taxiDistM = activeTaxiNow
+          ? Math.hypot(
+              (activeTaxiNow.phase === 'to_pickup' ? activeTaxiNow.pickupWorldX : activeTaxiNow.dropoffWorldX) - sim.worldX,
+              (activeTaxiNow.phase === 'to_pickup' ? activeTaxiNow.pickupWorldZ : activeTaxiNow.dropoffWorldZ) - sim.worldZ
+            )
+          : undefined;
+        const marshStop = activeShiftNow?.stops[activeShiftNow.currentStopIndex];
+        vehicleCockpitManager.update(
+          vKind,
+          {
+            speedKmh: sim.speed,
+            maxSpeedKmh:
+              vKind === 'car'
+                ? 240
+                : vKind === 'taxi'
+                  ? 185
+                  : vKind === 'marshrutka'
+                    ? 135
+                    : (PERSONAL_MOBILITY_SPECS[vKind]?.maxSpeedKmh ?? 70),
+            steerFiltered: sim.steerFiltered,
+            leanAngle: sim.leanAngle,
+            throttle01: sim.throttlePos,
+            brake01: sim.brakePos,
+            isBoosting: sim.isBoosting,
+            highBeam: stateRefs.current.highBeam,
+            weatherPreset: stateRefs.current.weatherPreset,
+            timeSec: elapsed,
+            bodyHex: vBodyHex,
+            neonHex: vNeonHex,
+            warnLeft,
+            warnRight,
+            mirrorBlips,
+            fuelFraction: fuelFrac,
+            isFuelEmpty: sim.isFuelEmpty,
+            oncomingFlag,
+            hp: sim.hp,
+            nitro: sim.nitro,
+            dashboardStyle: stateRefs.current.dashboardStyle,
+            carTitle: activeOwned ? `${activeOwned.brand} ${activeOwned.modelName}` : undefined,
+            carConditionPct: activeOwned ? evaluateCarMarketValuation(activeOwned).overallConditionPct : undefined,
+            taxiTier: activeTaxiNow?.tier,
+            taxiPhase: activeTaxiNow?.phase,
+            taxiFareUsd: activeTaxiNow?.meterFareCredits,
+            taxiRemainingSec: activeTaxiNow?.remainingSec,
+            taxiClientName: activeTaxiNow?.clientName,
+            taxiDoorOpen: activeTaxiNow?.doorOpen,
+            taxiDistanceM: taxiDistM,
+            marshRouteNum: activeShiftNow?.routeNumber,
+            marshRouteTitle: activeShiftNow?.routeTitle,
+            marshPassengers: activeShiftNow?.passengersOnboard,
+            marshCapacity: activeShiftNow?.maxCapacity,
+            marshDoorOpen: activeShiftNow?.doorOpen,
+            marshStopLabel: marshStop?.name,
+            marshScheduleDeltaSec: activeShiftNow?.scheduleDeltaSec,
+            marshIsBoarding: Boolean(activeShiftNow?.isBoardingNow),
+            marshBoardedDone: Math.max(
+              0,
+              (activeShiftNow?.boardingTotal ?? 0) - (activeShiftNow?.boardingRemaining ?? 0)
+            ),
+            marshBoardTotal: activeShiftNow?.boardingTotal ?? 0,
+            marshAlightingDone: Math.max(
+              0,
+              (activeShiftNow?.alightingTotal ?? 0) - (activeShiftNow?.alightingRemaining ?? 0)
+            ),
+            marshAlightingTotal: activeShiftNow?.alightingTotal ?? 0,
+            marshBoardingPct: marshStop ? Math.round(marshStop.dwellProgress01 * 100) : 0,
+            marshWaitingAtStop: marshStop?.waitingPassengers ?? 0,
+            skateOlliePitch: vKind === 'skateboard' ? sim.skateOlliePitch : 0,
+            skateFlipRoll: vKind === 'skateboard' ? sim.skateFlipRoll : 0,
+            skateSpinYaw: vKind === 'skateboard' ? sim.skateSpinYaw : 0,
+            skateGrinding: vKind === 'skateboard' ? sim.skateGrinding : false,
+            skateGrab01: vKind === 'skateboard' ? sim.skateGrab01 : 0,
+          },
           dt
         );
       }
@@ -16052,6 +16427,7 @@ export default function App({
       saveManager.flush();
       audio.dispose();
       cockpitRig?.dispose();
+      vehicleCockpitManager.dispose();
       superbikeRig?.dispose();
       playerMarshrutkaRig?.dispose();
       playerTaxiRig?.dispose();
@@ -16185,10 +16561,11 @@ export default function App({
       {/* Simple Fast Loading Screen (no 3D garage behind) */}
       <CyberLoadingOverlay isHighwayMode={screenMode === 'highway'} isReady={highwayBootReady} />
 
-      {/* 1st-Person Helmet Visor Raindrops Overlay (Rain Weather + Cockpit/Visor View) */}
+      {/* 1st-Person Helmet Visor Raindrops Overlay (Rain Weather + Helmeted Open Rides in Cockpit/Visor View) */}
       {screenMode === 'highway' &&
         weatherPreset === 'rain' &&
         cameraMode !== CameraMode.Chase &&
+        (playerVehicleMode === 'bike' || playerVehicleMode === 'quad' || playerVehicleMode === 'moped') &&
         !isPaused &&
         !isGameOver && <VisorRainOverlay speedKmh={speedKmh} />}
 
@@ -16735,56 +17112,42 @@ export default function App({
          ==================================================================== */}
       {screenMode === 'highway' && !zenMode && !isGameOver && (
         <>
-          {/* Live Directional Wayfinder Arrow Guide to Active Target (Dacha / Building / Mission) */}
+          {/* Sleek Luxury Top Mini-Navigator Bar */}
           {navGuideHud && (
             <div className="pointer-events-none absolute top-2.5 left-1/2 -translate-x-1/2 z-20 max-w-[92vw]">
-              <div
-                className="pointer-events-auto inline-flex items-center gap-2.5 px-3 py-1.5 rounded-xl bg-[#080a16]/95 border shadow-xl"
-                style={{ borderColor: navGuideHud.accentHex }}
-              >
-                <div
-                  className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0 bg-[#0d1428] border"
-                  style={{ borderColor: navGuideHud.accentHex }}
+              <div className="pointer-events-auto inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-[#070a14]/88 border border-white/12 shadow-md">
+                <svg
+                  viewBox="0 0 24 24"
+                  className="w-3.5 h-3.5 shrink-0 transition-transform duration-100"
+                  style={{
+                    transform: `rotate(${navGuideHud.relativeBearingDeg}deg)`,
+                    color: navGuideHud.accentHex,
+                  }}
+                  fill="currentColor"
                 >
-                  <svg
-                    viewBox="0 0 24 24"
-                    className="w-5 h-5 transition-transform duration-100"
-                    style={{
-                      transform: `rotate(${navGuideHud.relativeBearingDeg}deg)`,
-                      color: navGuideHud.accentHex,
-                    }}
-                    fill="currentColor"
-                  >
-                    <path d="M12 2L19.5 20.5L12 16.5L4.5 20.5L12 2Z" />
-                  </svg>
-                </div>
-                <div className="min-w-0 leading-tight">
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="text-[11px] font-display font-bold truncate max-w-[175px] sm:max-w-[260px]"
-                      style={{ color: navGuideHud.accentHex }}
-                    >
-                      {navGuideHud.label}
-                    </span>
-                    <span className="text-[11px] font-mono-num tabular-nums font-bold text-white shrink-0">
-                      {navGuideHud.distanceMeters >= 1000
-                        ? `${(navGuideHud.distanceMeters / 1000).toFixed(2)} км`
-                        : `${navGuideHud.distanceMeters} м`}
-                    </span>
-                  </div>
-                  <div className="text-[10px] text-slate-300 truncate max-w-[235px] sm:max-w-[310px]">
-                    {navGuideHud.turnDir === 1
-                      ? '↱ Поворот направо'
-                      : navGuideHud.turnDir === -1
-                        ? '↰ Поворот налево'
-                        : '↑ Прямо'}
-                    <span className="font-mono-num tabular-nums text-cyan-300">
-                      {' '}
-                      · {navGuideHud.metersToTurn} м
-                    </span>
-                    {navGuideHud.nextStreetName ? ` → ${navGuideHud.nextStreetName}` : ''}
-                  </div>
-                </div>
+                  <path d="M12 2L19.5 20.5L12 16.5L4.5 20.5L12 2Z" />
+                </svg>
+                <span className="text-[11px] font-medium text-slate-100 truncate max-w-[145px] sm:max-w-[205px]">
+                  {navGuideHud.label}
+                </span>
+                <span className="text-[11px] font-mono-num tabular-nums font-semibold text-white shrink-0">
+                  {navGuideHud.distanceMeters >= 1000
+                    ? `${(navGuideHud.distanceMeters / 1000).toFixed(2)} км`
+                    : `${navGuideHud.distanceMeters} м`}
+                </span>
+                <span className="text-white/20 text-[10px] shrink-0">|</span>
+                <span className="text-[10px] text-slate-300 truncate max-w-[145px] sm:max-w-[205px]">
+                  {navGuideHud.turnDir === 1
+                    ? '↱ Направо'
+                    : navGuideHud.turnDir === -1
+                      ? '↰ Налево'
+                      : '↑ Прямо'}
+                  <span className="font-mono-num tabular-nums text-cyan-300">
+                    {' '}
+                    · {navGuideHud.metersToTurn} м
+                  </span>
+                  {navGuideHud.nextStreetName ? ` → ${navGuideHud.nextStreetName}` : ''}
+                </span>
                 {navGuideHud.isCustom && (
                   <button
                     onClick={() => {
@@ -16792,9 +17155,9 @@ export default function App({
                       clearCustomGpsTarget();
                     }}
                     title="Сбросить маршрут"
-                    className="w-6 h-6 rounded-md bg-white/8 hover:bg-rose-500/30 border border-white/12 text-slate-300 hover:text-white flex items-center justify-center cursor-pointer shrink-0"
+                    className="w-5 h-5 rounded bg-white/6 hover:bg-rose-500/30 text-slate-400 hover:text-white flex items-center justify-center cursor-pointer shrink-0 transition-colors"
                   >
-                    <X className="w-3.5 h-3.5" />
+                    <X className="w-3 h-3" />
                   </button>
                 )}
               </div>
@@ -16802,14 +17165,14 @@ export default function App({
           )}
 
           {/* Minimalist Top-Left Speedometer + USD Balance (+ Active Shift Trackers) */}
-          <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1.5">
+          <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {cameraMode !== CameraMode.Cockpit && (
-                <div className="inline-flex items-baseline gap-1 px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-white/15 shadow-lg">
-                  <span className="font-display font-black text-base sm:text-lg tracking-wider font-mono-num tabular-nums leading-none text-white">
+                <div className="inline-flex items-baseline gap-1 px-2 py-0.5 rounded-md bg-[#070a14]/88 border border-white/12 shadow-md">
+                  <span className="font-display font-bold text-sm sm:text-base tracking-wider font-mono-num tabular-nums leading-none text-white">
                     {speedKmh < 0 ? `R ${Math.abs(speedKmh)}` : speedKmh}
                   </span>
-                  <span className="text-[10px] font-bold tracking-wider text-cyan-300 leading-none">
+                  <span className="text-[10px] font-semibold tracking-wider text-cyan-300 leading-none">
                     КМ/Ч
                   </span>
                   {playerVehicleMode === 'on_foot' && (
@@ -16820,8 +17183,8 @@ export default function App({
                 </div>
               )}
 
-              <div className="inline-flex items-center px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-amber-400/40 shadow-lg">
-                <span className="font-display font-black text-sm sm:text-base font-mono-num tabular-nums leading-none text-amber-300">
+              <div className="inline-flex items-center px-2 py-0.5 rounded-md bg-[#070a14]/88 border border-white/12 shadow-md">
+                <span className="font-mono-num tabular-nums font-semibold text-xs sm:text-sm leading-none text-amber-200">
                   {formatUsd(tuningCredits)}
                 </span>
               </div>

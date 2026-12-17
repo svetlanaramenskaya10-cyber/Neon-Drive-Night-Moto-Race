@@ -5907,15 +5907,15 @@ export interface AmbulanceSceneAnchor {
 export function getNearbyAmbulanceSceneAnchors(
   playerX: number,
   playerZ: number,
-  maxDist = 235
+  maxDist = 560
 ): AmbulanceSceneAnchor[] {
   const centerBx = Math.floor(playerX / BLOCK_PITCH);
   const centerBz = Math.floor(playerZ / BLOCK_PITCH);
   const out: AmbulanceSceneAnchor[] = [];
   const maxDistSq = maxDist * maxDist;
 
-  for (let dz = -1; dz <= 1; dz++) {
-    for (let dx = -1; dx <= 1; dx++) {
+  for (let dz = -2; dz <= 2; dz++) {
+    for (let dx = -2; dx <= 2; dx++) {
       const bx = centerBx + dx;
       const bz = centerBz + dz;
       const blockCenterX = (bx + 0.5) * BLOCK_PITCH;

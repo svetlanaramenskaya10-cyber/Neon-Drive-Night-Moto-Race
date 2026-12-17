@@ -221,6 +221,7 @@ export class CyberAudioEngine {
   private lastSoloHz = 0;
   private onTrackChangeCb: ((trackIndex: number) => void) | null = null;
 
+  private visibilityHandler: (() => void) | null = null;
   private soundEnabled = true;
   private musicEnabled = true;
   private weatherPreset: WeatherPreset = 'clear';
@@ -230,6 +231,9 @@ export class CyberAudioEngine {
   private heatLevel = 0;
   private lastGear = 1;
   private shiftDip = 0;
+
+  private readonly MUSIC_NOMINAL_GAIN = 0.52;
+  private readonly SFX_NOMINAL_GAIN = 0.62;
 
   public setOnTrackChange(cb: ((trackIndex: number) => void) | null): void {
     this.onTrackChangeCb = cb;
@@ -246,8 +250,8 @@ export class CyberAudioEngine {
     this.lastSoloHz = 0;
     if (this.musicGain && this.actx && this.musicEnabled && this.soundEnabled) {
       const now = this.actx.currentTime;
-      this.musicGain.gain.setValueAtTime(0.16, now);
-      this.musicGain.gain.setTargetAtTime(0.36, now + 0.03, 0.12);
+      this.musicGain.gain.setValueAtTime(0.24, now);
+      this.musicGain.gain.setTargetAtTime(this.MUSIC_NOMINAL_GAIN, now + 0.03, 0.12);
     }
     this.onTrackChangeCb?.(this.currentTrackIdx);
     return this.currentTrackIdx;
@@ -268,22 +272,32 @@ export class CyberAudioEngine {
       const actx = new AudioCtx();
       this.actx = actx;
 
-      const compressor = actx.createDynamicsCompressor();
-      compressor.threshold.value = -13;
-      compressor.knee.value = 16;
-      compressor.ratio.value = 5.5;
-      compressor.attack.value = 0.003;
-      compressor.release.value = 0.16;
+      // Transparent safety brickwall limiter only — prevents clipping without pumping music!
+      const masterLimiter = actx.createDynamicsCompressor();
+      masterLimiter.threshold.value = -2;
+      masterLimiter.knee.value = 4;
+      masterLimiter.ratio.value = 12;
+      masterLimiter.attack.value = 0.002;
+      masterLimiter.release.value = 0.12;
 
       const master = actx.createGain();
-      master.gain.value = this.soundEnabled ? 0.74 : 0;
-      master.connect(compressor);
-      compressor.connect(actx.destination);
+      master.gain.value = this.soundEnabled ? 0.78 : 0;
+      master.connect(masterLimiter);
+      masterLimiter.connect(actx.destination);
       this.masterGain = master;
 
+      // Dedicated isolated Music Bus (never ducked or compressed by engine/SFX)
+      const musicLimiter = actx.createDynamicsCompressor();
+      musicLimiter.threshold.value = -6;
+      musicLimiter.knee.value = 10;
+      musicLimiter.ratio.value = 2.2;
+      musicLimiter.attack.value = 0.004;
+      musicLimiter.release.value = 0.18;
+
       const music = actx.createGain();
-      music.gain.value = this.musicEnabled ? 0.36 : 0;
-      music.connect(master);
+      music.gain.value = this.musicEnabled ? this.MUSIC_NOMINAL_GAIN : 0;
+      music.connect(musicLimiter);
+      musicLimiter.connect(master);
       this.musicGain = music;
 
       // 1. Studio Stereo Ping-Pong Delay Bus (wide cross-echo for leads, arps & house stabs)
@@ -354,9 +368,18 @@ export class CyberAudioEngine {
       reverbReturn.connect(music);
       this.reverbSendGain = reverbSend;
 
+      // Dedicated SFX compressor so loud crashes/engine/wind never duck music
+      const sfxCompressor = actx.createDynamicsCompressor();
+      sfxCompressor.threshold.value = -16;
+      sfxCompressor.knee.value = 12;
+      sfxCompressor.ratio.value = 4.5;
+      sfxCompressor.attack.value = 0.004;
+      sfxCompressor.release.value = 0.18;
+
       const sfx = actx.createGain();
-      sfx.gain.value = 0.85;
-      sfx.connect(master);
+      sfx.gain.value = this.SFX_NOMINAL_GAIN;
+      sfx.connect(sfxCompressor);
+      sfxCompressor.connect(master);
       this.sfxGain = sfx;
 
       // Pink noise buffer
@@ -383,21 +406,21 @@ export class CyberAudioEngine {
       }
       this.pinkNoiseBuffer = buffer;
 
-      // 3-Oscillator Inline-4 Superbike Engine Synth
+      // Warm, restrained 3-Oscillator Engine Synth (no harsh high-Q buzz masking music)
       const osc1 = actx.createOscillator();
       const osc2 = actx.createOscillator();
       const osc3 = actx.createOscillator();
       osc1.type = 'sawtooth';
       osc2.type = 'triangle';
-      osc3.type = 'sawtooth';
+      osc3.type = 'triangle';
       osc1.frequency.value = 50;
       osc2.frequency.value = 75;
       osc3.frequency.value = 25;
 
       const engFilter = actx.createBiquadFilter();
       engFilter.type = 'lowpass';
-      engFilter.frequency.value = 340;
-      engFilter.Q.value = 3.2;
+      engFilter.frequency.value = 260;
+      engFilter.Q.value = 1.35;
 
       const engGain = actx.createGain();
       engGain.gain.value = 0.0001;
@@ -582,8 +605,25 @@ export class CyberAudioEngine {
       this.waterPanner = waterPanner;
       this.waterMasterGain = waterMasterGain;
 
-      this.musicNextTime = actx.currentTime + 0.08;
-      this.musicTimer = setInterval(() => this.scheduler(), 25);
+      this.musicNextTime = actx.currentTime + 0.05;
+      this.scheduler();
+      this.musicTimer = setInterval(() => this.scheduler(), 20);
+
+      if (typeof document !== 'undefined') {
+        const onVis = () => {
+          if (document.visibilityState === 'visible' && this.actx) {
+            if (this.actx.state === 'suspended' && this.soundEnabled) {
+              this.actx.resume().catch(() => {});
+            }
+            if (this.musicNextTime < this.actx.currentTime - 0.05) {
+              this.musicNextTime = this.actx.currentTime + 0.04;
+            }
+            this.scheduler();
+          }
+        };
+        document.addEventListener('visibilitychange', onVis);
+        this.visibilityHandler = onVis;
+      }
     } catch {
       // autoplay restriction
     }
@@ -592,14 +632,14 @@ export class CyberAudioEngine {
   public setSoundEnabled(enabled: boolean): void {
     this.soundEnabled = enabled;
     if (this.masterGain && this.actx) {
-      this.masterGain.gain.setTargetAtTime(enabled ? 0.74 : 0, this.actx.currentTime, 0.06);
+      this.masterGain.gain.setTargetAtTime(enabled ? 0.78 : 0, this.actx.currentTime, 0.06);
     }
   }
 
   public setMusicEnabled(enabled: boolean): void {
     this.musicEnabled = enabled;
     if (this.musicGain && this.actx) {
-      const target = enabled && this.soundEnabled ? 0.36 : 0;
+      const target = enabled && this.soundEnabled ? this.MUSIC_NOMINAL_GAIN : 0;
       this.musicGain.gain.setTargetAtTime(target, this.actx.currentTime, 0.12);
     }
   }
@@ -710,6 +750,10 @@ export class CyberAudioEngine {
     const limiterChop = revLimiterActive && active ? (Math.sin(now * 122) > 0.1 ? 1.0 : 0.34) : 1.0;
     const limiterPitchJitter = revLimiterActive && active ? Math.sin(now * 122) * 8.5 : 0;
 
+    // Music-priority background attenuation: keep motor gentle whenever music is playing
+    const musicActive = this.musicEnabled && this.soundEnabled;
+    const engineDuck = musicActive ? 0.65 : 1.0;
+
     if (
       this.engineOsc1 &&
       this.engineOsc2 &&
@@ -719,46 +763,46 @@ export class CyberAudioEngine {
     ) {
       let baseHz =
         absSpeed < 1.5
-          ? 38 + Math.sin(now * 9) * 1.2
-          : 42 + gear * 8.5 + rpmNormalized * 142 + limiterPitchJitter;
+          ? 38 + Math.sin(now * 9) * 1.1
+          : 42 + gear * 8.5 + rpmNormalized * 136 + limiterPitchJitter;
       let filterHz =
         isBoosting || revLimiterActive
-          ? 680 + rpmNormalized * 2450
-          : 280 + rpmNormalized * 1850;
+          ? 340 + rpmNormalized * 1120
+          : 175 + rpmNormalized * 920;
       let baseEngGain =
-        absSpeed < 1.5 ? 0.015 : (0.022 + Math.min(1, ratio) * 0.066) * limiterChop;
+        absSpeed < 1.5 ? 0.0045 : (0.009 + Math.min(1, ratio) * 0.028) * limiterChop;
 
       if (soundProfile === 'moped_2stroke') {
-        baseHz = absSpeed < 1.5 ? 46 + Math.sin(now * 15) * 2.5 : 64 + Math.min(1, ratio) * 115;
-        filterHz = 520 + Math.min(1, ratio) * 1350;
-        baseEngGain = absSpeed < 1.5 ? 0.011 : 0.018 + Math.min(1, ratio) * 0.036;
+        baseHz = absSpeed < 1.5 ? 46 + Math.sin(now * 15) * 2.2 : 62 + Math.min(1, ratio) * 105;
+        filterHz = 280 + Math.min(1, ratio) * 680;
+        baseEngGain = absSpeed < 1.5 ? 0.004 : 0.007 + Math.min(1, ratio) * 0.017;
       } else if (soundProfile === 'quad_atv') {
-        baseHz = absSpeed < 1.5 ? 29 + Math.sin(now * 7) * 1.4 : 34 + Math.min(1, ratio) * 76;
-        filterHz = 220 + Math.min(1, ratio) * 980;
-        baseEngGain = absSpeed < 1.5 ? 0.018 : 0.026 + Math.min(1, ratio) * 0.055;
+        baseHz = absSpeed < 1.5 ? 29 + Math.sin(now * 7) * 1.2 : 34 + Math.min(1, ratio) * 72;
+        filterHz = 160 + Math.min(1, ratio) * 560;
+        baseEngGain = absSpeed < 1.5 ? 0.0055 : 0.01 + Math.min(1, ratio) * 0.024;
       } else if (soundProfile === 'escooter_ev') {
-        baseHz = absSpeed < 1.5 ? 120 : 185 + Math.min(1, ratio) * 420;
-        filterHz = 450 + Math.min(1, ratio) * 900;
-        baseEngGain = absSpeed < 1.5 ? 0.0001 : 0.008 + Math.min(1, ratio) * 0.022;
+        baseHz = absSpeed < 1.5 ? 120 : 180 + Math.min(1, ratio) * 380;
+        filterHz = 320 + Math.min(1, ratio) * 620;
+        baseEngGain = absSpeed < 1.5 ? 0.0001 : 0.004 + Math.min(1, ratio) * 0.01;
       } else if (soundProfile === 'skateboard_street') {
         // Silent motor — urethane wheel vibration only when rolling on asphalt
-        baseHz = 68 + Math.min(1, ratio) * 58 + Math.sin(now * 44) * 3;
-        filterHz = isAirborne ? 140 : 280 + Math.min(1, ratio) * 480;
-        baseEngGain = !isAirborne && absSpeed > 2 ? 0.006 + Math.min(1, ratio) * 0.018 : 0.0001;
+        baseHz = 68 + Math.min(1, ratio) * 54 + Math.sin(now * 44) * 2.5;
+        filterHz = isAirborne ? 130 : 220 + Math.min(1, ratio) * 380;
+        baseEngGain = !isAirborne && absSpeed > 2 ? 0.003 + Math.min(1, ratio) * 0.009 : 0.0001;
       }
 
-      this.engineOsc1.frequency.setTargetAtTime(baseHz, now, 0.035);
+      this.engineOsc1.frequency.setTargetAtTime(baseHz, now, 0.045);
       this.engineOsc2.frequency.setTargetAtTime(
         soundProfile === 'escooter_ev' ? baseHz * 2.0 : baseHz * 1.498,
         now,
-        0.035
+        0.045
       );
-      this.engineOsc3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.035);
-      this.engineFilter.frequency.setTargetAtTime(filterHz, now, 0.045);
+      this.engineOsc3.frequency.setTargetAtTime(baseHz * 0.5, now, 0.045);
+      this.engineFilter.frequency.setTargetAtTime(filterHz, now, 0.055);
       this.engineGain.gain.setTargetAtTime(
-        active && engineRunning ? baseEngGain : 0.0001,
+        active && engineRunning ? Math.max(0.0001, baseEngGain * engineDuck) : 0.0001,
         now,
-        revLimiterActive ? 0.015 : 0.09
+        revLimiterActive ? 0.015 : 0.1
       );
     }
 
@@ -766,7 +810,7 @@ export class CyberAudioEngine {
       const airWind = isAirborne ? 1.35 : 1.0;
       const windVol =
         active && engineRunning
-          ? Math.min(1, ratio) * Math.min(1, ratio) * 0.15 * airWind
+          ? Math.min(1, ratio) * Math.min(1, ratio) * 0.095 * airWind * engineDuck
           : 0.0001;
       this.windGain.gain.setTargetAtTime(windVol, now, 0.12);
     }
@@ -775,10 +819,10 @@ export class CyberAudioEngine {
     if (this.rainGain && this.rainFilter) {
       let targetRain = 0.0001;
       if (active && this.weatherPreset === 'rain') {
-        targetRain = 0.065 + Math.min(1, ratio) * 0.065;
+        targetRain = (0.048 + Math.min(1, ratio) * 0.048) * engineDuck;
         this.rainFilter.frequency.setTargetAtTime(1450 + Math.min(900, absSpeed * 4), now, 0.12);
       } else if (active && this.weatherPreset === 'wet') {
-        targetRain = 0.004 + Math.min(1, ratio) * 0.048;
+        targetRain = (0.003 + Math.min(1, ratio) * 0.036) * engineDuck;
         this.rainFilter.frequency.setTargetAtTime(980 + Math.min(850, absSpeed * 3.6), now, 0.12);
       }
       this.rainGain.gain.setTargetAtTime(targetRain, now, 0.18);
@@ -786,7 +830,7 @@ export class CyberAudioEngine {
 
     if (this.nitroJetGain && this.nitroJetFilter) {
       this.nitroJetGain.gain.setTargetAtTime(
-        active && engineRunning && isBoosting ? 0.2 : 0.0001,
+        active && engineRunning && isBoosting ? 0.13 * engineDuck : 0.0001,
         now,
         isBoosting ? 0.04 : 0.12
       );
@@ -800,6 +844,9 @@ export class CyberAudioEngine {
     if (!active && this.waterMasterGain) {
       this.waterMasterGain.gain.setTargetAtTime(0.0001, now, 0.12);
     }
+
+    // Frame-level scheduler assist ensures 380ms hardware lookahead stays full even if setInterval jitters
+    this.scheduler();
   }
 
   public updateFountainAmbience(active: boolean, proximity01: number, pan = 0): void {
@@ -828,12 +875,26 @@ export class CyberAudioEngine {
 
   private scheduler(): void {
     if (!this.actx || !this.musicGain || !this.sfxGain) return;
+    if (this.actx.state === 'suspended' && this.soundEnabled && this.musicEnabled) {
+      this.actx.resume().catch(() => {});
+      return;
+    }
+
+    const now = this.actx.currentTime;
+    // If main thread paused or context resumed after idle, snap cursor cleanly instead of bunching notes
+    if (this.musicNextTime < now - 0.04) {
+      this.musicNextTime = now + 0.03;
+    }
+
     const track = RADIO_TRACKS[this.currentTrackIdx];
     const baseBpm = track.bpm;
     const bpm = this.isBoosting ? baseBpm + 5 : baseBpm;
     const stepDur = 60 / bpm / 4;
 
-    while (this.musicNextTime < this.actx.currentTime + 0.12) {
+    // Wide 380ms Web Audio hardware lookahead prevents any audible stutter during heavy frames
+    let guard = 0;
+    while (this.musicNextTime < now + 0.38 && guard < 12) {
+      guard++;
       if (this.musicEnabled && this.soundEnabled) {
         this.scheduleStep(
           this.currentTrackIdx,
@@ -2995,6 +3056,10 @@ export class CyberAudioEngine {
 
   public dispose(): void {
     if (this.musicTimer) clearInterval(this.musicTimer);
+    if (this.visibilityHandler && typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', this.visibilityHandler);
+      this.visibilityHandler = null;
+    }
     try {
       this.engineOsc1?.stop();
       this.engineOsc2?.stop();

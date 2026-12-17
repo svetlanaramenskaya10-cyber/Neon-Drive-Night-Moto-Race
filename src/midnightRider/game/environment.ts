@@ -83,7 +83,8 @@ export interface EnvironmentRig {
     leanAngle: number,
     pitchPlusWheelie: number,
     highBeam: boolean,
-    groundY?: number
+    groundY?: number,
+    forwardOffset?: number
   ) => void;
   addSkidMark: (
     worldX: number,
@@ -765,7 +766,7 @@ export function buildNightCityEnvironment(
       map: roadTexture,
       emissiveMap: roadEmissiveTex,
       emissive: 0xffffff,
-      emissiveIntensity: 0.34,
+      emissiveIntensity: 0.22,
       roughness: 0.78,
       metalness: 0.08,
     })
@@ -863,7 +864,7 @@ export function buildNightCityEnvironment(
     maxLife: 0.4,
   }));
 
-  bikeHeadlight = new THREE.SpotLight(0xeef6ff, 11.5, 52, 0.58, 0.96, 1.65);
+  bikeHeadlight = new THREE.SpotLight(0xf8fafc, 4.4, 52, 0.56, 1.0, 2.0);
   bikeHeadlight.position.set(5.5, 0.92, -48);
   bikeHeadlight.target.position.set(5.5, 0.1, -82);
   highwayGroup.add(bikeHeadlight);
@@ -1146,12 +1147,13 @@ export function buildNightCityEnvironment(
   applyWorldBoxTopUvs(interCornerPlazaGeo);
   const tactilePlateGeo = track(new THREE.BoxGeometry(3.4, 0.024, 0.92));
 
-  // Glossy metallic grooved steel material for flush avenue tramway rails & overhead contact wire
+  // Matte dark steel material for flush avenue tramway rails & overhead contact wire (no harsh road glare)
   const tramSteelMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      roughness: 0.24,
-      metalness: 0.88,
+      color: 0x475163,
+      roughness: 0.9,
+      metalness: 0.16,
+      envMapIntensity: 0.18,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -2,
@@ -1497,9 +1499,9 @@ export function buildNightCityEnvironment(
     const lctx = lampPoolCanvas.getContext('2d')!;
     lctx.clearRect(0, 0, 128, 128);
     const lg = lctx.createRadialGradient(64, 64, 4, 64, 64, 62);
-    lg.addColorStop(0.0, 'rgba(255, 224, 150, 0.68)');
-    lg.addColorStop(0.38, 'rgba(251, 191, 36, 0.30)');
-    lg.addColorStop(0.74, 'rgba(245, 158, 11, 0.09)');
+    lg.addColorStop(0.0, 'rgba(255, 224, 155, 0.36)');
+    lg.addColorStop(0.38, 'rgba(251, 191, 36, 0.16)');
+    lg.addColorStop(0.74, 'rgba(245, 158, 11, 0.05)');
     lg.addColorStop(1.0, 'rgba(245, 158, 11, 0.0)');
     lctx.fillStyle = lg;
     lctx.fillRect(0, 0, 128, 128);
@@ -1510,8 +1512,8 @@ export function buildNightCityEnvironment(
     new THREE.MeshBasicMaterial({
       map: lampPoolTex,
       transparent: true,
-      opacity: 0.21,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.22,
+      blending: THREE.NormalBlending,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -3242,8 +3244,8 @@ export function buildNightCityEnvironment(
     inUse: boolean;
   }
 
-  const MAX_VENUE_GARAGE_CARS = 26;
-  const VENUE_CAR_LOD_DIST_SQ = 168 * 168;
+  const MAX_VENUE_GARAGE_CARS = 48;
+  const VENUE_CAR_LOD_DIST_SQ = 550 * 550;
   const venueGarageCarPool: PooledVenueGarageCar[] = [];
   let venueWarmupRosterCursor = 0;
   let cachedNeighborhoodVenueCars: VenueParkedCarPlacement[] = [];
@@ -3282,8 +3284,8 @@ export function buildNightCityEnvironment(
     new THREE.MeshBasicMaterial({
       color: 0xdff9ff,
       transparent: true,
-      opacity: 0.34,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.24,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     })
   );
@@ -3586,7 +3588,8 @@ export function buildNightCityEnvironment(
     leanAngle: number,
     pitchPlusWheelie: number,
     highBeam: boolean,
-    groundY = 0
+    groundY = 0,
+    forwardOffset = 0.85
   ) => {
     if (!highwayBaseBuilt) return;
     const fwdX = -Math.sin(headingYaw);
@@ -3595,15 +3598,20 @@ export function buildNightCityEnvironment(
     const rightZ = -Math.sin(headingYaw);
 
     const lampY = 0.92 + groundY;
-    bikeHeadlight.position.set(worldX + fwdX * 0.85, lampY, worldZ + fwdZ * 0.85);
-    bikeHeadlight.intensity = highBeam ? 24 : 11.5;
-    bikeHeadlight.distance = highBeam ? 96 : 52;
-    bikeHeadlight.angle = highBeam ? 0.66 : 0.58;
+    bikeHeadlight.position.set(
+      worldX + fwdX * forwardOffset,
+      lampY,
+      worldZ + fwdZ * forwardOffset
+    );
+    bikeHeadlight.intensity = highBeam ? 7.2 : 4.4;
+    bikeHeadlight.distance = highBeam ? 76 : 48;
+    bikeHeadlight.angle = highBeam ? 0.62 : 0.56;
+    bikeHeadlight.penumbra = 1.0;
 
-    const aimDist = highBeam ? 70 : 36;
+    const aimDist = (highBeam ? 64 : 36) + forwardOffset;
     const aimY = Math.max(
-      -0.5,
-      lampY + Math.tan(pitchPlusWheelie - (highBeam ? 0.018 : 0.055)) * aimDist
+      -0.4,
+      lampY + Math.tan(pitchPlusWheelie - (highBeam ? 0.018 : 0.048)) * aimDist
     );
     const leanShift = -leanAngle * (highBeam ? 6.5 : 3.2);
     bikeHeadlight.target.position.set(
@@ -3705,17 +3713,17 @@ export function buildNightCityEnvironment(
       const isWetSurface = preset === 'wet' || preset === 'rain';
       const activeEnv = envReflectionsEnabled ? studioEnvTex : null;
       roadMat.roughnessMap = isWetSurface ? puddleRoughnessTex : null;
-      roadMat.roughness = isWetSurface ? 0.42 : 0.78;
-      roadMat.metalness = isWetSurface ? 0.34 : 0.08;
+      roadMat.roughness = isWetSurface ? 0.46 : 0.80;
+      roadMat.metalness = isWetSurface ? 0.28 : 0.06;
       roadMat.envMap = isWetSurface ? activeEnv : null;
-      roadMat.envMapIntensity = isWetSurface ? 1.45 : 0.20;
+      roadMat.envMapIntensity = isWetSurface ? 0.78 : 0.16;
       roadMat.needsUpdate = true;
 
       intersectionAsphaltMat.roughnessMap = isWetSurface ? puddleRoughnessTex : null;
-      intersectionAsphaltMat.roughness = isWetSurface ? 0.44 : 0.80;
-      intersectionAsphaltMat.metalness = isWetSurface ? 0.32 : 0.06;
+      intersectionAsphaltMat.roughness = isWetSurface ? 0.48 : 0.82;
+      intersectionAsphaltMat.metalness = isWetSurface ? 0.26 : 0.05;
       intersectionAsphaltMat.envMap = isWetSurface ? activeEnv : null;
-      intersectionAsphaltMat.envMapIntensity = isWetSurface ? 1.35 : 0.18;
+      intersectionAsphaltMat.envMapIntensity = isWetSurface ? 0.72 : 0.14;
       intersectionAsphaltMat.needsUpdate = true;
 
       if (smokeMat) {
@@ -3725,21 +3733,21 @@ export function buildNightCityEnvironment(
 
       if (roadGridBuilt) {
         if (lampPoolMat) {
-          lampPoolMat.opacity = preset === 'sunset' ? 0.14 : isWetSurface ? 0.30 : 0.21;
+          lampPoolMat.opacity = preset === 'sunset' ? 0.15 : isWetSurface ? 0.28 : 0.22;
         }
         if (blockPavingMat) {
-          blockPavingMat.roughness = isWetSurface ? 0.46 : 0.82;
-          blockPavingMat.metalness = isWetSurface ? 0.26 : 0.08;
+          blockPavingMat.roughness = isWetSurface ? 0.50 : 0.82;
+          blockPavingMat.metalness = isWetSurface ? 0.22 : 0.06;
           blockPavingMat.envMap = isWetSurface ? activeEnv : null;
-          blockPavingMat.envMapIntensity = isWetSurface ? 1.1 : 0.16;
+          blockPavingMat.envMapIntensity = isWetSurface ? 0.68 : 0.14;
           blockPavingMat.needsUpdate = true;
         }
       }
       if (buildingMaterialsBuilt && parkingAsphaltMat) {
-        parkingAsphaltMat.roughness = isWetSurface ? 0.24 : 0.72;
-        parkingAsphaltMat.metalness = isWetSurface ? 0.44 : 0.14;
+        parkingAsphaltMat.roughness = isWetSurface ? 0.30 : 0.74;
+        parkingAsphaltMat.metalness = isWetSurface ? 0.36 : 0.10;
         parkingAsphaltMat.envMap = isWetSurface ? activeEnv : null;
-        parkingAsphaltMat.envMapIntensity = isWetSurface ? 1.52 : 0.24;
+        parkingAsphaltMat.envMapIntensity = isWetSurface ? 0.80 : 0.18;
         parkingAsphaltMat.needsUpdate = true;
       }
     }

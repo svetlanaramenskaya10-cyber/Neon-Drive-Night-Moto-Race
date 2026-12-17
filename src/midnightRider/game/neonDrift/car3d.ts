@@ -1315,11 +1315,11 @@ function getHeadlightBeamMaterial(): THREE.MeshBasicMaterial {
     const ctx = canvas.getContext('2d')!;
     ctx.clearRect(0, 0, 256, 256);
 
-    // Physically natural soft elliptical asphalt illumination pool (zero sharp artificial cones!)
+    // Physically natural soft elliptical asphalt illumination pool (zero sharp artificial cones or additive blowout!)
     const grad = ctx.createRadialGradient(128, 86, 8, 128, 128, 118);
-    grad.addColorStop(0.0, 'rgba(240, 249, 255, 0.36)');
-    grad.addColorStop(0.35, 'rgba(204, 235, 255, 0.18)');
-    grad.addColorStop(0.72, 'rgba(148, 210, 252, 0.05)');
+    grad.addColorStop(0.0, 'rgba(226, 240, 255, 0.16)');
+    grad.addColorStop(0.35, 'rgba(186, 220, 250, 0.08)');
+    grad.addColorStop(0.72, 'rgba(148, 210, 252, 0.02)');
     grad.addColorStop(1.0, 'rgba(148, 210, 252, 0.0)');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, 256, 256);
@@ -1330,25 +1330,25 @@ function getHeadlightBeamMaterial(): THREE.MeshBasicMaterial {
     return new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
-      opacity: 0.52,
+      opacity: 0.34,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
   });
 }
 
 function getTaillightGlowMaterial(): THREE.MeshBasicMaterial {
-  return cachedMat('car_taillight_glow_mat_v2', () => {
+  return cachedMat('car_taillight_glow_mat_v3', () => {
     const canvas = document.createElement('canvas');
     canvas.width = 128;
     canvas.height = 128;
     const ctx = canvas.getContext('2d')!;
     const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 60);
-    grad.addColorStop(0.0, 'rgba(255, 30, 39, 0.56)');
-    grad.addColorStop(0.45, 'rgba(220, 38, 38, 0.25)');
+    grad.addColorStop(0.0, 'rgba(239, 68, 68, 0.34)');
+    grad.addColorStop(0.45, 'rgba(220, 38, 38, 0.14)');
     grad.addColorStop(1.0, 'rgba(220, 38, 38, 0.0)');
     ctx.fillStyle = grad;
     ctx.beginPath();
@@ -1360,11 +1360,12 @@ function getTaillightGlowMaterial(): THREE.MeshBasicMaterial {
     return new THREE.MeshBasicMaterial({
       map: tex,
       transparent: true,
+      opacity: 0.56,
       depthWrite: false,
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -2,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
     });
   });
 }
@@ -1983,27 +1984,27 @@ export function createCar3D(
   const normBodyHex = bodyColorHex.toLowerCase();
   const isGoldChrome = normBodyHex === '#eab308' || normBodyHex === '#f59e0b';
 
-  // Night-city balanced automotive clearcoat (crisp highlights, rich color, zero overexposure!)
-  const bodyMat = cachedMat(`body_pbr_night_${normBodyHex}`, () => {
+  // Soft balanced automotive clearcoat (rich saturated color, zero white glare blowout!)
+  const bodyMat = cachedMat(`body_pbr_night_v2_${normBodyHex}`, () => {
     const baseCol = new THREE.Color(normBodyHex);
     const lum = baseCol.r * 0.299 + baseCol.g * 0.587 + baseCol.b * 0.114;
-    if (lum > 0.65) {
-      baseCol.multiplyScalar(0.76);
+    if (lum > 0.60) {
+      baseCol.multiplyScalar(0.70);
     }
-    const sheenCol = baseCol.clone().lerp(new THREE.Color(0xffffff), 0.14);
+    const sheenCol = baseCol.clone().lerp(new THREE.Color(0xffffff), 0.10);
     return new THREE.MeshPhysicalMaterial({
       color: baseCol,
       roughnessMap: getMetallicFlakeRoughnessTexture(),
-      metalness: isGoldChrome ? 0.84 : 0.56,
-      roughness: isGoldChrome ? 0.18 : 0.22,
-      clearcoat: 0.86,
-      clearcoatRoughness: 0.14,
-      sheen: 0.12,
+      metalness: isGoldChrome ? 0.78 : 0.48,
+      roughness: isGoldChrome ? 0.22 : 0.28,
+      clearcoat: 0.56,
+      clearcoatRoughness: 0.20,
+      sheen: 0.08,
       sheenColor: sheenCol,
-      sheenRoughness: 0.34,
-      ior: 1.5,
-      reflectivity: 0.78,
-      envMapIntensity: 0.82,
+      sheenRoughness: 0.42,
+      ior: 1.48,
+      reflectivity: 0.62,
+      envMapIntensity: 0.62,
     });
   });
 
@@ -3678,8 +3679,8 @@ export function createCar3D(
     sirenGroundPoolMat = new THREE.MeshBasicMaterial({
       color: 0xef4444,
       transparent: true,
-      opacity: 0.07,
-      blending: THREE.AdditiveBlending,
+      opacity: 0.08,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     });
     const sirenPoolMesh = new THREE.Mesh(sirenPoolGeo, sirenGroundPoolMat);
@@ -4428,12 +4429,14 @@ export function createCar3D(
         clearcoat: 0.95,
       })
     );
-    const whiteCapMat = cachedMat('shared_gazelle_high_roof', () =>
+    const whiteCapMat = cachedMat('shared_gazelle_high_roof_v2', () =>
       new THREE.MeshPhysicalMaterial({
-        color: 0xf8fafc,
-        metalness: 0.25,
-        roughness: 0.2,
-        clearcoat: 0.92,
+        color: 0xd4dce6,
+        metalness: 0.10,
+        roughness: 0.44,
+        clearcoat: 0.34,
+        clearcoatRoughness: 0.32,
+        envMapIntensity: 0.48,
       })
     );
 
@@ -7598,7 +7601,7 @@ export function createCar3D(
       car.add(motoBeamMesh);
 
       if (enableLights) {
-        const motoRoadLight = new THREE.PointLight(0xe0f2fe, 2.4, 24, 1.4);
+        const motoRoadLight = new THREE.PointLight(0xf1f5f9, 0.75, 18, 2.0);
         motoRoadLight.position.set(0, 0.95, collisionHalfLength + 3.2);
         car.add(motoRoadLight);
       }
@@ -7641,7 +7644,7 @@ export function createCar3D(
       car.add(beamMesh);
 
       if (enableLights) {
-        const roadHeadlight = new THREE.PointLight(0xe0f2fe, 2.6, 26, 1.45);
+        const roadHeadlight = new THREE.PointLight(0xf1f5f9, 0.85, 20, 2.0);
         roadHeadlight.position.set(0, 1.05, collisionHalfLength + 3.8);
         car.add(roadHeadlight);
       }
@@ -7681,12 +7684,12 @@ export function createCar3D(
     g.rotateX(-Math.PI / 2);
     return g;
   });
-  const reversePoolMat = cachedMat('shared_reverse_asphalt_pool_mat', () =>
+  const reversePoolMat = cachedMat('shared_reverse_asphalt_pool_mat_v2', () =>
     new THREE.MeshBasicMaterial({
-      color: 0xf1f5f9,
+      color: 0xe2e8f0,
       transparent: true,
       opacity: 0.14,
-      blending: THREE.AdditiveBlending,
+      blending: THREE.NormalBlending,
       depthWrite: false,
     })
   );

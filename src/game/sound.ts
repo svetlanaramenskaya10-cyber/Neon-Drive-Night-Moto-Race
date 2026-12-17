@@ -30,6 +30,7 @@ class SoundEngine {
   private musicEnabled = true;
   private musicInterval: number | null = null;
   private musicStep = 0;
+  private musicNextTime = 0;
   private running = false;
 
   constructor() {
@@ -145,54 +146,73 @@ class SoundEngine {
     return this.musicEnabled;
   }
 
-  startMusicLoop() {
-    if (this.muted || !this.musicEnabled || this.musicInterval !== null) return;
-    const bassNotes = [
-      55, 55, 110, 55, 65.41, 65.41, 130.81, 65.41,
-      73.42, 73.42, 146.83, 73.42, 61.74, 61.74, 123.47, 82.41,
-    ];
-    const arpNotes = [
-      440, 523.25, 659.25, 880, 392, 523.25, 659.25, 783.99,
-      349.23, 440, 587.33, 698.46, 329.63, 493.88, 659.25, 783.99,
-    ];
+  private static readonly MUSIC_BASS_NOTES = [
+    55, 55, 110, 55, 65.41, 65.41, 130.81, 65.41,
+    73.42, 73.42, 146.83, 73.42, 61.74, 61.74, 123.47, 82.41,
+  ];
+  private static readonly MUSIC_ARP_NOTES = [
+    440, 523.25, 659.25, 880, 392, 523.25, 659.25, 783.99,
+    349.23, 440, 587.33, 698.46, 329.63, 493.88, 659.25, 783.99,
+  ];
 
-    this.musicInterval = window.setInterval(() => {
-      if (this.muted || !this.musicEnabled) return;
-      const ctx = this.ensureContext();
-      if (!ctx) return;
+  private scheduleMusic(): void {
+    if (this.muted || !this.musicEnabled) return;
+    const ctx = this.ensureContext();
+    if (!ctx || ctx.state === 'suspended') return;
 
+    const now = ctx.currentTime;
+    if (this.musicNextTime < now - 0.04) {
+      this.musicNextTime = now + 0.03;
+    }
+
+    const stepDur = 0.145;
+    let guard = 0;
+    while (this.musicNextTime < now + 0.38 && guard < 12) {
+      guard++;
+      const t = this.musicNextTime;
       const step = this.musicStep % 16;
       this.musicStep++;
-      const now = ctx.currentTime;
 
       const bOsc = ctx.createOscillator();
       const bGain = ctx.createGain();
       const bFilter = ctx.createBiquadFilter();
       bOsc.type = 'sawtooth';
-      bOsc.frequency.setValueAtTime(bassNotes[step], now);
+      bOsc.frequency.setValueAtTime(SoundEngine.MUSIC_BASS_NOTES[step], t);
       bFilter.type = 'lowpass';
-      bFilter.frequency.setValueAtTime(340, now);
-      bGain.gain.setValueAtTime(0.028, now);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      bFilter.frequency.setValueAtTime(360, t);
+      bGain.gain.setValueAtTime(0.036, t);
+      bGain.gain.exponentialRampToValueAtTime(0.001, t + 0.14);
       bOsc.connect(bFilter);
       bFilter.connect(bGain);
       bGain.connect(ctx.destination);
-      bOsc.start(now);
-      bOsc.stop(now + 0.145);
+      bOsc.start(t);
+      bOsc.stop(t + 0.145);
 
       if (step % 2 === 0) {
         const aOsc = ctx.createOscillator();
         const aGain = ctx.createGain();
         aOsc.type = 'triangle';
-        aOsc.frequency.setValueAtTime(arpNotes[step], now);
-        aGain.gain.setValueAtTime(0.015, now);
-        aGain.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+        aOsc.frequency.setValueAtTime(SoundEngine.MUSIC_ARP_NOTES[step], t);
+        aGain.gain.setValueAtTime(0.022, t);
+        aGain.gain.exponentialRampToValueAtTime(0.001, t + 0.18);
         aOsc.connect(aGain);
         aGain.connect(ctx.destination);
-        aOsc.start(now);
-        aOsc.stop(now + 0.19);
+        aOsc.start(t);
+        aOsc.stop(t + 0.19);
       }
-    }, 145);
+
+      this.musicNextTime += stepDur;
+    }
+  }
+
+  startMusicLoop() {
+    if (this.muted || !this.musicEnabled || this.musicInterval !== null) return;
+    const ctx = this.ensureContext();
+    if (ctx) {
+      this.musicNextTime = ctx.currentTime + 0.04;
+      this.scheduleMusic();
+    }
+    this.musicInterval = window.setInterval(() => this.scheduleMusic(), 25);
   }
 
   stopMusicLoop() {
@@ -200,6 +220,7 @@ class SoundEngine {
       clearInterval(this.musicInterval);
       this.musicInterval = null;
     }
+    this.musicNextTime = 0;
   }
 
   startEngineLoop() {
@@ -210,12 +231,12 @@ class SoundEngine {
     try {
       const pinkNoise = this.getPinkNoiseBuffer(ctx);
 
-      // Luxury V12/W16 Multi-Harmonic Engine Core with Warm Tube Saturation
+      // Luxury V12/W16 Multi-Harmonic Engine Core (softened so music remains clear & prioritized)
       const osc1 = ctx.createOscillator();
       const osc2 = ctx.createOscillator();
       const subOsc = ctx.createOscillator();
       osc1.type = 'sawtooth';
-      osc2.type = 'sawtooth';
+      osc2.type = 'triangle';
       subOsc.type = 'triangle';
       osc1.frequency.value = 55;
       osc2.frequency.value = 82.5; // 5th harmonic for V12 growl
@@ -226,11 +247,11 @@ class SoundEngine {
 
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.value = 280;
-      filter.Q.value = 1.6;
+      filter.frequency.value = 240;
+      filter.Q.value = 1.2;
 
       const gain = ctx.createGain();
-      gain.gain.value = 0.028;
+      gain.gain.value = this.musicEnabled ? 0.014 : 0.022;
 
       osc1.connect(shaper);
       osc2.connect(shaper);
@@ -357,23 +378,24 @@ class SoundEngine {
       this.engineSubOsc.frequency.setTargetAtTime(clampedFreq * 0.5, now, 0.05);
     }
     if (this.engineFilter) {
-      // Open up the V12 exhaust filter when Nitro is engaged for a deep, throaty luxury roar!
+      // Restrained exhaust filter keeps motor warm without crowding music melodies
       const targetCutoff = nitroActive
-        ? 680 + Math.min(500, speedKmh * 2.2)
-        : 240 + Math.min(280, speedKmh * 1.4);
+        ? 520 + Math.min(380, speedKmh * 1.8)
+        : 200 + Math.min(220, speedKmh * 1.1);
       this.engineFilter.frequency.setTargetAtTime(targetCutoff, now, 0.06);
     }
+    const musicDuck = this.musicEnabled ? 0.58 : 1.0;
     this.engineGain.gain.setTargetAtTime(
-      nitroActive ? 0.044 : 0.026,
+      (nitroActive ? 0.032 : 0.021) * musicDuck,
       now,
       0.06
     );
-    this.driftGain.gain.setTargetAtTime(drifting ? 0.028 : 0, now, 0.06);
+    this.driftGain.gain.setTargetAtTime(drifting ? 0.022 * musicDuck : 0, now, 0.06);
 
     // Continuous Luxury NFS N2O Jet Thrust & Sub-Bass Afterburner
     if (this.nitroJetGain && this.nitroJetBandpass && this.nitroJetLowpass) {
       this.nitroJetGain.gain.setTargetAtTime(
-        nitroActive ? 0.14 : 0,
+        nitroActive ? 0.1 * musicDuck : 0,
         now,
         nitroActive ? 0.04 : 0.12
       );
@@ -391,7 +413,7 @@ class SoundEngine {
 
     if (this.nitroSubGain && this.nitroSubFilter) {
       this.nitroSubGain.gain.setTargetAtTime(
-        nitroActive ? 0.18 : 0,
+        nitroActive ? 0.13 * musicDuck : 0,
         now,
         nitroActive ? 0.035 : 0.1
       );
@@ -407,6 +429,7 @@ class SoundEngine {
       this.playBlowOffValve();
     }
     this.wasNitroActive = nitroActive;
+    this.scheduleMusic();
   }
 
   stopEngineLoop() {
