@@ -28,6 +28,10 @@ import {
   buildWearableBagRig,
   FootShoeRig,
 } from './wearables3d';
+import {
+  CharacterLabTuning,
+  LAB_BASE_CHARACTER,
+} from './lab/labTypesAndDefaults';
 
 const clamp = (v: number, min: number, max: number) =>
   v < min ? min : v > max ? max : v;
@@ -49,6 +53,7 @@ export interface PlayerCharacterRig {
   setMirrorReflectionPass: (active: boolean) => void;
   setAppearance: (cfg: PlayerAppearanceConfig) => void;
   setBagCarried: (carried: boolean) => void;
+  applyTuning: (tuning: CharacterLabTuning | null) => void;
   updateLocomotion: (params: {
     worldX: number;
     groundY: number;
@@ -2068,11 +2073,15 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       .applyQuaternion(_invClavQ);
 
     // Expressive outward-rear elbow pole keeps rounder x1.5 biceps & elbows free of torso
+    const poleAdd = activeCharTuning.palms.elbowOutwardPole - LAB_BASE_CHARACTER.palms.elbowOutwardPole;
     _elbowPoleClav.set(
-      s * (0.37 + gait01 * 0.06 + run01 * 0.08 + crouch01 * 0.05 + air01 * 0.11),
+      s * (0.37 + poleAdd + gait01 * 0.06 + run01 * 0.08 + crouch01 * 0.05 + air01 * 0.11),
       -0.19 + air01 * 0.10,
       -0.90 + run01 * 0.06
     );
+
+    const effUpperArmLen = activeCharTuning.ik.upperArmLen * activeCharTuning.grip.armLengthMul;
+    const effForearmLen = activeCharTuning.ik.forearmLen * activeCharTuning.grip.armLengthMul;
 
     solveTwoBoneIK(
       arm.upperArmGroup,
@@ -2080,8 +2089,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       _handTargetClav,
       _elbowPoleClav,
       -1,
-      UPPER_ARM_LEN,
-      FOREARM_LEN,
+      effUpperArmLen,
+      effForearmLen,
       clamp(dynamicMinBendRad, 0.14, 1.92),
       2.24
     );
@@ -2096,8 +2105,29 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     );
   };
 
+  let activeCharTuning: CharacterLabTuning = LAB_BASE_CHARACTER;
   let smoothCrouch01 = 0;
   let smoothAir01 = 0;
+
+  const applyTuning = (tuningInput: CharacterLabTuning | null) => {
+    const t = tuningInput ?? LAB_BASE_CHARACTER;
+    activeCharTuning = t;
+    characterCore.scale.setScalar(t.framing.rootScale);
+    helmetGroup.scale.setScalar(t.framing.headScale);
+    spineLumbarGroup.scale.set(
+      t.framing.torsoScaleXYZ[0],
+      t.framing.torsoScaleXYZ[1],
+      t.framing.torsoScaleXYZ[2]
+    );
+    for (const arm of armRigs) {
+      arm.clavicleGroup.position.x =
+        arm.shoulderBaseInThorax.x * t.grip.shoulderWidthMul;
+      arm.handGroup.scale.setScalar(t.grip.handScaleMul);
+    }
+    for (const leg of legRigs) {
+      leg.footGroup.scale.setScalar(t.grip.footSizeMul);
+    }
+  };
 
   const applyLegIK = (
     leg: CharLegRig,
@@ -2424,12 +2454,16 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     // Progressive unhurried swagger walk -> brisk jog -> athletic sprint stride length & knee lift
     const strideReachScale = smoothGait01;
     const walkToJogStride = THREE.MathUtils.lerp(0.80, 0.98, smoothJog01);
-    const rawStrideLen = THREE.MathUtils.lerp(walkToJogStride, 1.24, smoothRun01) * strideReachScale;
+    const rawStrideLen =
+      THREE.MathUtils.lerp(walkToJogStride, 1.24, smoothRun01) *
+      strideReachScale *
+      activeCharTuning.anim.strideLenMul;
     const strideLen = THREE.MathUtils.lerp(rawStrideLen, rawStrideLen * 0.64, smoothCrouch01);
     const walkToJogLift = THREE.MathUtils.lerp(0.074, 0.165, smoothJog01);
     const liftHeight =
       THREE.MathUtils.lerp(walkToJogLift, 0.285, smoothRun01) *
       smoothGait01 *
+      activeCharTuning.anim.strideLiftMul *
       (1 - smoothCrouch01 * 0.28);
 
     const gaitMorph01 = Math.max(smoothJog01 * 0.55, smoothRun01);
@@ -2458,7 +2492,8 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
 
     const phaseRad = stridePhase * Math.PI * 2;
     const idleMix = (1 - smoothGait01) * (1 - smoothAir01);
-    const breathWave = Math.sin(timeSec * (2.05 + smoothRun01 * 2.1));
+    const breathWave =
+      Math.sin(timeSec * (2.05 + smoothRun01 * 2.1)) * activeCharTuning.anim.idleBreathMul;
     // Smooth relaxed weight transfer between legs in swagger idle stance
     const idleWeightShift = idleMix * Math.sin(timeSec * 0.68);
     // Exact contralateral stride alignment: +1 at Left foot peak forward, -1 at Right foot peak forward
@@ -2474,7 +2509,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       THREE.MathUtils.lerp(0.027, 0.048, runBounceMix) *
       smoothGait01 *
       (1 - smoothCrouch01 * 0.45);
-    const crouchDrop = smoothCrouch01 * 0.295;
+    const crouchDrop = smoothCrouch01 * 0.295 * activeCharTuning.anim.crouchDepthMul;
     const landSquat = landingImpact01 * 0.115;
     const squatOffset =
       idleMix * (0.013 - Math.max(0, breathWave) * 0.008) +
@@ -2483,7 +2518,12 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       smoothRun01 * 0.044 +
       crouchDrop +
       landSquat;
-    const targetHipsY = HIP_REST_Y - squatOffset + doubleBounce * bounceAmp + smoothAir01 * 0.048;
+    const targetHipsY =
+      activeCharTuning.ik.hipRestY +
+      activeCharTuning.framing.hipHeightOffset -
+      squatOffset +
+      doubleBounce * bounceAmp +
+      smoothAir01 * 0.048;
 
     const targetHipsX =
       idleWeightShift * 0.032 -
@@ -2576,8 +2616,10 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     const springHYaw = headYawSpring.update(safeDt, headYawTarget);
     const springHPitch = headPitchSpring.update(safeDt, headPitchTarget);
     const hYaw = THREE.MathUtils.lerp(springHYaw, exactRootCounterYaw, runLock01);
-    const hPitch = THREE.MathUtils.lerp(springHPitch, exactLevelPitch, runLock01);
+    const hPitch = THREE.MathUtils.lerp(springHPitch, exactLevelPitch, runLock01) +
+      activeCharTuning.fingers.headLevelPitch;
     const headRoll = -spRoll * 0.35 * (1 - runLock01);
+    spineLumbarGroup.rotation.x += activeCharTuning.fingers.spineForwardPitch;
     neckGroup.rotation.set(hPitch * 0.35, hYaw * 0.35, headRoll);
     helmetGroup.rotation.set(hPitch * 0.65, hYaw * 0.65, headRoll);
 
@@ -2643,13 +2685,27 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
         breathWave * 0.014 * idleMix;
 
       const idleBreathY = breathWave * 0.008 * idleMix;
-      const idleY = -0.172 + idleBreathY + (s === -1 ? 0.010 : 0);
-      const idleX = s * (0.28 + idleWeightShift * 0.008 * s);
-      const idleZ = s === -1 ? 0.072 : 0.042;
+      const idleY =
+        -0.172 +
+        idleBreathY +
+        (s === -1 ? 0.010 : 0) +
+        activeCharTuning.palms.idleArmOffsetY;
+      const idleX =
+        s *
+        (activeCharTuning.ik.shoulderBaseX +
+          idleWeightShift * 0.008 * s +
+          activeCharTuning.palms.idleArmOffsetX);
+      const idleZ =
+        (s === -1 ? 0.072 : 0.042) + activeCharTuning.palms.idleArmOffsetZ;
 
       // Swagger walk arms clear muscular chest/biceps and trace a fluid curved arc
-      const walkZ = THREE.MathUtils.lerp(armReachBack, armReachFwd, 0.5 + armWave * 0.5);
-      const walkY = -0.172 + fwd01 * 0.064 + armWave * armWave * 0.024;
+      const swingMul = activeCharTuning.anim.armSwingMul;
+      const walkZ = THREE.MathUtils.lerp(
+        armReachBack * swingMul,
+        armReachFwd * swingMul,
+        0.5 + armWave * 0.5
+      );
+      const walkY = -0.172 + fwd01 * 0.064 * swingMul + armWave * armWave * 0.024;
       const walkX = s * (0.284 - fwd01 * 0.038 + back01 * 0.018);
 
       const baseY = THREE.MathUtils.lerp(idleY, walkY, smoothGait01);
@@ -2702,13 +2758,16 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       const smoothedHand = spring.update(safeDt, _handTargetTorso);
 
       // Relaxed swagger ~30-42° elbow curve in idle & walk (Idle_Loop/Walk_Loop), crisp pump in sprint
-      const idleElbowMin = s === -1 ? 0.56 : 0.48;
+      const idleBendShift =
+        activeCharTuning.palms.idleElbowBend - LAB_BASE_CHARACTER.palms.idleElbowBend;
+      const idleElbowMin = (s === -1 ? 0.56 : 0.48) + idleBendShift;
       const walkElbowMin = THREE.MathUtils.lerp(
         idleElbowMin,
         0.50 + fwd01 * 0.26 - back01 * 0.04,
         smoothGait01
       );
-      const runElbowMin = 0.66 + fwd01 * 0.68 - back01 * 0.14;
+      const runElbowMin =
+        0.66 + fwd01 * 0.68 - back01 * 0.14 + activeCharTuning.anim.runArmBendAdd;
       const dynamicArmMinBend =
         THREE.MathUtils.lerp(walkElbowMin, runElbowMin, armBendBlend) +
         smoothCrouch01 * 0.26 +
@@ -2760,6 +2819,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     setMirrorReflectionPass,
     setAppearance,
     setBagCarried,
+    applyTuning,
     updateLocomotion,
     dispose: () => {
       characterBeltRig.dispose();

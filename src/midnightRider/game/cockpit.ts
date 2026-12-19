@@ -7,6 +7,11 @@ import {
   TransmissionMode,
   WeatherPreset,
 } from './types';
+import {
+  LAB_BASE_VEHICLES,
+  LabFingerName,
+  VehicleHandTuning,
+} from './lab/labTypesAndDefaults';
 
 export interface CockpitTelemetry {
   speedKmh: number;
@@ -41,6 +46,7 @@ export interface CockpitTelemetry {
 export interface CockpitRig {
   cockpitGroup: THREE.Group;
   applyPaint: (bodyHex: string, neonHex: string) => void;
+  applyTuning: (tuning: VehicleHandTuning | null) => void;
   updateCockpit: (
     tel: CockpitTelemetry,
     leanAngle: number,
@@ -484,6 +490,33 @@ export function buildCyberCockpitRig(
   const sleeveStripeGeo = track(new THREE.CapsuleGeometry(0.018, 0.3, 6, 12));
   sleeveStripeGeo.scale(0.55, 1.0, 1.15);
 
+  interface MotoFingerRefs {
+    pivot: THREE.Group;
+    prox: THREE.Mesh;
+    dist: THREE.Mesh;
+    basePos: [number, number, number];
+    baseProxRotX: number;
+    baseProxRotY: number;
+    baseDistRotX: number;
+    baseDistRotY: number;
+  }
+
+  interface MotoHandRefs {
+    side: -1 | 1;
+    handRoot: THREE.Group;
+    wristPivot: THREE.Group;
+    palmGroup: THREE.Group;
+    cuffGroup: THREE.Group;
+    forearmGroup: THREE.Group;
+    fingers: Record<LabFingerName, MotoFingerRefs>;
+    baseRootPos: [number, number, number];
+    baseRootRot: [number, number, number];
+  }
+
+  const motoHandRefs: Partial<Record<'left' | 'right', MotoHandRefs>> = {};
+  let activeTuning: VehicleHandTuning = LAB_BASE_VEHICLES.moto;
+  let tuningRootRot: [number, number, number] = [0, 0, 0];
+
   let leftClutchLever: THREE.Mesh | null = null;
   let rightBrakeLever: THREE.Mesh | null = null;
   let rightWristPivot: THREE.Group | null = null;
@@ -491,7 +524,8 @@ export function buildCyberCockpitRig(
   let rightReachFingers: THREE.Group | null = null;
   let leftReachFingers: THREE.Group | null = null;
 
-  [-1, 1].forEach((side) => {
+  [-1, 1].forEach((sideNum) => {
+    const side = sideNum as -1 | 1;
     // Handlebar Grip Tube
     const grip = new THREE.Mesh(gripCoreGeo, gripMat);
     grip.position.set(side * 0.56, -0.155, -0.33);
@@ -547,16 +581,19 @@ export function buildCyberCockpitRig(
 
     // Sculpted Organic 3D MotoGP Gloved Hand & Two-Tone Racing Suit Forearm!
     const handRoot = new THREE.Group();
-    handRoot.position.set(side * 0.555, -0.145, -0.34);
-    handRoot.rotation.y = side * -0.36;
-    handRoot.rotation.z = side * -0.34;
-    handRoot.rotation.x = 0.16;
+    const baseRootPos: [number, number, number] = [side * 0.555, -0.145, -0.34];
+    const baseRootRot: [number, number, number] = [0.16, side * -0.36, side * -0.34];
+    handRoot.position.set(baseRootPos[0], baseRootPos[1], baseRootPos[2]);
+    handRoot.rotation.set(baseRootRot[0], baseRootRot[1], baseRootRot[2]);
     cockpitGroup.add(handRoot);
 
     const wristPivot = new THREE.Group();
     handRoot.add(wristPivot);
     if (side === 1) rightWristPivot = wristPivot;
     else leftWristPivot = wristPivot;
+
+    const palmGroup = new THREE.Group();
+    wristPivot.add(palmGroup);
 
     // Sculpted Black Leather Palm, 4-Dome 3K Carbon/Titanium Knuckle Protector & Crimson-Red Dorsal Arch
     const palm = new THREE.Mesh(palmGeo, gloveLeatherMat);
@@ -565,66 +602,100 @@ export function buildCyberCockpitRig(
     knuckles.position.set(0, 0.056, -0.032);
     const accentPiping = new THREE.Mesh(pipingArchGeo, suitCrimsonMat);
     accentPiping.position.set(0, 0.052, 0.022);
-    wristPivot.add(palm, knuckles, accentPiping);
+    palmGroup.add(palm, knuckles, accentPiping);
 
     for (let k = 0; k < 4; k++) {
       const kd = new THREE.Mesh(knuckleDomeGeo, titaniumSliderMat);
       kd.position.set((k - 1.5) * 0.024, 0.064, -0.033);
-      wristPivot.add(kd);
+      palmGroup.add(kd);
     }
 
     // 2-Segment Sculpted Thumb wrapped securely underneath inner side of grip
+    const thumbPivot = new THREE.Group();
+    thumbPivot.position.set(-side * 0.052, -0.008, -0.008);
     const thumbProx = new THREE.Mesh(thumbProxGeo, gloveLeatherMat);
-    thumbProx.position.set(-side * 0.052, -0.008, -0.008);
     thumbProx.rotation.y = side * 0.46;
     thumbProx.rotation.x = 0.34;
     const thumbDist = new THREE.Mesh(thumbDistGeo, gloveLeatherMat);
-    thumbDist.position.set(-side * 0.036, -0.024, -0.038);
+    thumbDist.position.set(side * 0.016, -0.016, -0.03);
     thumbDist.rotation.y = side * 0.82;
     thumbDist.rotation.x = 0.52;
-    wristPivot.add(thumbProx, thumbDist);
+    thumbPivot.add(thumbProx, thumbDist);
+    palmGroup.add(thumbPivot);
 
     // Outer 2 Fingers (Ring & Pinky) — 2-phalanx curved capsules wrapped around grip
-    for (let f = 0; f < 2; f++) {
-      const fx = side * (0.015 + f * 0.026);
-      const prox = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
-      prox.position.set(fx, 0.03, -0.05);
-      prox.rotation.x = 0.85;
-      const dist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
-      dist.position.set(fx, -0.004, -0.078);
-      dist.rotation.x = 1.72;
-      wristPivot.add(prox, dist);
-    }
+    const ringPivot = new THREE.Group();
+    ringPivot.position.set(side * 0.015, 0.03, -0.05);
+    const ringProx = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
+    ringProx.rotation.x = 0.85;
+    const ringDist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
+    ringDist.position.set(0, -0.034, -0.028);
+    ringDist.rotation.x = 1.72;
+    ringPivot.add(ringProx, ringDist);
+    palmGroup.add(ringPivot);
+
+    const pinkyPivot = new THREE.Group();
+    pinkyPivot.position.set(side * 0.041, 0.03, -0.05);
+    const pinkyProx = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
+    pinkyProx.rotation.x = 0.85;
+    const pinkyDist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
+    pinkyDist.position.set(0, -0.034, -0.028);
+    pinkyDist.rotation.x = 1.72;
+    pinkyPivot.add(pinkyProx, pinkyDist);
+    palmGroup.add(pinkyPivot);
 
     // Inner 2 Index/Middle Fingers — 2-phalanx sculpted reach over Brake / Clutch Lever!
     const reachGroup = new THREE.Group();
     reachGroup.position.set(-side * 0.022, 0.034, -0.054);
     reachGroup.rotation.x = 0.2;
-    for (const fxOff of [-0.013, 0.013]) {
-      const fgProx = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
-      fgProx.position.x = fxOff;
-      const fgTrim = new THREE.Mesh(
-        track(new THREE.SphereGeometry(0.008, 10, 8)),
-        suitContrastMat
-      );
-      fgTrim.scale.set(1.0, 0.55, 1.45);
-      fgTrim.position.set(fxOff, 0.011, -0.024);
-      const fgDist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
-      fgDist.position.set(fxOff, -0.004, -0.044);
-      fgDist.rotation.x = 0.38;
-      const tipCap = new THREE.Mesh(
-        track(new THREE.SphereGeometry(0.0075, 10, 8)),
-        carbonArmorMat
-      );
-      tipCap.scale.set(1.0, 0.6, 1.3);
-      tipCap.position.set(fxOff, 0.004, -0.068);
-      reachGroup.add(fgProx, fgTrim, fgDist, tipCap);
-    }
-    wristPivot.add(reachGroup);
+
+    const indexPivot = new THREE.Group();
+    indexPivot.position.set(-0.013, 0, 0);
+    const idxProx = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
+    const idxTrim = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.008, 10, 8)),
+      suitContrastMat
+    );
+    idxTrim.scale.set(1.0, 0.55, 1.45);
+    idxTrim.position.set(0, 0.011, -0.024);
+    const idxDist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
+    idxDist.position.set(0, -0.004, -0.044);
+    idxDist.rotation.x = 0.38;
+    const idxTip = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.0075, 10, 8)),
+      carbonArmorMat
+    );
+    idxTip.scale.set(1.0, 0.6, 1.3);
+    idxTip.position.set(0, 0.004, -0.068);
+    indexPivot.add(idxProx, idxTrim, idxDist, idxTip);
+
+    const middlePivot = new THREE.Group();
+    middlePivot.position.set(0.013, 0, 0);
+    const midProx = new THREE.Mesh(fingerProxGeo, gloveLeatherMat);
+    const midTrim = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.008, 10, 8)),
+      suitContrastMat
+    );
+    midTrim.scale.set(1.0, 0.55, 1.45);
+    midTrim.position.set(0, 0.011, -0.024);
+    const midDist = new THREE.Mesh(fingerDistGeo, gloveLeatherMat);
+    midDist.position.set(0, -0.004, -0.044);
+    midDist.rotation.x = 0.38;
+    const midTip = new THREE.Mesh(
+      track(new THREE.SphereGeometry(0.0075, 10, 8)),
+      carbonArmorMat
+    );
+    midTip.scale.set(1.0, 0.6, 1.3);
+    midTip.position.set(0, 0.004, -0.068);
+    middlePivot.add(midProx, midTrim, midDist, midTip);
+
+    reachGroup.add(indexPivot, middlePivot);
+    palmGroup.add(reachGroup);
     if (side === 1) rightReachFingers = reachGroup;
     else leftReachFingers = reachGroup;
 
     // Flared Crimson-Red Gauntlet Cuff, 3K Carbon Armor Shield, Titanium Ulna Puck, White Strap & Crimson/White Sleeve Stripe!
+    const cuffGroup = new THREE.Group();
     const cuff = new THREE.Mesh(cuffGeo, suitCrimsonMat);
     cuff.rotation.x = Math.PI / 2 + 0.14;
     cuff.position.set(side * 0.02, -0.008, 0.125);
@@ -638,7 +709,9 @@ export function buildCyberCockpitRig(
       suitContrastMat
     );
     strap.position.set(side * 0.012, 0.004, 0.072);
+    cuffGroup.add(cuff, cuffShield, ulnaPuck, strap);
 
+    const forearmGroup = new THREE.Group();
     const forearm = new THREE.Mesh(forearmGeo, sleeveSuitMat);
     forearm.rotation.x = Math.PI / 2 + 0.22;
     forearm.rotation.z = -side * 0.14;
@@ -657,8 +730,72 @@ export function buildCyberCockpitRig(
     sleeveStripe.rotation.x = Math.PI / 2 + 0.22;
     sleeveStripe.rotation.z = -side * 0.14;
     sleeveStripe.position.set(side * 0.126, -0.002, 0.335);
+    forearmGroup.add(forearm, sleeveCrimson, sleeveStripe);
 
-    wristPivot.add(cuff, cuffShield, ulnaPuck, strap, forearm, sleeveCrimson, sleeveStripe);
+    wristPivot.add(cuffGroup, forearmGroup);
+
+    motoHandRefs[side === -1 ? 'left' : 'right'] = {
+      side,
+      handRoot,
+      wristPivot,
+      palmGroup,
+      cuffGroup,
+      forearmGroup,
+      baseRootPos,
+      baseRootRot,
+      fingers: {
+        thumb: {
+          pivot: thumbPivot,
+          prox: thumbProx,
+          dist: thumbDist,
+          basePos: [-side * 0.052, -0.008, -0.008],
+          baseProxRotX: 0.34,
+          baseProxRotY: side * 0.46,
+          baseDistRotX: 0.52,
+          baseDistRotY: side * 0.82,
+        },
+        index: {
+          pivot: indexPivot,
+          prox: idxProx,
+          dist: idxDist,
+          basePos: [-0.013, 0, 0],
+          baseProxRotX: 0,
+          baseProxRotY: 0,
+          baseDistRotX: 0.38,
+          baseDistRotY: 0,
+        },
+        middle: {
+          pivot: middlePivot,
+          prox: midProx,
+          dist: midDist,
+          basePos: [0.013, 0, 0],
+          baseProxRotX: 0,
+          baseProxRotY: 0,
+          baseDistRotX: 0.38,
+          baseDistRotY: 0,
+        },
+        ring: {
+          pivot: ringPivot,
+          prox: ringProx,
+          dist: ringDist,
+          basePos: [side * 0.015, 0.03, -0.05],
+          baseProxRotX: 0.85,
+          baseProxRotY: 0,
+          baseDistRotX: 1.72,
+          baseDistRotY: 0,
+        },
+        pinky: {
+          pivot: pinkyPivot,
+          prox: pinkyProx,
+          dist: pinkyDist,
+          basePos: [side * 0.041, 0.03, -0.05],
+          baseProxRotX: 0.85,
+          baseProxRotY: 0,
+          baseDistRotX: 1.72,
+          baseDistRotY: 0,
+        },
+      },
+    };
 
     // Angled Mirror Stalk & Octagonal Sport Mirror with Live Rear-View Glass!
     const stalk = new THREE.Mesh(
@@ -1255,6 +1392,77 @@ export function buildCyberCockpitRig(
     ctx.restore();
   };
 
+  const applyTuning = (tuningInput: VehicleHandTuning | null) => {
+    const t = tuningInput ?? LAB_BASE_VEHICLES.moto;
+    const base = LAB_BASE_VEHICLES.moto;
+    activeTuning = t;
+
+    basePos.x = t.framing.rootPos[0];
+    basePos.y = t.framing.rootPos[1];
+    basePos.z = t.framing.rootPos[2];
+    tuningRootRot = [t.framing.rootRot[0], t.framing.rootRot[1], t.framing.rootRot[2]];
+    cockpitGroup.scale.setScalar(t.framing.scale);
+
+    for (const sideKey of ['left', 'right'] as const) {
+      const ref = motoHandRefs[sideKey];
+      if (!ref) continue;
+      const gCfg = sideKey === 'right' ? t.grip.rightHand : t.grip.leftHand;
+      const pCfg = sideKey === 'right' ? t.palms.rightPalm : t.palms.leftPalm;
+      const fCfg = sideKey === 'right' ? t.fingers.rightFingers : t.fingers.leftFingers;
+      const fBase = sideKey === 'right' ? base.fingers.rightFingers : base.fingers.leftFingers;
+      const ikCfg = sideKey === 'right' ? t.ik.right : t.ik.left;
+
+      ref.handRoot.position.set(gCfg.position[0], gCfg.position[1], gCfg.position[2]);
+      ref.handRoot.rotation.set(gCfg.rotation[0], gCfg.rotation[1], gCfg.rotation[2]);
+      const totalScale = gCfg.scaleMultiplier * pCfg.handScaleTotal;
+      ref.handRoot.scale.setScalar(totalScale);
+
+      ref.palmGroup.rotation.set(
+        pCfg.palmPitchYawRoll[0],
+        pCfg.palmPitchYawRoll[1],
+        pCfg.palmPitchYawRoll[2]
+      );
+      ref.palmGroup.scale.set(
+        pCfg.palmScaleXYZ[0],
+        pCfg.palmScaleXYZ[1],
+        pCfg.palmScaleXYZ[2]
+      );
+
+      ref.cuffGroup.position.set(
+        pCfg.cuffPosOffset[0],
+        pCfg.cuffPosOffset[1],
+        pCfg.cuffPosOffset[2] + (ikCfg.cuffOffsetZ - 0.125)
+      );
+      ref.forearmGroup.scale.set(ikCfg.sleeveScale, ikCfg.sleeveScale, ikCfg.foreLen / 0.39);
+      ref.forearmGroup.position.set(
+        ikCfg.wristOffset[0] - ref.side * 0.012,
+        ikCfg.wristOffset[1] - 0.004,
+        ikCfg.wristOffset[2] - 0.072
+      );
+
+      for (const fname of ['thumb', 'index', 'middle', 'ring', 'pinky'] as LabFingerName[]) {
+        const fr = ref.fingers[fname];
+        const fc = fCfg[fname];
+        const fb = fBase[fname];
+        const curlBias = pCfg.curlBias;
+
+        fr.pivot.position.set(
+          fr.basePos[0] + (fc.mcpPos[0] - fb.mcpPos[0]),
+          fr.basePos[1] + (fc.mcpPos[1] - fb.mcpPos[1]),
+          fr.basePos[2] + (fc.mcpPos[2] - fb.mcpPos[2])
+        );
+        fr.pivot.rotation.set(0, fc.yaw - fb.yaw, fc.roll - fb.roll);
+        fr.prox.rotation.x = fr.baseProxRotX + (fc.c1_MCP - fb.c1_MCP) + curlBias * 0.5;
+        fr.dist.rotation.x = fr.baseDistRotX + (fc.c2_PIP_or_IP - fb.c2_PIP_or_IP) + curlBias * 0.6;
+        const lenScale = fc.phalanxLengths.proximal / Math.max(0.005, fb.phalanxLengths.proximal);
+        const thick = fc.thicknessScale;
+        fr.prox.scale.set(thick, lenScale, thick);
+        const distLenScale = fc.phalanxLengths.distal / Math.max(0.005, fb.phalanxLengths.distal);
+        fr.dist.scale.set(thick, distLenScale, thick);
+      }
+    }
+  };
+
   return {
     cockpitGroup,
     applyPaint: (bodyHex: string, neonHex: string) => {
@@ -1262,6 +1470,7 @@ export function buildCyberCockpitRig(
       primaryNeonMat.color.set(neonHex);
       lastDrawKey = '';
     },
+    applyTuning,
     updateCockpit: (
       tel: CockpitTelemetry,
       leanAngle: number,
@@ -1334,13 +1543,17 @@ export function buildCyberCockpitRig(
       // Handlebar Dynamics: Lean Roll + Telescopic Fork Dive + Wheelie Lift!
       const speedNorm = Math.min(1.3, Math.abs(tel.speedKmh) / 240);
       const vibFreq = tel.timeSec * (24 + speedNorm * 20);
-      const roadFloatY = Math.sin(vibFreq) * 0.0012 * speedNorm;
+      const roadFloatY = Math.sin(vibFreq) * activeTuning.anim.vibAmp * speedNorm;
 
-      cockpitGroup.rotation.z = leanAngle * 0.28 + leanVel * 0.015;
-      cockpitGroup.rotation.y = leanAngle * 0.14;
+      cockpitGroup.rotation.z =
+        tuningRootRot[2] + leanAngle * activeTuning.anim.leanRollScale + leanVel * 0.015;
+      cockpitGroup.rotation.y = tuningRootRot[1] + leanAngle * 0.14;
       cockpitGroup.rotation.x = THREE.MathUtils.damp(
         cockpitGroup.rotation.x,
-        tel.wheelieAngle * 0.32 - (tel.isBoosting ? 0.024 : 0) + tel.forkDive01 * 0.055,
+        tuningRootRot[0] +
+          tel.wheelieAngle * 0.32 -
+          (tel.isBoosting ? 0.024 : 0) +
+          tel.forkDive01 * 0.055,
         10,
         dt
       );
@@ -1351,13 +1564,16 @@ export function buildCyberCockpitRig(
         Math.abs(leanAngle) * 0.016 -
         tel.forkDive01 * 0.028 +
         tel.wheelieAngle * 0.045;
+      cockpitGroup.position.z = basePos.z;
 
       // Articulated 3D Gloved Hands: Right Throttle Twist, Right Brake Squeeze, Left Clutch Pull & Cornering Flex!
-      const wristBreath = Math.sin(tel.timeSec * 2.4) * 0.008;
+      const wristBreath = Math.sin(tel.timeSec * 2.4) * activeTuning.anim.wristBreathAmp;
       if (rightWristPivot) {
         rightWristPivot.rotation.x = THREE.MathUtils.damp(
           rightWristPivot.rotation.x,
-          tel.throttle01 * 0.3 - tel.brake01 * 0.09 + wristBreath,
+          tel.throttle01 * activeTuning.anim.throttleTwistRad -
+            tel.brake01 * 0.09 +
+            wristBreath,
           14,
           dt
         );
@@ -1371,7 +1587,7 @@ export function buildCyberCockpitRig(
       if (rightReachFingers) {
         rightReachFingers.rotation.x = THREE.MathUtils.damp(
           rightReachFingers.rotation.x,
-          0.18 + tel.brake01 * 0.44,
+          0.18 + tel.brake01 * activeTuning.anim.brakePullRad,
           16,
           dt
         );
@@ -1401,7 +1617,7 @@ export function buildCyberCockpitRig(
       if (leftReachFingers) {
         leftReachFingers.rotation.x = THREE.MathUtils.damp(
           leftReachFingers.rotation.x,
-          0.18 + tel.clutch01 * 0.46,
+          0.18 + tel.clutch01 * activeTuning.anim.brakePullRad,
           18,
           dt
         );

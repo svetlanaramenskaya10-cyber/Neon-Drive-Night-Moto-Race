@@ -6,6 +6,13 @@ import {
   WeatherPreset,
 } from './types';
 import { TaxiTierId } from './professions/types';
+import {
+  ForearmIKConfig,
+  LAB_BASE_VEHICLES,
+  LabFingerName,
+  LabVehicleId,
+  VehicleHandTuning,
+} from './lab/labTypesAndDefaults';
 
 export type CockpitVehicleKind =
   | 'car'
@@ -75,6 +82,8 @@ export interface VehicleCockpitTelemetry {
 export interface VehicleCockpitManager {
   cockpitGroup: THREE.Group;
   setVisible: (kind: CockpitVehicleKind | null) => void;
+  applyTuning: (kind: CockpitVehicleKind, tuning: VehicleHandTuning | null) => void;
+  applyAllTuning: (map: Partial<Record<LabVehicleId, VehicleHandTuning>>) => void;
   update: (kind: CockpitVehicleKind, tel: VehicleCockpitTelemetry, dt: number) => void;
   dispose: () => void;
 }
@@ -157,6 +166,7 @@ function drawFuelIcon(
 interface BuiltInterior {
   group: THREE.Group;
   update: (tel: VehicleCockpitTelemetry, dt: number) => void;
+  applyTuning?: (tuning: VehicleHandTuning | null) => void;
 }
 
 export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpitManager {
@@ -369,6 +379,28 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
   const handSleeveStripeGeo = track(new THREE.CapsuleGeometry(0.0052, 0.2, 6, 10));
   handSleeveStripeGeo.scale(0.5, 1.0, 1.0);
 
+  // Shared unit-length (+Y) 2-bone IK arm geometries for articulated elbow bending on steering wheels
+  const ikUpperArmGeo = track(new THREE.CylinderGeometry(0.0355, 0.0445, 1.0, 18));
+  const ikForearmGeo = track(new THREE.CylinderGeometry(0.0265, 0.035, 1.0, 18));
+  const ikElbowGeo = track(new THREE.SphereGeometry(0.0355, 16, 12));
+  const ikCuffGeo = track(new THREE.CylinderGeometry(0.0235, 0.0295, 0.078, 18));
+  const ikStrapGeo = track(new THREE.TorusGeometry(0.0258, 0.0024, 8, 20));
+  ikStrapGeo.rotateX(Math.PI / 2);
+  const ikStripeGeo = track(new THREE.CylinderGeometry(0.0036, 0.0044, 0.88, 8));
+
+  const _ikUp = new THREE.Vector3(0, 1, 0);
+  const _ikShoulder = new THREE.Vector3();
+  const _ikWrist = new THREE.Vector3();
+  const _ikDelta = new THREE.Vector3();
+  const _ikDir = new THREE.Vector3();
+  const _ikPole = new THREE.Vector3();
+  const _ikPerp = new THREE.Vector3();
+  const _ikMid = new THREE.Vector3();
+  const _ikElbow = new THREE.Vector3();
+  const _ikSegDir = new THREE.Vector3();
+  const _ikQuat = new THREE.Quaternion();
+  const _ikSideAxis = new THREE.Vector3();
+
   const darkTailoredSleeveMat = track(
     new THREE.MeshStandardMaterial({
       color: 0x10141e,
@@ -385,7 +417,214 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
     })
   );
 
-  // Helper: Soft Rounded Gloved Hand + Tailored Sleeve gripping a wheel ('wheel') or handlebar ('bar')
+  interface WheelArmRigOpts {
+    shoulderX: number;
+    shoulderY: number;
+    shoulderZ: number;
+    upperLen: number;
+    foreLen: number;
+    poleX: number;
+    poleY: number;
+    poleZ: number;
+    bendShift?: number;
+    wristOffsetX?: number;
+    wristOffsetY?: number;
+    wristOffsetZ?: number;
+  }
+
+  interface LabFingerCtrl {
+    pivot: THREE.Group;
+    basePos: [number, number, number];
+    baseRot: [number, number, number];
+  }
+  interface LabHandCtrl {
+    side: -1 | 1;
+    gripWrap: THREE.Group;
+    baseGripRot: [number, number, number];
+    cuffGroup?: THREE.Group;
+    forearmGroup?: THREE.Group;
+    baseWristOffset?: [number, number, number];
+    fingers: Record<LabFingerName, LabFingerCtrl>;
+  }
+
+  // Analytical 2-bone IK driver arm rig: keeps shoulders anchored, bends naturally at rounded elbows,
+  // and keeps glove cuffs seamlessly aligned with the live forearm vector at any wheel angle.
+  const createWheelArmRig = (
+    parentGroup: THREE.Group,
+    wheelPivot: THREE.Group,
+    handL: THREE.Group,
+    handR: THREE.Group,
+    opts: WheelArmRigOpts
+  ) => {
+    const armRoot = new THREE.Group();
+    parentGroup.add(armRoot);
+
+    const buildSide = (side: -1 | 1, hand: THREE.Group) => {
+      const upperMesh = new THREE.Mesh(ikUpperArmGeo, darkTailoredSleeveMat);
+      const upperStripe = new THREE.Mesh(ikStripeGeo, subtleStitchMat);
+      const elbowMesh = new THREE.Mesh(ikElbowGeo, darkTailoredSleeveMat);
+      const foreMesh = new THREE.Mesh(ikForearmGeo, darkTailoredSleeveMat);
+      const foreStripe = new THREE.Mesh(ikStripeGeo, subtleStitchMat);
+      const cuffMesh = new THREE.Mesh(ikCuffGeo, gloveLeatherMat);
+      const strapMesh = new THREE.Mesh(ikStrapGeo, subtleStitchMat);
+
+      let shoulderX = side * opts.shoulderX;
+      let shoulderY = opts.shoulderY;
+      let shoulderZ = opts.shoulderZ;
+      let upperLen = opts.upperLen;
+      let foreLen = opts.foreLen;
+      let poleX = side * opts.poleX;
+      let poleY = opts.poleY;
+      let poleZ = opts.poleZ;
+      let bendShift = opts.bendShift ?? 0.85;
+      let cuffOffsetZ = -0.036;
+      let sleeveScale = 1;
+
+      const wristLocal = new THREE.Vector3(
+        side * (opts.wristOffsetX ?? 0.004),
+        opts.wristOffsetY ?? 0.001,
+        opts.wristOffsetZ ?? 0.022
+      );
+
+      armRoot.add(
+        upperMesh,
+        upperStripe,
+        elbowMesh,
+        foreMesh,
+        foreStripe,
+        cuffMesh,
+        strapMesh
+      );
+
+      // Compute rest wrist height once so the raised arm smoothly bends outward at the elbow when steering
+      wheelPivot.updateMatrix();
+      hand.updateMatrix();
+      _ikWrist.copy(wristLocal).applyMatrix4(hand.matrix).applyMatrix4(wheelPivot.matrix);
+      const restWristY = _ikWrist.y;
+
+      return {
+        setIK: (cfg: ForearmIKConfig) => {
+          shoulderX = cfg.shoulderLocal[0];
+          shoulderY = cfg.shoulderLocal[1];
+          shoulderZ = cfg.shoulderLocal[2];
+          upperLen = cfg.upperLen;
+          foreLen = cfg.foreLen;
+          poleX = cfg.poleDir[0];
+          poleY = cfg.poleDir[1];
+          poleZ = cfg.poleDir[2];
+          bendShift = cfg.bendShift;
+          wristLocal.set(cfg.wristOffset[0], cfg.wristOffset[1], cfg.wristOffset[2]);
+          cuffOffsetZ = cfg.cuffOffsetZ;
+          sleeveScale = cfg.sleeveScale;
+        },
+        update: () => {
+          const minReach = Math.abs(upperLen - foreLen) + 0.035;
+          const maxReach = upperLen + foreLen - 0.008;
+
+          _ikShoulder.set(shoulderX, shoulderY, shoulderZ);
+          _ikWrist.copy(wristLocal).applyMatrix4(hand.matrix).applyMatrix4(wheelPivot.matrix);
+
+          _ikDelta.subVectors(_ikWrist, _ikShoulder);
+          const rawDist = _ikDelta.length();
+          if (rawDist < 1e-4) return;
+
+          _ikDir.copy(_ikDelta).divideScalar(rawDist);
+          const d = clamp(rawDist, minReach, maxReach);
+
+          // Law of cosines for exact elbow bend distance along shoulder->wrist & perpendicular lift
+          const a = (upperLen * upperLen - foreLen * foreLen + d * d) / (2 * d);
+          const hSq = Math.max(0.0001, upperLen * upperLen - a * a);
+          const h = Math.sqrt(hSq);
+
+          // Natural outward elbow bend when the arm lifts across the wheel during a turn
+          const liftBias = clamp((_ikWrist.y - restWristY) / 0.14, 0, 1);
+          const poleXEff = poleX + side * liftBias * bendShift;
+          _ikPole.set(poleXEff, poleY + liftBias * 0.55, poleZ);
+          _ikPerp.copy(_ikPole).addScaledVector(_ikDir, -_ikPole.dot(_ikDir));
+          if (_ikPerp.lengthSq() < 1e-5) {
+            _ikPerp.set(side, 0, 0).addScaledVector(_ikDir, -side * _ikDir.x);
+          }
+          _ikPerp.normalize();
+
+          _ikElbow
+            .copy(_ikShoulder)
+            .addScaledVector(_ikDir, a)
+            .addScaledVector(_ikPerp, h);
+
+          // 1. Upper arm (shoulder -> elbow)
+          _ikSegDir.subVectors(_ikElbow, _ikShoulder);
+          const upperActualLen = Math.max(0.01, _ikSegDir.length());
+          _ikSegDir.divideScalar(upperActualLen);
+          _ikQuat.setFromUnitVectors(_ikUp, _ikSegDir);
+          _ikMid.addVectors(_ikShoulder, _ikElbow).multiplyScalar(0.5);
+
+          upperMesh.position.copy(_ikMid);
+          upperMesh.quaternion.copy(_ikQuat);
+          upperMesh.scale.set(sleeveScale, upperActualLen, sleeveScale);
+
+          _ikSideAxis.set(side, 0, 0).addScaledVector(_ikSegDir, -side * _ikSegDir.x);
+          if (_ikSideAxis.lengthSq() > 1e-5) _ikSideAxis.normalize();
+          else _ikSideAxis.set(side, 0, 0);
+          upperStripe.position.copy(_ikMid).addScaledVector(_ikSideAxis, 0.0405 * sleeveScale);
+          upperStripe.quaternion.copy(_ikQuat);
+          upperStripe.scale.set(sleeveScale, upperActualLen, sleeveScale);
+
+          // 2. Seamless rounded elbow joint sphere
+          elbowMesh.position.copy(_ikElbow);
+          elbowMesh.scale.setScalar(sleeveScale);
+
+          // 3. Forearm (elbow -> wrist)
+          _ikSegDir.subVectors(_ikWrist, _ikElbow);
+          const foreActualLen = Math.max(0.01, _ikSegDir.length());
+          _ikSegDir.divideScalar(foreActualLen);
+          _ikQuat.setFromUnitVectors(_ikUp, _ikSegDir);
+          _ikMid.addVectors(_ikElbow, _ikWrist).multiplyScalar(0.5);
+
+          foreMesh.position.copy(_ikMid);
+          foreMesh.quaternion.copy(_ikQuat);
+          foreMesh.scale.set(sleeveScale, foreActualLen, sleeveScale);
+
+          _ikSideAxis.set(side, 0, 0).addScaledVector(_ikSegDir, -side * _ikSegDir.x);
+          if (_ikSideAxis.lengthSq() > 1e-5) _ikSideAxis.normalize();
+          else _ikSideAxis.set(side, 0, 0);
+          foreStripe.position.copy(_ikMid).addScaledVector(_ikSideAxis, 0.031 * sleeveScale);
+          foreStripe.quaternion.copy(_ikQuat);
+          foreStripe.scale.set(sleeveScale, foreActualLen, sleeveScale);
+
+          // 4. Glove leather cuff & wrist stitch strap aligned seamlessly with forearm axis
+          cuffMesh.position.copy(_ikWrist).addScaledVector(_ikSegDir, cuffOffsetZ);
+          cuffMesh.quaternion.copy(_ikQuat);
+          cuffMesh.scale.setScalar(sleeveScale);
+
+          strapMesh.position.copy(_ikWrist).addScaledVector(_ikSegDir, cuffOffsetZ + 0.024);
+          strapMesh.quaternion.copy(_ikQuat);
+          strapMesh.scale.setScalar(sleeveScale);
+        },
+      };
+    };
+
+    const leftArm = buildSide(-1, handL);
+    const rightArm = buildSide(1, handR);
+
+    const update = () => {
+      wheelPivot.updateMatrix();
+      handL.updateMatrix();
+      handR.updateMatrix();
+      leftArm.update();
+      rightArm.update();
+    };
+
+    const applyIK = (leftCfg: ForearmIKConfig, rightCfg: ForearmIKConfig) => {
+      leftArm.setIK(leftCfg);
+      rightArm.setIK(rightCfg);
+      update();
+    };
+
+    update();
+    return { update, applyIK };
+  };
+
+  // Helper: Soft Rounded Gloved Hand gripping a wheel ('wheel', paired with IK arm rig) or handlebar ('bar')
   const createGlovedHand = (
     side: -1 | 1,
     sportArmor = true,
@@ -395,6 +634,10 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     const gripWrap = new THREE.Group();
     g.add(gripWrap);
+
+    const fingerCtrls = {} as Record<LabFingerName, LabFingerCtrl>;
+    let cuffGroup: THREE.Group | undefined;
+    let forearmGroup: THREE.Group | undefined;
 
     if (gripStyle === 'wheel') {
       // Align hand cleanly tangent to the 9:15 / 2:45 wheel rim with soft curved wrap
@@ -407,21 +650,41 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
       gripWrap.add(softPalm);
 
       // 4 softly rounded finger cushions curving smoothly around the steering rim tube
+      const wheelFingerNames: LabFingerName[] = ['index', 'middle', 'ring', 'pinky'];
       for (let f = 0; f < 4; f++) {
         const fx = (f - 1.5) * 0.0115;
+        const fp = new THREE.Group();
+        fp.position.set(fx, -0.001, -0.003);
         const arch = new THREE.Mesh(wheelFingerArchGeo, gloveLeatherMat);
         arch.rotation.set(-0.65, Math.PI / 2, 0);
-        arch.position.set(fx, -0.001, -0.003);
         const fingerScale = f === 0 || f === 3 ? 0.84 : 0.92;
         arch.scale.set(fingerScale, fingerScale, fingerScale);
-        gripWrap.add(arch);
+        fp.add(arch);
+        gripWrap.add(fp);
+        fingerCtrls[wheelFingerNames[f]] = {
+          pivot: fp,
+          basePos: [fx, -0.001, -0.003],
+          baseRot: [0, 0, 0],
+        };
       }
 
       // Soft rounded thumb resting naturally on inner spoke pocket
+      const thumbPivot = new THREE.Group();
+      thumbPivot.position.set(-side * 0.017, -0.002, 0.008);
+      thumbPivot.rotation.set(0.45, side * 0.35, side * 0.55);
       const softThumb = new THREE.Mesh(wheelThumbSoftGeo, gloveLeatherMat);
-      softThumb.position.set(-side * 0.017, -0.002, 0.008);
-      softThumb.rotation.set(0.45, side * 0.35, side * 0.55);
-      gripWrap.add(softThumb);
+      thumbPivot.add(softThumb);
+      gripWrap.add(thumbPivot);
+      fingerCtrls.thumb = {
+        pivot: thumbPivot,
+        basePos: [-side * 0.017, -0.002, 0.008],
+        baseRot: [0.45, side * 0.35, side * 0.55],
+      };
+
+      // Rounded wrist ball anchors cleanly into the IK cuff/forearm rig
+      const wristBlend = new THREE.Mesh(handWristBlendGeo, gloveLeatherMat);
+      wristBlend.position.set(side * 0.004, 0.001, 0.022);
+      g.add(wristBlend);
     } else {
       const palm = new THREE.Mesh(handPalmGeo, gloveLeatherMat);
       palm.position.set(0, 0.013, -0.004);
@@ -434,65 +697,149 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
       knuckles.position.set(0, 0.026, -0.016);
       gripWrap.add(knuckles);
 
+      const thumbPivot = new THREE.Group();
+      thumbPivot.position.set(-side * 0.027, -0.003, -0.004);
       const thumbProx = new THREE.Mesh(handThumbProxGeo, gloveLeatherMat);
-      thumbProx.position.set(-side * 0.027, -0.003, -0.004);
       thumbProx.rotation.y = side * 0.38;
       thumbProx.rotation.x = 0.34;
       const thumbDist = new THREE.Mesh(handThumbDistGeo, gloveLeatherMat);
-      thumbDist.position.set(-side * 0.02, -0.011, -0.019);
+      thumbDist.position.set(side * 0.007, -0.008, -0.015);
       thumbDist.rotation.y = side * 0.64;
       thumbDist.rotation.x = 0.48;
-      gripWrap.add(thumbProx, thumbDist);
+      thumbPivot.add(thumbProx, thumbDist);
+      gripWrap.add(thumbPivot);
+      fingerCtrls.thumb = {
+        pivot: thumbPivot,
+        basePos: [-side * 0.027, -0.003, -0.004],
+        baseRot: [0, 0, 0],
+      };
 
+      const barFingerNames: LabFingerName[] = ['index', 'middle', 'ring', 'pinky'];
       for (let f = 0; f < 4; f++) {
         const fx = (f - 1.5) * 0.013;
         const curlBonus = f === 0 || f === 3 ? 0.08 : 0;
+        const fp = new THREE.Group();
+        fp.position.set(fx, 0.015, -0.026);
         const prox = new THREE.Mesh(handFingerProxGeo, gloveLeatherMat);
-        prox.position.set(fx, 0.015, -0.026);
         prox.rotation.x = 0.82 + curlBonus;
         const dist = new THREE.Mesh(handFingerDistGeo, gloveLeatherMat);
-        dist.position.set(fx, -0.004, -0.041);
+        dist.position.set(0, -0.019, -0.015);
         dist.rotation.x = 1.66 + curlBonus;
-        gripWrap.add(prox, dist);
+        fp.add(prox, dist);
+        gripWrap.add(fp);
+        fingerCtrls[barFingerNames[f]] = {
+          pivot: fp,
+          basePos: [fx, 0.015, -0.026],
+          baseRot: [0, 0, 0],
+        };
       }
+
+      // Wrist-pivoted Rounded Cuff & Tailored Dark Sleeve for handlebars
+      const forearmPivot = new THREE.Group();
+      g.add(forearmPivot);
+      g.userData.forearmPivot = forearmPivot;
+
+      const wristBlend = new THREE.Mesh(handWristBlendGeo, gloveLeatherMat);
+      wristBlend.position.set(side * 0.005, 0.002, 0.026);
+
+      cuffGroup = new THREE.Group();
+      const cuff = new THREE.Mesh(handCuffGeo, gloveLeatherMat);
+      cuff.rotation.x = Math.PI / 2 + 0.12;
+      cuff.position.set(side * 0.01, -0.005, 0.066);
+      const strap = new THREE.Mesh(handStrapGeo, subtleStitchMat);
+      strap.position.set(side * 0.006, 0.001, 0.042);
+      cuffGroup.add(cuff, strap);
+
+      forearmGroup = new THREE.Group();
+      const forearm = new THREE.Mesh(handForearmGeo, darkTailoredSleeveMat);
+      forearm.rotation.x = Math.PI / 2 + 0.22;
+      forearm.rotation.z = -side * 0.14;
+      forearm.position.set(side * 0.032, -0.036, 0.205);
+      const sleeveStripe = new THREE.Mesh(handSleeveStripeGeo, subtleStitchMat);
+      sleeveStripe.rotation.x = Math.PI / 2 + 0.22;
+      sleeveStripe.rotation.z = -side * 0.14;
+      sleeveStripe.position.set(side * 0.054, -0.016, 0.202);
+      forearmGroup.add(forearm, sleeveStripe);
+
+      forearmPivot.add(wristBlend, cuffGroup, forearmGroup);
     }
 
-    // Wrist-pivoted Rounded Cuff & Tailored Dark Sleeve (counter-rotates gently on wheels)
-    const forearmPivot = new THREE.Group();
-    g.add(forearmPivot);
-    g.userData.forearmPivot = forearmPivot;
-
-    const armTiltGroup = new THREE.Group();
-    if (gripStyle === 'wheel') {
-      armTiltGroup.rotation.z = -side * 0.32;
-      armTiltGroup.rotation.x = 0.14;
-      armTiltGroup.rotation.y = side * -0.14;
-    }
-    forearmPivot.add(armTiltGroup);
-
-    const wristBlend = new THREE.Mesh(handWristBlendGeo, gloveLeatherMat);
-    wristBlend.position.set(side * 0.005, 0.002, 0.026);
-
-    const cuff = new THREE.Mesh(handCuffGeo, gloveLeatherMat);
-    cuff.rotation.x = Math.PI / 2 + 0.12;
-    cuff.position.set(side * 0.01, -0.005, 0.066);
-
-    const strap = new THREE.Mesh(handStrapGeo, subtleStitchMat);
-    strap.position.set(side * 0.006, 0.001, 0.042);
-
-    const forearm = new THREE.Mesh(handForearmGeo, darkTailoredSleeveMat);
-    forearm.rotation.x = Math.PI / 2 + 0.22;
-    forearm.rotation.z = -side * 0.14;
-    forearm.position.set(side * 0.032, -0.036, 0.205);
-
-    const sleeveStripe = new THREE.Mesh(handSleeveStripeGeo, subtleStitchMat);
-    sleeveStripe.rotation.x = Math.PI / 2 + 0.22;
-    sleeveStripe.rotation.z = -side * 0.14;
-    sleeveStripe.position.set(side * 0.054, -0.016, 0.202);
-
-    armTiltGroup.add(wristBlend, cuff, strap, forearm, sleeveStripe);
-
+    const labCtrl: LabHandCtrl = {
+      side,
+      gripWrap,
+      baseGripRot: [gripWrap.rotation.x, gripWrap.rotation.y, gripWrap.rotation.z],
+      cuffGroup,
+      forearmGroup,
+      fingers: fingerCtrls,
+    };
+    g.userData.labHand = labCtrl;
     return g;
+  };
+
+  const applySingleHandTuning = (
+    hand: THREE.Group,
+    kind: LabVehicleId,
+    sideKey: 'left' | 'right',
+    t: VehicleHandTuning
+  ) => {
+    const base = LAB_BASE_VEHICLES[kind];
+    const gCfg = sideKey === 'right' ? t.grip.rightHand : t.grip.leftHand;
+    const pCfg = sideKey === 'right' ? t.palms.rightPalm : t.palms.leftPalm;
+    const fCfg = sideKey === 'right' ? t.fingers.rightFingers : t.fingers.leftFingers;
+    const fBase = sideKey === 'right' ? base.fingers.rightFingers : base.fingers.leftFingers;
+    const ikCfg = sideKey === 'right' ? t.ik.right : t.ik.left;
+
+    hand.position.set(gCfg.position[0], gCfg.position[1], gCfg.position[2]);
+    const totalScale = gCfg.scaleMultiplier * pCfg.handScaleTotal;
+    hand.scale.setScalar(totalScale);
+
+    const ctrl = hand.userData.labHand as LabHandCtrl | undefined;
+    if (!ctrl) return;
+    ctrl.gripWrap.rotation.set(
+      pCfg.palmPitchYawRoll[0],
+      pCfg.palmPitchYawRoll[1],
+      pCfg.palmPitchYawRoll[2]
+    );
+    ctrl.gripWrap.scale.set(
+      pCfg.palmScaleXYZ[0],
+      pCfg.palmScaleXYZ[1],
+      pCfg.palmScaleXYZ[2]
+    );
+    if (ctrl.cuffGroup) {
+      ctrl.cuffGroup.position.set(
+        pCfg.cuffPosOffset[0],
+        pCfg.cuffPosOffset[1],
+        pCfg.cuffPosOffset[2] + (ikCfg.cuffOffsetZ - base.ik[sideKey].cuffOffsetZ)
+      );
+    }
+    if (ctrl.forearmGroup) {
+      const foreScaleZ = ikCfg.foreLen / Math.max(0.05, base.ik[sideKey].foreLen);
+      ctrl.forearmGroup.scale.set(ikCfg.sleeveScale, ikCfg.sleeveScale, foreScaleZ);
+      ctrl.forearmGroup.position.set(
+        ikCfg.wristOffset[0] - base.ik[sideKey].wristOffset[0],
+        ikCfg.wristOffset[1] - base.ik[sideKey].wristOffset[1],
+        ikCfg.wristOffset[2] - base.ik[sideKey].wristOffset[2]
+      );
+    }
+    for (const fname of ['thumb', 'index', 'middle', 'ring', 'pinky'] as LabFingerName[]) {
+      const fc = ctrl.fingers[fname];
+      const cur = fCfg[fname];
+      const bas = fBase[fname];
+      if (!fc) continue;
+      fc.pivot.position.set(
+        fc.basePos[0] + (cur.mcpPos[0] - bas.mcpPos[0]),
+        fc.basePos[1] + (cur.mcpPos[1] - bas.mcpPos[1]),
+        fc.basePos[2] + (cur.mcpPos[2] - bas.mcpPos[2])
+      );
+      fc.pivot.rotation.set(
+        fc.baseRot[0] + (cur.c1_MCP - bas.c1_MCP) + pCfg.curlBias * 0.55,
+        fc.baseRot[1] + (cur.yaw - bas.yaw),
+        fc.baseRot[2] + (cur.roll - bas.roll)
+      );
+      const lenMul = cur.phalanxLengths.proximal / Math.max(0.005, bas.phalanxLengths.proximal);
+      const thMul = cur.thicknessScale;
+      fc.pivot.scale.set(thMul, lenMul, thMul);
+    }
   };
 
   // Helper: Live Rear-View Mirror Feed Drawer (2 halves, or 3 slices Left | Center | Right when tripleMode=true)
@@ -825,6 +1172,18 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
     handR.position.set(0.145, 0.012, 0.008);
     wheelPivot.add(handL, handR);
 
+    const wheelArms = createWheelArmRig(g, wheelPivot, handL, handR, {
+      shoulderX: 0.16,
+      shoulderY: -0.36,
+      shoulderZ: -0.06,
+      upperLen: 0.27,
+      foreLen: 0.19,
+      poleX: 0.16,
+      poleY: -0.84,
+      poleZ: -0.1,
+      bendShift: 0.85,
+    });
+
     // Animated Dual Windshield Wipers
     const createWiperPivot = (px: number) => {
       const wp = new THREE.Group();
@@ -850,12 +1209,17 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.car;
+        g.scale.setScalar(t.framing.scale);
+        applySingleHandTuning(handL, 'car', 'left', t);
+        applySingleHandTuning(handR, 'car', 'right', t);
+        wheelArms.applyIK(t.ik.left, t.ik.right);
+      },
       update: (tel, dt) => {
         const steerRot = -tel.steerFiltered * 1.45;
         wheelPivot.rotation.z = THREE.MathUtils.damp(wheelPivot.rotation.z, steerRot, 16, dt);
-        const armCounterZ = -wheelPivot.rotation.z * 0.62;
-        if (handL.userData.forearmPivot) (handL.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
-        if (handR.userData.forearmPivot) (handR.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
+        wheelArms.update();
         g.position.set(
           Math.sin(tel.timeSec * 28) * clamp(Math.abs(tel.speedKmh) / 260, 0, 1) * 0.0014,
           -tel.throttle01 * 0.005 + tel.brake01 * 0.008,
@@ -1139,6 +1503,18 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
     wheelPivot.add(wheelRim, topBand, hub, spL, spR, spB, handL, handR);
     disposables.push(topBand.material);
 
+    const wheelArms = createWheelArmRig(g, wheelPivot, handL, handR, {
+      shoulderX: 0.16,
+      shoulderY: -0.36,
+      shoulderZ: -0.06,
+      upperLen: 0.27,
+      foreLen: 0.19,
+      poleX: 0.16,
+      poleY: -0.84,
+      poleZ: -0.1,
+      bendShift: 0.85,
+    });
+
     const createWiperPivot = (px: number) => {
       const wp = new THREE.Group();
       wp.position.set(px, -0.255, -0.71);
@@ -1157,11 +1533,16 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.taxi;
+        g.scale.setScalar(t.framing.scale);
+        applySingleHandTuning(handL, 'taxi', 'left', t);
+        applySingleHandTuning(handR, 'taxi', 'right', t);
+        wheelArms.applyIK(t.ik.left, t.ik.right);
+      },
       update: (tel, dt) => {
         wheelPivot.rotation.z = THREE.MathUtils.damp(wheelPivot.rotation.z, -tel.steerFiltered * 1.45, 16, dt);
-        const armCounterZ = -wheelPivot.rotation.z * 0.62;
-        if (handL.userData.forearmPivot) (handL.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
-        if (handR.userData.forearmPivot) (handR.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
+        wheelArms.update();
         g.position.set(0, -tel.throttle01 * 0.004 + tel.brake01 * 0.007, 0);
         g.rotation.z = THREE.MathUtils.damp(g.rotation.z, tel.steerFiltered * 0.022, 10, dt);
 
@@ -1925,6 +2306,18 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
       handR
     );
 
+    const wheelArms = createWheelArmRig(g, wheelPivot, handL, handR, {
+      shoulderX: 0.16,
+      shoulderY: -0.38,
+      shoulderZ: -0.07,
+      upperLen: 0.36,
+      foreLen: 0.23,
+      poleX: 0.16,
+      poleY: -0.84,
+      poleZ: -0.1,
+      bendShift: 0.85,
+    });
+
     const createWiperPivot = (px: number) => {
       const wp = new THREE.Group();
       wp.position.set(px, -0.37, -0.84);
@@ -1943,13 +2336,18 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.marshrutka;
+        g.scale.setScalar(t.framing.scale);
+        applySingleHandTuning(handL, 'marshrutka', 'left', t);
+        applySingleHandTuning(handR, 'marshrutka', 'right', t);
+        wheelArms.applyIK(t.ik.left, t.ik.right);
+      },
       update: (tel, dt) => {
         wheelPivot.rotation.z = THREE.MathUtils.damp(wheelPivot.rotation.z, -tel.steerFiltered * 1.15, 14, dt);
-        centerOledGroup.rotation.z = -wheelPivot.rotation.z * 0.88;
-
-        const armCounterZ = -wheelPivot.rotation.z * 0.65;
-        if (handL.userData.forearmPivot) (handL.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
-        if (handR.userData.forearmPivot) (handR.userData.forearmPivot as THREE.Group).rotation.z = armCounterZ;
+        const armSteerZ = wheelPivot.rotation.z;
+        centerOledGroup.rotation.z = -armSteerZ * 0.88;
+        wheelArms.update();
 
         const targetSigZ = Math.abs(tel.steerFiltered) > 0.14 ? -tel.steerFiltered * 0.14 : 0;
         stalkLeftPivot.rotation.z = THREE.MathUtils.damp(stalkLeftPivot.rotation.z, targetSigZ, 12, dt);
@@ -2260,6 +2658,7 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
       const hand = createGlovedHand(side, true, 'bar');
       hand.position.set(side * 0.31, 0.038, 0.022);
+      g.userData[side === -1 ? 'labHandL' : 'labHandR'] = hand;
       steerPivot.add(hand);
 
       const stalk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.006, 0.006, 0.11, 8)), darkTrimMat);
@@ -2290,6 +2689,14 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.quad;
+        g.scale.setScalar(t.framing.scale);
+        const hL = g.userData.labHandL as THREE.Group | undefined;
+        const hR = g.userData.labHandR as THREE.Group | undefined;
+        if (hL) applySingleHandTuning(hL, 'quad', 'left', t);
+        if (hR) applySingleHandTuning(hR, 'quad', 'right', t);
+      },
       update: (tel, dt) => {
         steerPivot.rotation.y = THREE.MathUtils.damp(steerPivot.rotation.y, -tel.steerFiltered * 0.42, 16, dt);
         g.position.set(0, -tel.throttle01 * 0.008 + tel.brake01 * 0.012, 0);
@@ -2395,6 +2802,7 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
       const hand = createGlovedHand(side, false, 'bar');
       hand.position.set(side * 0.275, 0.044, 0.02);
+      g.userData[side === -1 ? 'labHandL' : 'labHandR'] = hand;
       steerPivot.add(hand);
 
       const stalk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.005, 0.005, 0.12, 8)), chromeMat);
@@ -2426,6 +2834,14 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.moped;
+        g.scale.setScalar(t.framing.scale);
+        const hL = g.userData.labHandL as THREE.Group | undefined;
+        const hR = g.userData.labHandR as THREE.Group | undefined;
+        if (hL) applySingleHandTuning(hL, 'moped', 'left', t);
+        if (hR) applySingleHandTuning(hR, 'moped', 'right', t);
+      },
       update: (tel, dt) => {
         steerPivot.rotation.y = THREE.MathUtils.damp(steerPivot.rotation.y, -tel.steerFiltered * 0.44, 16, dt);
         g.position.set(0, -tel.throttle01 * 0.006 + tel.brake01 * 0.01, 0);
@@ -2563,6 +2979,7 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
       const hand = createGlovedHand(side, false, 'bar');
       hand.position.set(side * 0.215, 0.034, 0.012);
+      g.userData[side === -1 ? 'labHandL' : 'labHandR'] = hand;
       steerPivot.add(hand);
     });
 
@@ -2570,6 +2987,14 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
 
     return {
       group: g,
+      applyTuning: (tuningInput) => {
+        const t = tuningInput ?? LAB_BASE_VEHICLES.escooter;
+        g.scale.setScalar(t.framing.scale);
+        const hL = g.userData.labHandL as THREE.Group | undefined;
+        const hR = g.userData.labHandR as THREE.Group | undefined;
+        if (hL) applySingleHandTuning(hL, 'escooter', 'left', t);
+        if (hR) applySingleHandTuning(hR, 'escooter', 'right', t);
+      },
       update: (tel, dt) => {
         steerPivot.rotation.y = THREE.MathUtils.damp(steerPivot.rotation.y, -tel.steerFiltered * 0.48, 18, dt);
         g.rotation.z = THREE.MathUtils.damp(g.rotation.z, tel.leanAngle * 0.22, 12, dt);
@@ -2741,6 +3166,7 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
      LAZY REGISTRY & MANAGEMENT
      ======================================================================== */
   const built: Partial<Record<CockpitVehicleKind, BuiltInterior>> = {};
+  const pendingTuning: Partial<Record<CockpitVehicleKind, VehicleHandTuning | null>> = {};
   let activeKind: CockpitVehicleKind | null = null;
 
   const ensureInterior = (kind: CockpitVehicleKind): BuiltInterior => {
@@ -2756,6 +3182,9 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
       entry.group.visible = false;
       cockpitGroup.add(entry.group);
       built[kind] = entry;
+      if (pendingTuning[kind] !== undefined) {
+        entry.applyTuning?.(pendingTuning[kind] ?? null);
+      }
     }
     return entry;
   };
@@ -2779,6 +3208,27 @@ export function buildVehicleCockpitManager(maxAnisotropy: number): VehicleCockpi
       for (const k of Object.keys(built) as CockpitVehicleKind[]) {
         const item = built[k];
         if (item) item.group.visible = k === kind;
+      }
+    },
+    applyTuning: (kind, tuning) => {
+      pendingTuning[kind] = tuning;
+      built[kind]?.applyTuning?.(tuning);
+    },
+    applyAllTuning: (map) => {
+      const kinds: CockpitVehicleKind[] = [
+        'car',
+        'taxi',
+        'marshrutka',
+        'quad',
+        'moped',
+        'escooter',
+      ];
+      for (const k of kinds) {
+        const t = map[k as LabVehicleId] ?? null;
+        if (t !== null) {
+          pendingTuning[k] = t;
+          built[k]?.applyTuning?.(t);
+        }
       }
     },
     update: (kind, tel, dt) => {

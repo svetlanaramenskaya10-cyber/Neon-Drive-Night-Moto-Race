@@ -135,6 +135,13 @@ import { buildNightCityEnvironment, EnvironmentRig } from './game/environment';
 import { buildDetailedSuperbike3D, SuperbikeRig } from './game/moto3d';
 import { buildPlayerCharacter3D, PlayerCharacterRig } from './game/playerCharacter3d';
 import { buildWearableBagRig, WearableBagRig } from './game/wearables3d';
+import { HandsAndCharacterLabModal } from './components/HandsAndCharacterLabModal';
+import {
+  LabVehicleId,
+  loadAppliedLabStore,
+  RigLabStore,
+  saveAppliedLabStore,
+} from './game/lab/labTypesAndDefaults';
 import {
   ApartmentSeatId,
   buildPlayerResidentialInteriorRig,
@@ -636,6 +643,12 @@ export default function App({
   const [webglLost, setWebglLost] = useState(false);
   const [savesModalOpen, setSavesModalOpen] = useState(false);
   const [savesModalTab, setSavesModalTab] = useState<'slots' | 'json' | 'reset'>('slots');
+  const [rigLabOpen, setRigLabOpen] = useState(false);
+  const rigLabOpenRef = useRef(false);
+  rigLabOpenRef.current = rigLabOpen;
+  const [rigLabStore, setRigLabStore] = useState<RigLabStore>(() => loadAppliedLabStore());
+  const rigLabStoreRef = useRef<RigLabStore>(rigLabStore);
+  rigLabStoreRef.current = rigLabStore;
   const [hasSavedProgress, setHasSavedProgress] = useState<boolean>(() => saveManager.hasSavedGame());
   const [lastSaveMeta, setLastSaveMeta] = useState<{ updatedAt: number; reason: string }>(() => ({
     updatedAt: initialSave.current.savedAt,
@@ -7721,6 +7734,7 @@ export default function App({
       isGameOver ||
       isHudMenuOpen ||
       savesModalOpen ||
+      rigLabOpen ||
       isCityMapOpen ||
       isWardrobeOpen ||
       isSmartHomeOpen ||
@@ -7759,6 +7773,7 @@ export default function App({
     isGameOver,
     isHudMenuOpen,
     savesModalOpen,
+    rigLabOpen,
     isCityMapOpen,
     isWardrobeOpen,
     isSmartHomeOpen,
@@ -8490,6 +8505,7 @@ export default function App({
         const activeId = stateRefs.current.bikeId;
         const p = stateRefs.current.bikePaints[activeId] || startPaint;
         cockpitRig = buildCyberCockpitRig(maxAnisotropy, p.bodyHex, p.neonHex);
+        cockpitRig.applyTuning(rigLabStoreRef.current.vehicles.moto);
         cockpitRig.cockpitGroup.visible = false;
         camera.add(cockpitRig.cockpitGroup);
         simRef.current.cockpitRig = cockpitRig;
@@ -8497,6 +8513,7 @@ export default function App({
       return cockpitRig;
     };
     const vehicleCockpitManager = buildVehicleCockpitManager(maxAnisotropy);
+    vehicleCockpitManager.applyAllTuning(rigLabStoreRef.current.vehicles);
     vehicleCockpitManager.setVisible(null);
     camera.add(vehicleCockpitManager.cockpitGroup);
     simRef.current.vehicleCockpitManager = vehicleCockpitManager;
@@ -8634,6 +8651,7 @@ export default function App({
       if (!playerCharacterRig) {
         playerCharacterRig = buildPlayerCharacter3D();
         playerCharacterRig.setAppearance(stateRefs.current.playerAppearance);
+        playerCharacterRig.applyTuning(rigLabStoreRef.current.character);
         playerCharacterRig.setBagCarried(!(simRef.current.droppedBag?.active));
         playerCharacterRig.rootGroup.visible = false;
         scene.add(playerCharacterRig.rootGroup);
@@ -8948,6 +8966,7 @@ export default function App({
       }
 
       if (
+        rigLabOpenRef.current ||
         stateRefs.current.isIntercomOpen ||
         stateRefs.current.isWardrobeOpen ||
         stateRefs.current.isSmartHomeOpen
@@ -19309,6 +19328,7 @@ export default function App({
          ==================================================================== */}
       {screenMode === 'highway' &&
         isPaused &&
+        !rigLabOpen &&
         !stoSession &&
         !dealershipSession &&
         !isGameOver && (
@@ -19346,6 +19366,15 @@ export default function App({
               >
                 <FolderOpen className="w-4 h-4 text-amber-400" />
                 <span>УПРАВЛЕНИЕ СОХРАНЕНИЯМИ И СЛОТАМИ</span>
+              </button>
+              <button
+                onClick={() => {
+                  setRigLabOpen(true);
+                }}
+                className="w-full py-2.5 px-4 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/50 text-amber-300 font-semibold text-sm flex items-center justify-center gap-2 cursor-pointer"
+              >
+                <Wrench className="w-4 h-4 text-amber-400" />
+                <span>ЛАБОРАТОРИЯ РУК И ПЕРСОНАЖА</span>
               </button>
               <div className="grid grid-cols-2 gap-2">
                 <button
@@ -19526,6 +19555,36 @@ export default function App({
           }
         }}
       />
+
+      {/* Hands & Character Lab Overlay */}
+      {rigLabOpen && (
+        <HandsAndCharacterLabModal
+          initialStore={rigLabStore}
+          initialVehicleId={(() => {
+            const vm = stateRefs.current.playerVehicleMode;
+            if (
+              vm === 'car' ||
+              vm === 'taxi' ||
+              vm === 'marshrutka' ||
+              vm === 'quad' ||
+              vm === 'moped' ||
+              vm === 'escooter'
+            ) {
+              return vm as LabVehicleId;
+            }
+            return 'moto';
+          })()}
+          onApply={(nextStore) => {
+            saveAppliedLabStore(nextStore);
+            setRigLabStore(nextStore);
+            rigLabStoreRef.current = nextStore;
+            simRef.current.cockpitRig?.applyTuning(nextStore.vehicles.moto);
+            simRef.current.vehicleCockpitManager?.applyAllTuning(nextStore.vehicles);
+            simRef.current.playerCharacterRig?.applyTuning(nextStore.character);
+          }}
+          onClose={() => setRigLabOpen(false)}
+        />
+      )}
 
       {/* Pizza Delivery Profession Dispatch & Career Modal */}
       <PizzaDispatchModal
