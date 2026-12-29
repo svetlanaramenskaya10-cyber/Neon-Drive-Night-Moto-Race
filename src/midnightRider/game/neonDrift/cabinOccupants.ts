@@ -17,11 +17,11 @@ interface ColoredPart {
 }
 
 // Reusable base unit primitives (disposed never — tiny static templates)
-const UNIT_SPHERE = new THREE.SphereGeometry(1, 14, 12);
-const UNIT_SPHERE_LO = new THREE.SphereGeometry(1, 10, 8);
-const UNIT_CAPSULE = new THREE.CapsuleGeometry(1, 1, 5, 10);
-const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 12);
-const UNIT_TORUS = new THREE.TorusGeometry(1, 0.22, 8, 16);
+const UNIT_SPHERE = new THREE.SphereGeometry(1, 7, 5);
+const UNIT_SPHERE_LO = new THREE.SphereGeometry(1, 6, 4);
+const UNIT_CAPSULE = new THREE.CapsuleGeometry(1, 1, 2, 5);
+const UNIT_CYL = new THREE.CylinderGeometry(1, 1, 1, 6);
+const UNIT_TORUS = new THREE.TorusGeometry(1, 0.22, 4, 8);
 
 const SKIN_TONES = [0xf2c6ac, 0xe8b496, 0xdba17c, 0xc6865c, 0x8d583b];
 const HAIR_TONES = [0x141418, 0x291d14, 0x4a2f1d, 0x7c4a27, 0xd4a359, 0x3b2316];

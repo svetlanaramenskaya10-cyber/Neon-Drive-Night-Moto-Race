@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAdaptivePbrMaterial } from '../../game/perfProfile';
 import {
   PlayerBagId,
   PlayerBeltId,
@@ -127,7 +128,7 @@ export function buildWearableBagRig(): WearableBagRig {
   const rootGroup = new THREE.Group();
 
   const bodyMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x111827,
       roughness: 0.62,
       metalness: 0.08,
@@ -136,7 +137,7 @@ export function buildWearableBagRig(): WearableBagRig {
     })
   );
   const flapMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x1e293b,
       roughness: 0.56,
       metalness: 0.1,
@@ -442,7 +443,7 @@ export function buildCharacterBeltRig(): CharacterBeltRig {
   group.position.set(0, 0.068, 0);
 
   const beltMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x111827,
       roughness: 0.42,
       metalness: 0.12,
@@ -502,7 +503,9 @@ export function buildCharacterBeltRig(): CharacterBeltRig {
       buckleMat.color.set(spec.accentHex || '#e2e8f0');
       keeperMat.color.set(beltId === 'tactical' ? '#38bdf8' : spec.accentHex || '#e2e8f0');
       beltMat.roughness = beltId === 'tactical' ? 0.72 : beltId === 'white_chrome' ? 0.24 : 0.42;
-      beltMat.clearcoat = beltId === 'tactical' ? 0.05 : 0.35;
+      if (beltMat instanceof THREE.MeshPhysicalMaterial) {
+        beltMat.clearcoat = beltId === 'tactical' ? 0.05 : 0.35;
+      }
     }
   };
 
@@ -535,7 +538,7 @@ export function buildCharacterShoeRig(side: -1 | 1, soleBaseY: number): FootShoe
   const group = new THREE.Group();
 
   const upperMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xf8fafc,
       roughness: 0.42,
       metalness: 0.06,
@@ -558,7 +561,7 @@ export function buildCharacterShoeRig(side: -1 | 1, soleBaseY: number): FootShoe
     })
   );
   const accentMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x06b6d4,
       roughness: 0.34,
       metalness: 0.14,
@@ -874,20 +877,20 @@ export function buildCharacterShoeRig(side: -1 | 1, soleBaseY: number): FootShoe
 
     if (kind === 'chelsea') {
       upperMat.roughness = 0.26;
-      upperMat.clearcoat = 0.55;
+      if (upperMat instanceof THREE.MeshPhysicalMaterial) upperMat.clearcoat = 0.55;
       goreMat.color.set(resolvedId === 'chelsea_brown' ? '#291d17' : '#18181b');
       outsoleMat.color.set(resolvedId === 'chelsea_brown' ? '#2c1810' : '#0b0e14');
     } else if (kind === 'runner') {
       upperMat.roughness = 0.58;
-      upperMat.clearcoat = 0.12;
+      if (upperMat instanceof THREE.MeshPhysicalMaterial) upperMat.clearcoat = 0.12;
       soleMat.color.set(resolvedId === 'run_black_volt' ? '#1e293b' : '#f8fafc');
     } else if (kind === 'hightop') {
       upperMat.roughness = 0.34;
-      upperMat.clearcoat = 0.35;
+      if (upperMat instanceof THREE.MeshPhysicalMaterial) upperMat.clearcoat = 0.35;
       soleMat.color.set(resolvedId === 'hightop_black_gold' ? '#18181b' : '#f8fafc');
     } else {
       upperMat.roughness = 0.7;
-      upperMat.clearcoat = 0.08;
+      if (upperMat instanceof THREE.MeshPhysicalMaterial) upperMat.clearcoat = 0.08;
       soleMat.color.set('#f8fafc');
     }
 

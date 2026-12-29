@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { getOrCreateShowroomEnvMap } from '../../game/environment/textures';
 import {
@@ -40,13 +39,12 @@ import {
   selectBlockLandscapeIndex,
 } from './streetProps';
 import { createAdaptivePbrMaterial, getPerfProfile } from '../../game/perfProfile';
-import {
-  buildGarageAndAutoWorldRig,
+import type {
   AutoWorldSyncPayload,
   GarageAndAutoWorldRig,
 } from './garageWorldSync';
 import { GameScreenMode, ROAD_WIDTH, WeatherPreset } from './types';
-import { buildUrbanLifeRig, UrbanLifeRig, UrbanStaticCollisionResult } from './urbanLife';
+import type { UrbanLifeRig, UrbanStaticCollisionResult } from './urbanLife';
 import {
   AQUAPARK_QUAY_X_OFFSET,
   AQUAPARK_QUAY_X_THICKNESS,
@@ -177,18 +175,7 @@ export function buildNightCityEnvironment(
   scene.fog = fog;
 
   let envReflectionsEnabled = true;
-  let studioEnvTex: THREE.Texture;
-  try {
-    const pmrem = new THREE.PMREMGenerator(renderer);
-    const roomEnvScene = new RoomEnvironment();
-    const envRT = pmrem.fromScene(roomEnvScene, 0.04);
-    track(envRT);
-    roomEnvScene.dispose();
-    pmrem.dispose();
-    studioEnvTex = envRT.texture;
-  } catch {
-    studioEnvTex = getOrCreateShowroomEnvMap();
-  }
+  const studioEnvTex: THREE.Texture = getOrCreateShowroomEnvMap();
   scene.environment = studioEnvTex;
 
   const highwayGroup = new THREE.Group();
@@ -200,14 +187,14 @@ export function buildNightCityEnvironment(
   scene.add(highwayGroup);
   scene.add(garageGroup);
 
-  const ambientLight = new THREE.AmbientLight(0x221b3e, 0.65);
+  const ambientLight = new THREE.AmbientLight(0x6e78a8, 0.95);
   scene.add(ambientLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x6c78d8, 0x1a1030, 1.08);
+  const hemiLight = new THREE.HemisphereLight(0x9cb0f4, 0x3b3d58, 1.32);
   hemiLight.position.set(0, 80, 0);
   scene.add(hemiLight);
 
-  const moonDirLight = new THREE.DirectionalLight(0x9fb4ff, 1.05);
+  const moonDirLight = new THREE.DirectionalLight(0xc2d4ff, 1.28);
   moonDirLight.position.set(-38, 66, 28);
   highwayGroup.add(moonDirLight);
 
@@ -639,7 +626,11 @@ export function buildNightCityEnvironment(
 
   const aRng = mulberry32(9911);
   {
-    const img = rctx.createImageData(512, 512);
+    const grainCanvas = document.createElement('canvas');
+    grainCanvas.width = 256;
+    grainCanvas.height = 256;
+    const gctx = grainCanvas.getContext('2d')!;
+    const img = gctx.createImageData(256, 256);
     const data = img.data;
     for (let i = 0; i < data.length; i += 4) {
       data[i] = 107;
@@ -647,20 +638,21 @@ export function buildNightCityEnvironment(
       data[i + 2] = 140;
       data[i + 3] = 255;
     }
-    const speckleCount = perfProfile.isLowEnd ? 4000 : 10000;
+    const speckleCount = perfProfile.isLowEnd ? 1800 : 4000;
     for (let i = 0; i < speckleCount; i++) {
-      const px = (aRng() * 511) | 0;
-      const py = (aRng() * 511) | 0;
+      const px = (aRng() * 255) | 0;
+      const py = (aRng() * 255) | 0;
       const bright = aRng() > 0.5;
       const dr = bright ? 10 : -10;
       const dg = bright ? 10 : -10;
       const db = bright ? 12 : -11;
-      const idx = (py * 512 + px) * 4;
+      const idx = (py * 256 + px) * 4;
       data[idx] = Math.max(0, Math.min(255, data[idx] + dr));
       data[idx + 1] = Math.max(0, Math.min(255, data[idx + 1] + dg));
       data[idx + 2] = Math.max(0, Math.min(255, data[idx + 2] + db));
     }
-    rctx.putImageData(img, 0, 0);
+    gctx.putImageData(img, 0, 0);
+    rctx.drawImage(grainCanvas, 0, 0, 512, 512);
   }
 
   const laneU = [88, 155, 223, 289, 356, 424];
@@ -760,6 +752,7 @@ export function buildNightCityEnvironment(
   puddleRoughnessTex.wrapS = THREE.RepeatWrapping;
   puddleRoughnessTex.wrapT = THREE.RepeatWrapping;
   puddleRoughnessTex.repeat.set(1, 5.4);
+  puddleRoughnessTex.anisotropy = maxAnisotropy;
 
   roadMat = track(
     new THREE.MeshStandardMaterial({
@@ -778,7 +771,7 @@ export function buildNightCityEnvironment(
     roadMat
   );
   initialRoadStrip.rotation.x = -Math.PI / 2;
-  initialRoadStrip.position.set(0, 0.008, -110);
+  initialRoadStrip.position.set(0, 0.002, -110);
   highwayGroup.add(initialRoadStrip);
 
   // Plain mineral slate asphalt for intersection centers
@@ -811,12 +804,16 @@ export function buildNightCityEnvironment(
   plainAsphaltTex.wrapS = THREE.RepeatWrapping;
   plainAsphaltTex.wrapT = THREE.RepeatWrapping;
   plainAsphaltTex.repeat.set(2, 2);
+  plainAsphaltTex.anisotropy = maxAnisotropy;
 
   intersectionAsphaltMat = track(
     new THREE.MeshStandardMaterial({
       map: plainAsphaltTex,
       roughness: 0.8,
       metalness: 0.06,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -1,
     })
   );
 
@@ -832,7 +829,7 @@ export function buildNightCityEnvironment(
     )
   );
   cityGroundPlane.rotation.x = -Math.PI / 2;
-  cityGroundPlane.position.y = -0.02;
+  cityGroundPlane.position.y = -0.08;
   highwayGroup.add(cityGroundPlane);
 
   // Contact sparks, headlight, skid marks, tire smoke, and rain field
@@ -1009,10 +1006,13 @@ export function buildNightCityEnvironment(
 
   const roadPaintMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0xdce4ee,
-      emissive: 0x475569,
-      emissiveIntensity: 0.16,
-      roughness: 0.78,
+      color: 0xeaf0f6,
+      emissive: 0x94a3b8,
+      emissiveIntensity: 0.28,
+      roughness: 0.72,
+      polygonOffset: true,
+      polygonOffsetFactor: -3,
+      polygonOffsetUnits: -6,
     })
   );
 
@@ -1072,13 +1072,13 @@ export function buildNightCityEnvironment(
         sctx.fillStyle = `rgb(${cr},${cg},${cb})`;
         sctx.fillRect(x0 + 2, y0 + 2, cellPx - 4, cellPx - 4);
 
-        // Subtle chamfered stone top bevel
-        sctx.fillStyle = 'rgba(218, 226, 255, 0.10)';
+        // Subtle chamfered stone top bevel (softened to prevent mipmap shimmer at grazing angles)
+        sctx.fillStyle = 'rgba(218, 226, 255, 0.08)';
         sctx.fillRect(x0 + 2, y0 + 2, cellPx - 4, 2);
         sctx.fillRect(x0 + 2, y0 + 2, 2, cellPx - 4);
 
-        // Dark mortar joint shadow
-        sctx.fillStyle = 'rgba(22, 22, 36, 0.58)';
+        // Soft mortar joint shadow
+        sctx.fillStyle = 'rgba(28, 31, 46, 0.42)';
         sctx.fillRect(x0, y0, cellPx, 2);
         sctx.fillRect(x0, y0, 2, cellPx);
       }
@@ -1181,7 +1181,7 @@ export function buildNightCityEnvironment(
     for (const sx of [-1, 1]) {
       for (const sz of [-1, 1]) {
         const cp = interCornerPlazaGeo.clone();
-        cp.translate(sx * 22.46, 0.049, sz * 22.46);
+        cp.translate(sx * 22.46, 0.046, sz * 22.46);
         cornerParts.push(cp);
 
         const tA = tactilePlateGeo.clone();
@@ -1228,18 +1228,18 @@ export function buildNightCityEnvironment(
       for (let x = -12.6; x <= 12.61; x += 1.8) {
         pushArmPart(paintParts, zebraStripeGeo, armRotY, (g) => {
           g.rotateX(-Math.PI / 2);
-          g.translate(x, 0.014, 16.2);
+          g.translate(x, 0.020, 16.2);
         });
       }
 
       pushArmPart(paintParts, stopLineGeo, armRotY, (g) => {
         g.rotateX(-Math.PI / 2);
-        g.translate(7.1, 0.015, 19.2);
+        g.translate(7.1, 0.022, 19.2);
       });
 
       pushArmPart(arrowParts, arrowDecalGeo, armRotY, (g) => {
         g.rotateX(-Math.PI / 2);
-        g.translate(7.1, 0.016, 29.5);
+        g.translate(7.1, 0.026, 29.5);
       });
 
       pushArmPart(mastParts, sigPoleGeo, armRotY, (g) => {
@@ -1289,12 +1289,12 @@ export function buildNightCityEnvironment(
     for (const rx of [-2.32, -1.28, 1.28, 2.32]) {
       const rNs = new THREE.PlaneGeometry(0.11, 30.8);
       rNs.rotateX(-Math.PI / 2);
-      rNs.translate(rx, 0.011, 0);
+      rNs.translate(rx, 0.015, 0);
       interTramNsParts.push(rNs);
 
       const rEw = new THREE.PlaneGeometry(30.8, 0.11);
       rEw.rotateX(-Math.PI / 2);
-      rEw.translate(0, 0.011, rx);
+      rEw.translate(0, 0.015, rx);
       interTramEwParts.push(rEw);
     }
     for (const wx of [-2.185, -1.415, 1.415, 2.185]) {
@@ -1338,7 +1338,7 @@ export function buildNightCityEnvironment(
 
     const plaza = new THREE.Mesh(interSquareGeo, intersectionAsphaltMat);
     plaza.rotation.x = -Math.PI / 2;
-    plaza.position.y = 0.005;
+    plaza.position.y = 0.009;
     root.add(plaza);
 
     const nsTramCrossMesh = new THREE.Mesh(mergedInterTramNsGeo, tramSteelMat);
@@ -1508,6 +1508,7 @@ export function buildNightCityEnvironment(
   }
   const lampPoolTex = track(new THREE.CanvasTexture(lampPoolCanvas));
   lampPoolTex.colorSpace = THREE.SRGBColorSpace;
+  lampPoolTex.anisotropy = Math.min(4, maxAnisotropy);
   lampPoolMat = track(
     new THREE.MeshBasicMaterial({
       map: lampPoolTex,
@@ -1545,7 +1546,7 @@ export function buildNightCityEnvironment(
       bulbParts.push(b);
 
       const pl = lampPoolGeo.clone();
-      pl.translate(px - side * 5.2, 0.015, 0);
+      pl.translate(px - side * 5.2, 0.023, 0);
       poolParts.push(pl);
     }
     return {
@@ -1585,12 +1586,12 @@ export function buildNightCityEnvironment(
   // 2 dedicated tram-corridor boundary stripes (±3.48m separating rails from car lanes),
   // + 4 dual overhead contact wires (-2.185, -1.415, +1.415, +2.185 at y = 5.17m) matching roof collector poles ("рожки")!
   const TRAM_RIBBON_OFFSETS: ReadonlyArray<{ lat: number; halfW: number; y: number }> = [
-    { lat: -3.48, halfW: 0.075, y: 0.013 },
-    { lat: -2.32, halfW: 0.055, y: 0.01 },
-    { lat: -1.28, halfW: 0.055, y: 0.01 },
-    { lat: 1.28, halfW: 0.055, y: 0.01 },
-    { lat: 2.32, halfW: 0.055, y: 0.01 },
-    { lat: 3.48, halfW: 0.075, y: 0.013 },
+    { lat: -3.48, halfW: 0.075, y: 0.017 },
+    { lat: -2.32, halfW: 0.055, y: 0.015 },
+    { lat: -1.28, halfW: 0.055, y: 0.015 },
+    { lat: 1.28, halfW: 0.055, y: 0.015 },
+    { lat: 2.32, halfW: 0.055, y: 0.015 },
+    { lat: 3.48, halfW: 0.075, y: 0.017 },
     { lat: -2.185, halfW: 0.016, y: 5.17 },
     { lat: -1.415, halfW: 0.016, y: 5.17 },
     { lat: 1.415, halfW: 0.016, y: 5.17 },
@@ -1949,8 +1950,8 @@ export function buildNightCityEnvironment(
         const wz = zMid + localZ;
         const cx = evalNsRoadAtZ(ix, wz).centerX;
         const ramp = getSegmentRampFactor(localZ);
-        const innerY = 0.1185 * (1 - ramp * 0.72);
-        const outerY = 0.119;
+        const innerY = 0.117 * (1 - ramp * 0.72);
+        const outerY = 0.118;
         const vi = k * 2;
 
         const lxIn = cx - 14.72;
@@ -2071,8 +2072,8 @@ export function buildNightCityEnvironment(
       const wx = xMid + localX;
       const cz = evalEwRoadAtX(iz, wx).centerZ;
       const ramp = getSegmentRampFactor(localX);
-      const innerY = 0.118 * (1 - ramp * 0.72);
-      const outerY = 0.1185;
+      const innerY = 0.114 * (1 - ramp * 0.72);
+      const outerY = 0.115;
       const vi = k * 2;
 
       const lzIn = cz - 14.72;
@@ -2205,6 +2206,9 @@ export function buildNightCityEnvironment(
       map: tinyDataTex,
       roughness: 0.72,
       metalness: 0.14,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
     })
   );
   venueAtlasMat = track(
@@ -2267,7 +2271,8 @@ export function buildNightCityEnvironment(
     venueCollected: boolean;
     group: THREE.Group;
     islandMesh: THREE.Mesh;
-    canalGroup: THREE.Group;
+    canalGroup: THREE.Group | null;
+    slotIdx: number;
     plotAsphaltMeshes: THREE.Mesh[];
     plotSolidMeshes: THREE.Mesh[];
     plotWindowMeshes: THREE.Mesh[];
@@ -2333,6 +2338,8 @@ export function buildNightCityEnvironment(
   const animatedCanalBoats: Array<{ root: THREE.Group; baseX: number; baseZ: number; phase: number }> = [];
   let animatedCanalWaterMat: THREE.ShaderMaterial | null = null;
 
+  let ensureSlotCanalGroup: ((slot: CityBlockSlot) => THREE.Group) | null = null;
+
   const buildCityBlockSlotShells = () => {
     if (cityShellsReady || !billboardTemplates) return;
     const baseSolidGeo = getOrBuildArchetype(0).solidGeo;
@@ -2344,197 +2351,282 @@ export function buildNightCityEnvironment(
       [54, 54, 0],
     ];
 
-    const canalWaterGeo = track(
-      new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH, 44, 34)
-    );
-    canalWaterGeo.rotateX(-Math.PI / 2);
-    const canalWaterMat = track(
-      new THREE.ShaderMaterial({
-        uniforms: {
-          uTime: { value: 0 },
-        },
-        transparent: true,
-        opacity: 0.88,
-        vertexShader: `
-          uniform float uTime;
-          varying vec3 vWorldPos;
-          varying float vWaveH;
-          void main() {
-            vec4 worldPos = modelMatrix * vec4(position, 1.0);
-            float w1 = sin(worldPos.x * 0.22 + uTime * 1.65 + worldPos.z * 0.09) * 0.042;
-            float w2 = cos(worldPos.z * 0.28 - uTime * 1.95 + worldPos.x * 0.11) * 0.033;
-            float w3 = sin((worldPos.x - worldPos.z) * 0.45 + uTime * 2.5) * 0.018;
-            float h = clamp(w1 + w2 + w3, -${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)}, ${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)});
-            vWaveH = h;
-            vec3 displaced = position + vec3(0.0, h, 0.0);
-            vec4 wp = modelMatrix * vec4(displaced, 1.0);
-            vWorldPos = wp.xyz;
-            gl_Position = projectionMatrix * viewMatrix * wp;
-          }
-        `,
-        fragmentShader: `
-          uniform float uTime;
-          varying vec3 vWorldPos;
-          varying float vWaveH;
-          void main() {
-            float ripple = sin(vWorldPos.x * 0.95 + uTime * 2.4 + sin(vWorldPos.z * 0.55) * 1.4);
-            float ripple2 = cos(vWorldPos.z * 1.15 - uTime * 2.1 + cos(vWorldPos.x * 0.45) * 1.3);
-            float crest = smoothstep(0.025, 0.095, vWaveH + 0.015 * ripple);
-            vec3 deepCol = vec3(0.014, 0.145, 0.265);
-            vec3 midCol = vec3(0.032, 0.345, 0.545);
-            vec3 foamCol = vec3(0.38, 0.86, 0.98);
-            vec3 nightGlint = vec3(0.78, 0.94, 1.0) * pow(max(0.0, ripple * ripple2), 5.0) * 0.52;
-            float shoreFoam = smoothstep(73.5, 82.0, abs(vWorldPos.z - 650.0)) * (0.28 + 0.20 * sin(vWorldPos.x * 0.7 + uTime * 2.5));
-            vec3 col = mix(deepCol, midCol, clamp(vWaveH * 5.2 + 0.48, 0.0, 1.0));
-            col = mix(col, foamCol, clamp(crest * 0.46 + shoreFoam * 0.52, 0.0, 0.82));
-            col += nightGlint;
-            gl_FragColor = vec4(col, 0.90);
-          }
-        `,
-      })
-    );
-    const poolFloorGeo = track(
-      new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH)
-    );
-    poolFloorGeo.rotateX(-Math.PI / 2);
-    const poolFloorMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x0e7490,
-        roughness: 0.42,
-        metalness: 0.12,
-      })
-    );
-    const swimLaneRopeGeo = track(new THREE.BoxGeometry(176, 0.09, 0.32));
-    const swimLaneMat = track(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#67e8f9').multiplyScalar(1.06),
-      })
-    );
-    const canalQuayGeo = track(
-      new THREE.BoxGeometry(226, 1.36, AQUAPARK_QUAY_Z_THICKNESS)
-    );
-    const canalSideQuayGeo = track(
-      new THREE.BoxGeometry(AQUAPARK_QUAY_X_THICKNESS, 1.36, AQUAPARK_WATER_DEPTH)
-    );
-    const canalQuayMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x334155,
-        roughness: 0.76,
-        metalness: 0.14,
-      })
-    );
-    const canalCopingGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 2.4, 0.24, 1.1));
-    const canalSideCopingGeo = track(new THREE.BoxGeometry(1.1, 0.24, AQUAPARK_WATER_DEPTH + 2.4));
-    const canalCopingMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0xcbd5e1,
-        roughness: 0.52,
-        metalness: 0.18,
-      })
-    );
-    const canalRailBarGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH - 2, 0.075, 0.075));
-    const canalSideRailBarGeo = track(new THREE.BoxGeometry(0.075, 0.075, AQUAPARK_WATER_DEPTH - 2));
-    const canalRailPostGeo = track(new THREE.CylinderGeometry(0.065, 0.075, 1.05, 8));
-    const canalMetalMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x1e293b,
-        roughness: 0.38,
-        metalness: 0.75,
-      })
-    );
-    const canalRimLightGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 0.8, 0.16, 0.22));
-    const canalSideRimLightGeo = track(new THREE.BoxGeometry(0.22, 0.16, AQUAPARK_WATER_DEPTH + 0.8));
-    const canalRimLightMat = track(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#22d3ee').multiplyScalar(1.12),
-      })
-    );
-    const quayLampPostGeo = track(new THREE.CylinderGeometry(0.065, 0.095, 3.8, 8));
-    const quayLampArmGeo = track(new THREE.BoxGeometry(0.08, 0.08, 0.75));
-    const quayLampHeadGeo = track(new THREE.SphereGeometry(0.24, 10, 8));
-    const quayLampMat = track(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#fde68a').multiplyScalar(1.08),
-      })
-    );
-    const pierDeckGeo = track(new THREE.BoxGeometry(14.5, 0.28, 22));
-    const pierDeckMat = track(
-      new THREE.MeshStandardMaterial({
-        color: 0x92400e,
-        roughness: 0.82,
-        metalness: 0.08,
-      })
-    );
-    const pierPilingGeo = track(new THREE.CylinderGeometry(0.22, 0.25, 2.2, 8));
-    const pierRailGeo = track(new THREE.BoxGeometry(0.075, 0.075, 21.6));
-    const bollardGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 0.52, 10));
-    const buoyGeo = track(new THREE.CylinderGeometry(0.36, 0.48, 0.85, 8));
-    const buoyMat = track(
-      new THREE.MeshBasicMaterial({
-        color: new THREE.Color('#fbbf24').multiplyScalar(1.12),
-      })
-    );
-    // Aquapark Launch Tower, Twin Water Slides, Lifeguard Tower, Loungers & Umbrellas
-    const slideTowerColGeo = track(new THREE.BoxGeometry(0.36, 6.8, 0.36));
-    const slideDeckGeo = track(new THREE.BoxGeometry(6.8, 0.32, 5.4));
-    const slideChuteGeo = track(new THREE.BoxGeometry(1.55, 0.32, 18.5));
-    const slideAmberMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.18 })
-    );
-    const slideCyanMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, metalness: 0.18 })
-    );
-    const slideArchSignGeo = track(new THREE.BoxGeometry(6.4, 0.52, 0.28));
-    const slideNeonMat = track(
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#38bdf8').multiplyScalar(1.14) })
-    );
-    const loungerFrameGeo = track(new THREE.BoxGeometry(0.86, 0.28, 2.05));
-    const loungerMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xdbe2ec, roughness: 0.62, metalness: 0.06 })
-    );
-    const umbrellaPoleGeo = track(new THREE.CylinderGeometry(0.045, 0.055, 2.55, 8));
-    const umbrellaConeGeo = track(new THREE.ConeGeometry(1.55, 0.65, 8));
-    const umbrellaCoralMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.65, metalness: 0.05 })
-    );
-    const umbrellaTealMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.65, metalness: 0.05 })
-    );
-    const lifeguardHutGeo = track(new THREE.BoxGeometry(2.1, 1.9, 2.1));
-    const lifeguardPostGeo = track(new THREE.BoxGeometry(0.18, 2.4, 0.18));
-    const lifeguardWhiteMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xd8e0ea, roughness: 0.58, metalness: 0.08 })
-    );
-    const boatHullGeo = track(new THREE.BoxGeometry(3.1, 1.05, 9.2));
-    const boatDeckGeo = track(new THREE.BoxGeometry(2.75, 0.24, 8.6));
-    const boatCabinGeo = track(new THREE.BoxGeometry(2.15, 1.15, 4.1));
-    const boatWindshieldGeo = track(new THREE.BoxGeometry(2.18, 0.55, 1.1));
-    const boatStripeGeo = track(new THREE.BoxGeometry(3.16, 0.16, 8.8));
-    const boatMastGeo = track(new THREE.CylinderGeometry(0.04, 0.055, 2.1, 6));
-    const boatNavLightGeo = track(new THREE.SphereGeometry(0.11, 8, 6));
-    const boatHullMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.48, metalness: 0.16 })
-    );
-    const boatCabinMat = track(
-      new THREE.MeshStandardMaterial({ color: 0xd4dde8, roughness: 0.48, metalness: 0.14 })
-    );
-    const boatGlassMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.72 })
-    );
-    const boatAccentMat = track(
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45, metalness: 0.35 })
-    );
-    const boatBeaconMat = track(
-      new THREE.MeshBasicMaterial({ color: new THREE.Color('#fef08a').multiplyScalar(1.10) })
-    );
-    animatedCanalWaterMat = canalWaterMat;
+    let canalShared: {
+      canalWaterGeo: THREE.PlaneGeometry;
+      canalWaterMat: THREE.ShaderMaterial;
+      poolFloorGeo: THREE.PlaneGeometry;
+      poolFloorMat: THREE.MeshStandardMaterial;
+      swimLaneRopeGeo: THREE.BoxGeometry;
+      swimLaneMat: THREE.MeshBasicMaterial;
+      canalQuayGeo: THREE.BoxGeometry;
+      canalSideQuayGeo: THREE.BoxGeometry;
+      canalQuayMat: THREE.MeshStandardMaterial;
+      canalCopingGeo: THREE.BoxGeometry;
+      canalSideCopingGeo: THREE.BoxGeometry;
+      canalCopingMat: THREE.MeshStandardMaterial;
+      canalRailBarGeo: THREE.BoxGeometry;
+      canalSideRailBarGeo: THREE.BoxGeometry;
+      canalRailPostGeo: THREE.CylinderGeometry;
+      canalMetalMat: THREE.MeshStandardMaterial;
+      canalRimLightGeo: THREE.BoxGeometry;
+      canalSideRimLightGeo: THREE.BoxGeometry;
+      canalRimLightMat: THREE.MeshBasicMaterial;
+      quayLampPostGeo: THREE.CylinderGeometry;
+      quayLampArmGeo: THREE.BoxGeometry;
+      quayLampHeadGeo: THREE.SphereGeometry;
+      quayLampMat: THREE.MeshBasicMaterial;
+      pierDeckGeo: THREE.BoxGeometry;
+      pierDeckMat: THREE.MeshStandardMaterial;
+      pierPilingGeo: THREE.CylinderGeometry;
+      pierRailGeo: THREE.BoxGeometry;
+      bollardGeo: THREE.CylinderGeometry;
+      buoyGeo: THREE.CylinderGeometry;
+      buoyMat: THREE.MeshBasicMaterial;
+      slideTowerColGeo: THREE.BoxGeometry;
+      slideDeckGeo: THREE.BoxGeometry;
+      slideChuteGeo: THREE.BoxGeometry;
+      slideAmberMat: THREE.MeshStandardMaterial;
+      slideCyanMat: THREE.MeshStandardMaterial;
+      slideArchSignGeo: THREE.BoxGeometry;
+      slideNeonMat: THREE.MeshBasicMaterial;
+      loungerFrameGeo: THREE.BoxGeometry;
+      loungerMat: THREE.MeshStandardMaterial;
+      umbrellaPoleGeo: THREE.CylinderGeometry;
+      umbrellaConeGeo: THREE.ConeGeometry;
+      umbrellaCoralMat: THREE.MeshStandardMaterial;
+      umbrellaTealMat: THREE.MeshStandardMaterial;
+      lifeguardHutGeo: THREE.BoxGeometry;
+      lifeguardPostGeo: THREE.BoxGeometry;
+      lifeguardWhiteMat: THREE.MeshStandardMaterial;
+      boatHullGeo: THREE.BoxGeometry;
+      boatDeckGeo: THREE.BoxGeometry;
+      boatCabinGeo: THREE.BoxGeometry;
+      boatWindshieldGeo: THREE.BoxGeometry;
+      boatStripeGeo: THREE.BoxGeometry;
+      boatMastGeo: THREE.CylinderGeometry;
+      boatNavLightGeo: THREE.SphereGeometry;
+      boatHullMat: THREE.MeshStandardMaterial;
+      boatCabinMat: THREE.MeshStandardMaterial;
+      boatGlassMat: THREE.MeshStandardMaterial;
+      boatAccentMat: THREE.MeshStandardMaterial;
+      boatBeaconMat: THREE.MeshBasicMaterial;
+    } | null = null;
 
-    for (let idx = 0; idx < 16; idx++) {
-      const group = new THREE.Group();
-      const island = new THREE.Mesh(blockIslandGeo, blockPavingMat);
-      island.position.y = 0.05;
-      group.add(island);
+    const getCanalShared = () => {
+      if (canalShared) return canalShared;
+      const canalWaterGeo = track(
+        new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH, 44, 34)
+      );
+      canalWaterGeo.rotateX(-Math.PI / 2);
+      const canalWaterMat = track(
+        new THREE.ShaderMaterial({
+          uniforms: {
+            uTime: { value: 0 },
+          },
+          transparent: true,
+          opacity: 0.88,
+          vertexShader: `
+            uniform float uTime;
+            varying vec3 vWorldPos;
+            varying float vWaveH;
+            void main() {
+              vec4 worldPos = modelMatrix * vec4(position, 1.0);
+              float w1 = sin(worldPos.x * 0.22 + uTime * 1.65 + worldPos.z * 0.09) * 0.042;
+              float w2 = cos(worldPos.z * 0.28 - uTime * 1.95 + worldPos.x * 0.11) * 0.033;
+              float w3 = sin((worldPos.x - worldPos.z) * 0.45 + uTime * 2.5) * 0.018;
+              float h = clamp(w1 + w2 + w3, -${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)}, ${AQUAPARK_WAVE_MAX_AMPLITUDE.toFixed(3)});
+              vWaveH = h;
+              vec3 displaced = position + vec3(0.0, h, 0.0);
+              vec4 wp = modelMatrix * vec4(displaced, 1.0);
+              vWorldPos = wp.xyz;
+              gl_Position = projectionMatrix * viewMatrix * wp;
+            }
+          `,
+          fragmentShader: `
+            uniform float uTime;
+            varying vec3 vWorldPos;
+            varying float vWaveH;
+            void main() {
+              float ripple = sin(vWorldPos.x * 0.95 + uTime * 2.4 + sin(vWorldPos.z * 0.55) * 1.4);
+              float ripple2 = cos(vWorldPos.z * 1.15 - uTime * 2.1 + cos(vWorldPos.x * 0.45) * 1.3);
+              float crest = smoothstep(0.025, 0.095, vWaveH + 0.015 * ripple);
+              vec3 deepCol = vec3(0.014, 0.145, 0.265);
+              vec3 midCol = vec3(0.032, 0.345, 0.545);
+              vec3 foamCol = vec3(0.38, 0.86, 0.98);
+              vec3 nightGlint = vec3(0.78, 0.94, 1.0) * pow(max(0.0, ripple * ripple2), 5.0) * 0.52;
+              float shoreFoam = smoothstep(73.5, 82.0, abs(vWorldPos.z - 650.0)) * (0.28 + 0.20 * sin(vWorldPos.x * 0.7 + uTime * 2.5));
+              vec3 col = mix(deepCol, midCol, clamp(vWaveH * 5.2 + 0.48, 0.0, 1.0));
+              col = mix(col, foamCol, clamp(crest * 0.46 + shoreFoam * 0.52, 0.0, 0.82));
+              col += nightGlint;
+              gl_FragColor = vec4(col, 0.90);
+            }
+          `,
+        })
+      );
+      const poolFloorGeo = track(
+        new THREE.PlaneGeometry(AQUAPARK_WATER_WIDTH, AQUAPARK_WATER_DEPTH)
+      );
+      poolFloorGeo.rotateX(-Math.PI / 2);
+      const poolFloorMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x0e7490,
+          roughness: 0.42,
+          metalness: 0.12,
+        })
+      );
+      const swimLaneRopeGeo = track(new THREE.BoxGeometry(176, 0.09, 0.32));
+      const swimLaneMat = track(
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#67e8f9').multiplyScalar(1.06),
+        })
+      );
+      const canalQuayGeo = track(
+        new THREE.BoxGeometry(226, 1.36, AQUAPARK_QUAY_Z_THICKNESS)
+      );
+      const canalSideQuayGeo = track(
+        new THREE.BoxGeometry(AQUAPARK_QUAY_X_THICKNESS, 1.36, AQUAPARK_WATER_DEPTH)
+      );
+      const canalQuayMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x334155,
+          roughness: 0.76,
+          metalness: 0.14,
+        })
+      );
+      const canalCopingGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 2.4, 0.24, 1.1));
+      const canalSideCopingGeo = track(new THREE.BoxGeometry(1.1, 0.24, AQUAPARK_WATER_DEPTH + 2.4));
+      const canalCopingMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0xcbd5e1,
+          roughness: 0.52,
+          metalness: 0.18,
+        })
+      );
+      const canalRailBarGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH - 2, 0.075, 0.075));
+      const canalSideRailBarGeo = track(new THREE.BoxGeometry(0.075, 0.075, AQUAPARK_WATER_DEPTH - 2));
+      const canalRailPostGeo = track(new THREE.CylinderGeometry(0.065, 0.075, 1.05, 8));
+      const canalMetalMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x1e293b,
+          roughness: 0.38,
+          metalness: 0.75,
+        })
+      );
+      const canalRimLightGeo = track(new THREE.BoxGeometry(AQUAPARK_WATER_WIDTH + 0.8, 0.16, 0.22));
+      const canalSideRimLightGeo = track(new THREE.BoxGeometry(0.22, 0.16, AQUAPARK_WATER_DEPTH + 0.8));
+      const canalRimLightMat = track(
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#22d3ee').multiplyScalar(1.12),
+        })
+      );
+      const quayLampPostGeo = track(new THREE.CylinderGeometry(0.065, 0.095, 3.8, 8));
+      const quayLampArmGeo = track(new THREE.BoxGeometry(0.08, 0.08, 0.75));
+      const quayLampHeadGeo = track(new THREE.SphereGeometry(0.24, 10, 8));
+      const quayLampMat = track(
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#fde68a').multiplyScalar(1.08),
+        })
+      );
+      const pierDeckGeo = track(new THREE.BoxGeometry(14.5, 0.28, 22));
+      const pierDeckMat = track(
+        new THREE.MeshStandardMaterial({
+          color: 0x92400e,
+          roughness: 0.82,
+          metalness: 0.08,
+        })
+      );
+      const pierPilingGeo = track(new THREE.CylinderGeometry(0.22, 0.25, 2.2, 8));
+      const pierRailGeo = track(new THREE.BoxGeometry(0.075, 0.075, 21.6));
+      const bollardGeo = track(new THREE.CylinderGeometry(0.14, 0.2, 0.52, 10));
+      const buoyGeo = track(new THREE.CylinderGeometry(0.36, 0.48, 0.85, 8));
+      const buoyMat = track(
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color('#fbbf24').multiplyScalar(1.12),
+        })
+      );
+      const slideTowerColGeo = track(new THREE.BoxGeometry(0.36, 6.8, 0.36));
+      const slideDeckGeo = track(new THREE.BoxGeometry(6.8, 0.32, 5.4));
+      const slideChuteGeo = track(new THREE.BoxGeometry(1.55, 0.32, 18.5));
+      const slideAmberMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.28, metalness: 0.18 })
+      );
+      const slideCyanMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x06b6d4, roughness: 0.28, metalness: 0.18 })
+      );
+      const slideArchSignGeo = track(new THREE.BoxGeometry(6.4, 0.52, 0.28));
+      const slideNeonMat = track(
+        new THREE.MeshBasicMaterial({ color: new THREE.Color('#38bdf8').multiplyScalar(1.14) })
+      );
+      const loungerFrameGeo = track(new THREE.BoxGeometry(0.86, 0.28, 2.05));
+      const loungerMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xdbe2ec, roughness: 0.62, metalness: 0.06 })
+      );
+      const umbrellaPoleGeo = track(new THREE.CylinderGeometry(0.045, 0.055, 2.55, 8));
+      const umbrellaConeGeo = track(new THREE.ConeGeometry(1.55, 0.65, 8));
+      const umbrellaCoralMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xf43f5e, roughness: 0.65, metalness: 0.05 })
+      );
+      const umbrellaTealMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x14b8a6, roughness: 0.65, metalness: 0.05 })
+      );
+      const lifeguardHutGeo = track(new THREE.BoxGeometry(2.1, 1.9, 2.1));
+      const lifeguardPostGeo = track(new THREE.BoxGeometry(0.18, 2.4, 0.18));
+      const lifeguardWhiteMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xd8e0ea, roughness: 0.58, metalness: 0.08 })
+      );
+      const boatHullGeo = track(new THREE.BoxGeometry(3.1, 1.05, 9.2));
+      const boatDeckGeo = track(new THREE.BoxGeometry(2.75, 0.24, 8.6));
+      const boatCabinGeo = track(new THREE.BoxGeometry(2.15, 1.15, 4.1));
+      const boatWindshieldGeo = track(new THREE.BoxGeometry(2.18, 0.55, 1.1));
+      const boatStripeGeo = track(new THREE.BoxGeometry(3.16, 0.16, 8.8));
+      const boatMastGeo = track(new THREE.CylinderGeometry(0.04, 0.055, 2.1, 6));
+      const boatNavLightGeo = track(new THREE.SphereGeometry(0.11, 8, 6));
+      const boatHullMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xdce4ee, roughness: 0.48, metalness: 0.16 })
+      );
+      const boatCabinMat = track(
+        new THREE.MeshStandardMaterial({ color: 0xd4dde8, roughness: 0.48, metalness: 0.14 })
+      );
+      const boatGlassMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.18, metalness: 0.72 })
+      );
+      const boatAccentMat = track(
+        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.45, metalness: 0.35 })
+      );
+      const boatBeaconMat = track(
+        new THREE.MeshBasicMaterial({ color: new THREE.Color('#fef08a').multiplyScalar(1.10) })
+      );
+      animatedCanalWaterMat = canalWaterMat;
+      canalShared = {
+        canalWaterGeo, canalWaterMat, poolFloorGeo, poolFloorMat, swimLaneRopeGeo, swimLaneMat,
+        canalQuayGeo, canalSideQuayGeo, canalQuayMat, canalCopingGeo, canalSideCopingGeo, canalCopingMat,
+        canalRailBarGeo, canalSideRailBarGeo, canalRailPostGeo, canalMetalMat, canalRimLightGeo,
+        canalSideRimLightGeo, canalRimLightMat, quayLampPostGeo, quayLampArmGeo, quayLampHeadGeo,
+        quayLampMat, pierDeckGeo, pierDeckMat, pierPilingGeo, pierRailGeo, bollardGeo, buoyGeo, buoyMat,
+        slideTowerColGeo, slideDeckGeo, slideChuteGeo, slideAmberMat, slideCyanMat, slideArchSignGeo,
+        slideNeonMat, loungerFrameGeo, loungerMat, umbrellaPoleGeo, umbrellaConeGeo, umbrellaCoralMat,
+        umbrellaTealMat, lifeguardHutGeo, lifeguardPostGeo, lifeguardWhiteMat, boatHullGeo, boatDeckGeo,
+        boatCabinGeo, boatWindshieldGeo, boatStripeGeo, boatMastGeo, boatNavLightGeo, boatHullMat,
+        boatCabinMat, boatGlassMat, boatAccentMat, boatBeaconMat,
+      };
+      return canalShared;
+    };
 
+    ensureSlotCanalGroup = (slot: CityBlockSlot): THREE.Group => {
+      if (slot.canalGroup) return slot.canalGroup;
+      const idx = slot.slotIdx;
+      const {
+        canalWaterGeo, canalWaterMat, poolFloorGeo, poolFloorMat, swimLaneRopeGeo, swimLaneMat,
+        canalQuayGeo, canalSideQuayGeo, canalQuayMat, canalCopingGeo, canalSideCopingGeo, canalCopingMat,
+        canalRailBarGeo, canalSideRailBarGeo, canalRailPostGeo, canalMetalMat, canalRimLightGeo,
+        canalSideRimLightGeo, canalRimLightMat, quayLampPostGeo, quayLampArmGeo, quayLampHeadGeo,
+        quayLampMat, pierDeckGeo, pierDeckMat, pierPilingGeo, pierRailGeo, bollardGeo, buoyGeo, buoyMat,
+        slideTowerColGeo, slideDeckGeo, slideChuteGeo, slideAmberMat, slideCyanMat, slideArchSignGeo,
+        slideNeonMat, loungerFrameGeo, loungerMat, umbrellaPoleGeo, umbrellaConeGeo, umbrellaCoralMat,
+        umbrellaTealMat, lifeguardHutGeo, lifeguardPostGeo, lifeguardWhiteMat, boatHullGeo, boatDeckGeo,
+        boatCabinGeo, boatWindshieldGeo, boatStripeGeo, boatMastGeo, boatNavLightGeo, boatHullMat,
+        boatCabinMat, boatGlassMat, boatAccentMat, boatBeaconMat,
+      } = getCanalShared();
       const canalGroup = new THREE.Group();
       canalGroup.visible = false;
 
@@ -2748,7 +2840,16 @@ export function buildNightCityEnvironment(
         buoy.position.set(bxPos, AQUAPARK_WATER_BASE_Y + 0.25, (bxPos % 48 === 0 ? -1 : 1) * 32);
         canalGroup.add(buoy);
       }
-      group.add(canalGroup);
+      slot.group.add(canalGroup);
+      slot.canalGroup = canalGroup;
+      return canalGroup;
+    };
+
+    for (let idx = 0; idx < 16; idx++) {
+      const group = new THREE.Group();
+      const island = new THREE.Mesh(blockIslandGeo, blockPavingMat);
+      island.position.y = 0.05;
+      group.add(island);
 
       const plotAsphaltMeshes: THREE.Mesh[] = [];
       const plotSolidMeshes: THREE.Mesh[] = [];
@@ -2848,7 +2949,8 @@ export function buildNightCityEnvironment(
         venueCollected: false,
         group,
         islandMesh: island,
-        canalGroup,
+        canalGroup: null,
+        slotIdx: idx,
         plotAsphaltMeshes,
         plotSolidMeshes,
         plotWindowMeshes,
@@ -2866,30 +2968,100 @@ export function buildNightCityEnvironment(
   };
 
   let realUrbanLife: UrbanLifeRig | null = null;
-  let cityAtlasesApplied = false;
-  const ensureUrbanLifeReady = (): UrbanLifeRig => {
-    ensureRoadGrid();
-    if (!realUrbanLife) {
-      realUrbanLife = buildUrbanLifeRig(highwayGroup, maxAnisotropy, (wx, wz, r) =>
-        resolveRoadInfrastructureCollisions(wx, wz, r)
-      );
-      realUrbanLife.warmUpStep(999);
-    }
-    return realUrbanLife;
+  let urbanLifeLoadPromise: Promise<void> | null = null;
+  let pendingReseedPose: { x: number; z: number; yaw: number } | null = null;
+  let pendingHomeDoorOpen: boolean | null = null;
+  let pendingMarshPrepare: Parameters<UrbanLifeRig['prepareMarshrutkaNextStop']> | null = null;
+  let pendingMarshBegin: Parameters<UrbanLifeRig['beginMarshrutkaStopExchange']>[0] | null = null;
+  let pendingMarshDoor: { x: number; z: number } | null = null;
+  let pendingTaxiPrepare: Parameters<UrbanLifeRig['prepareTaxiPickupPassenger']>[0] | null = null;
+  let pendingTaxiBegin: Parameters<UrbanLifeRig['beginTaxiPassengerExchange']>[0] | null = null;
+  let pendingTaxiDoor: { x: number; z: number } | null = null;
+  let pendingPizzaWaiter: Parameters<UrbanLifeRig['startPizzaWaiterScene']>[0] | null = null;
+  let pendingPizzaResident: Parameters<UrbanLifeRig['startPizzaResidentScene']>[0] | null = null;
+  let atlasWarmupStage = 0;
+  let envUpdateTicks = 0;
+
+  const ensureUrbanLifeLoading = (): void => {
+    if (realUrbanLife || urbanLifeLoadPromise || envDisposed) return;
+    urbanLifeLoadPromise = import('./urbanLife')
+      .then(({ buildUrbanLifeRig }) => {
+        if (envDisposed) return;
+        ensureRoadGrid();
+        const rig = buildUrbanLifeRig(highwayGroup, maxAnisotropy, (wx, wz, r) =>
+          resolveRoadInfrastructureCollisions(wx, wz, r)
+        );
+        realUrbanLife = rig;
+        if (pendingHomeDoorOpen !== null) {
+          rig.setPlayerHomeDoorOpen(pendingHomeDoorOpen);
+          pendingHomeDoorOpen = null;
+        }
+        if (pendingReseedPose) {
+          rig.reseedDynamicBehindPlayer(
+            pendingReseedPose.x,
+            pendingReseedPose.z,
+            pendingReseedPose.yaw
+          );
+          pendingReseedPose = null;
+        }
+        if (pendingMarshPrepare) {
+          rig.prepareMarshrutkaNextStop(...pendingMarshPrepare);
+          pendingMarshPrepare = null;
+        }
+        if (pendingMarshBegin) {
+          rig.beginMarshrutkaStopExchange(pendingMarshBegin);
+          pendingMarshBegin = null;
+          if (pendingMarshDoor) {
+            rig.updateMarshrutkaDoorTarget(pendingMarshDoor.x, pendingMarshDoor.z);
+            pendingMarshDoor = null;
+          }
+        }
+        if (pendingTaxiPrepare) {
+          rig.prepareTaxiPickupPassenger(pendingTaxiPrepare);
+          pendingTaxiPrepare = null;
+        }
+        if (pendingTaxiBegin) {
+          rig.beginTaxiPassengerExchange(pendingTaxiBegin);
+          pendingTaxiBegin = null;
+          if (pendingTaxiDoor) {
+            rig.updateTaxiDoorTarget(pendingTaxiDoor.x, pendingTaxiDoor.z);
+            pendingTaxiDoor = null;
+          }
+        }
+        if (pendingPizzaWaiter) {
+          rig.startPizzaWaiterScene(pendingPizzaWaiter);
+          pendingPizzaWaiter = null;
+        } else if (pendingPizzaResident) {
+          rig.startPizzaResidentScene(pendingPizzaResident);
+          pendingPizzaResident = null;
+        }
+      })
+      .catch((err) => {
+        urbanLifeLoadPromise = null;
+        console.warn('[Environment] Failed to load urbanLife chunk:', err);
+      });
   };
 
   let realAutoWorld: GarageAndAutoWorldRig | null = null;
+  let autoWorldLoadPromise: Promise<void> | null = null;
   let pendingAutoWorldPayload: AutoWorldSyncPayload | null = null;
-  const ensureAutoWorldReady = (): GarageAndAutoWorldRig => {
+  const ensureAutoWorldLoading = (): void => {
+    if (realAutoWorld || autoWorldLoadPromise || envDisposed) return;
     ensureRoadGrid();
-    if (!realAutoWorld) {
-      realAutoWorld = buildGarageAndAutoWorldRig(highwayGroup);
-      if (pendingAutoWorldPayload) {
-        realAutoWorld.syncState(pendingAutoWorldPayload);
-        pendingAutoWorldPayload = null;
-      }
-    }
-    return realAutoWorld;
+    autoWorldLoadPromise = import('./garageWorldSync')
+      .then(({ buildGarageAndAutoWorldRig }) => {
+        if (envDisposed) return;
+        const rig = buildGarageAndAutoWorldRig(highwayGroup);
+        if (pendingAutoWorldPayload) {
+          rig.syncState(pendingAutoWorldPayload);
+          pendingAutoWorldPayload = null;
+        }
+        realAutoWorld = rig;
+      })
+      .catch((err) => {
+        autoWorldLoadPromise = null;
+        console.warn('[Environment] Failed to load garageWorldSync chunk:', err);
+      });
   };
 
   const autoWorldProxy: GarageAndAutoWorldRig = {
@@ -2901,7 +3073,11 @@ export function buildNightCityEnvironment(
       }
     },
     update: (dt, elapsedSec, playerX, playerZ, talkingNpcId) => {
-      ensureAutoWorldReady().update(dt, elapsedSec, playerX, playerZ, talkingNpcId);
+      if (!realAutoWorld) {
+        ensureAutoWorldLoading();
+        return;
+      }
+      realAutoWorld.update(dt, elapsedSec, playerX, playerZ, talkingNpcId);
     },
     resolveCollisions: (worldX, worldZ, radius = 0.46) => {
       if (!realAutoWorld) {
@@ -2920,9 +3096,10 @@ export function buildNightCityEnvironment(
       if (!realAutoWorld) return null;
       return realAutoWorld.queryNearestInteraction(worldX, worldZ, isOnFoot);
     },
-    getNpcSpecs: () => ensureAutoWorldReady().getNpcSpecs(),
+    getNpcSpecs: () => (realAutoWorld ? realAutoWorld.getNpcSpecs() : []),
     getNpcSnapshot: (npcId) => (realAutoWorld ? realAutoWorld.getNpcSnapshot(npcId) : null),
     dispose: () => {
+      pendingAutoWorldPayload = null;
       realAutoWorld?.dispose();
     },
   };
@@ -2951,16 +3128,35 @@ export function buildNightCityEnvironment(
       return realUrbanLife ? realUrbanLife.tramVehicles : EMPTY_ARR;
     },
     updateUrbanLife: (...args) => {
-      const rig = ensureUrbanLifeReady();
-      rig.updateUrbanLife(...args);
+      if (!realUrbanLife) {
+        const px = args[0];
+        const pz = args[1];
+        const yaw = args[4] ?? 0;
+        if (pendingReseedPose) {
+          pendingReseedPose.x = px;
+          pendingReseedPose.z = pz;
+          pendingReseedPose.yaw = yaw;
+        }
+        if (envUpdateTicks >= 12) {
+          ensureUrbanLifeLoading();
+        }
+        return;
+      }
+      realUrbanLife.updateUrbanLife(...args);
     },
-    warmUpStep: (maxSlots = 999) => {
-      const rig = ensureUrbanLifeReady();
-      return rig.warmUpStep(maxSlots);
+    warmUpStep: (maxSlots = 1) => {
+      if (!realUrbanLife) {
+        ensureUrbanLifeLoading();
+        return false;
+      }
+      return realUrbanLife.warmUpStep(maxSlots);
     },
     reseedDynamicBehindPlayer: (playerX, playerZ, playerHeadingYaw = 0) => {
-      const rig = ensureUrbanLifeReady();
-      rig.reseedDynamicBehindPlayer(playerX, playerZ, playerHeadingYaw);
+      if (!realUrbanLife) {
+        pendingReseedPose = { x: playerX, z: playerZ, yaw: playerHeadingYaw };
+        return;
+      }
+      realUrbanLife.reseedDynamicBehindPlayer(playerX, playerZ, playerHeadingYaw);
     },
     resolveUrbanStaticCollisions: (worldX, worldZ, radius = 0.52) => {
       if (!realUrbanLife) {
@@ -2979,12 +3175,27 @@ export function buildNightCityEnvironment(
       realUrbanLife?.triggerHornReaction(px, pz);
     },
     startPizzaWaiterScene: (params) => {
-      ensureUrbanLifeReady().startPizzaWaiterScene(params);
+      if (!realUrbanLife) {
+        pendingPizzaWaiter = params;
+        pendingPizzaResident = null;
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.startPizzaWaiterScene(params);
     },
     startPizzaResidentScene: (params) => {
-      ensureUrbanLifeReady().startPizzaResidentScene(params);
+      if (!realUrbanLife) {
+        pendingPizzaResident = params;
+        pendingPizzaWaiter = null;
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.startPizzaResidentScene(params);
     },
-    isPizzaCutsceneActive: () => (realUrbanLife ? realUrbanLife.isPizzaCutsceneActive() : false),
+    isPizzaCutsceneActive: () =>
+      realUrbanLife
+        ? realUrbanLife.isPizzaCutsceneActive()
+        : Boolean(pendingPizzaWaiter || pendingPizzaResident),
     getPizzaSpeechAnchor: () =>
       realUrbanLife
         ? realUrbanLife.getPizzaSpeechAnchor()
@@ -2999,11 +3210,29 @@ export function buildNightCityEnvironment(
             accentHex: '#fb923c',
             mode: 'waiter',
           },
-    cancelPizzaScene: () => {
-      realUrbanLife?.cancelPizzaScene();
+    cancelPizzaScene: (flushCallbacks?: boolean) => {
+      if (!realUrbanLife) {
+        const w = pendingPizzaWaiter;
+        const r = pendingPizzaResident;
+        pendingPizzaWaiter = null;
+        pendingPizzaResident = null;
+        if (flushCallbacks) {
+          w?.onHandoff?.();
+          w?.onFinished?.();
+          r?.onHandoff?.();
+          r?.onFinished?.();
+        }
+        return;
+      }
+      realUrbanLife.cancelPizzaScene(flushCallbacks);
     },
     prepareMarshrutkaNextStop: (stopWorldX, stopWorldZ, stopHeadingYaw, waitingCount) => {
-      ensureUrbanLifeReady().prepareMarshrutkaNextStop(
+      if (!realUrbanLife) {
+        pendingMarshPrepare = [stopWorldX, stopWorldZ, stopHeadingYaw, waitingCount];
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.prepareMarshrutkaNextStop(
         stopWorldX,
         stopWorldZ,
         stopHeadingYaw,
@@ -3011,52 +3240,89 @@ export function buildNightCityEnvironment(
       );
     },
     beginMarshrutkaStopExchange: (params) => {
-      ensureUrbanLifeReady().beginMarshrutkaStopExchange(params);
+      if (!realUrbanLife) {
+        pendingMarshBegin = params;
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.beginMarshrutkaStopExchange(params);
     },
     updateMarshrutkaDoorTarget: (doorWorldX, doorWorldZ) => {
-      realUrbanLife?.updateMarshrutkaDoorTarget(doorWorldX, doorWorldZ);
+      if (!realUrbanLife) {
+        pendingMarshDoor = { x: doorWorldX, z: doorWorldZ };
+        return;
+      }
+      realUrbanLife.updateMarshrutkaDoorTarget(doorWorldX, doorWorldZ);
     },
     cancelMarshrutkaStopExchange: () => {
+      pendingMarshBegin = null;
+      pendingMarshDoor = null;
       realUrbanLife?.cancelMarshrutkaStopExchange();
     },
     getMarshrutkaStopExchangeStatus: () =>
       realUrbanLife
         ? realUrbanLife.getMarshrutkaStopExchangeStatus()
         : {
-            active: false,
+            active: Boolean(pendingMarshBegin),
             atShelterOrStage: false,
-            remainingToBoard: 0,
-            totalToBoard: 0,
-            remainingToAlight: 0,
-            totalToAlight: 0,
-            allDone: true,
-            doorShouldBeOpen: false,
+            remainingToBoard: pendingMarshBegin?.boardTargetCount ?? 0,
+            totalToBoard: pendingMarshBegin?.boardTargetCount ?? 0,
+            remainingToAlight: pendingMarshBegin?.alightTargetCount ?? 0,
+            totalToAlight: pendingMarshBegin?.alightTargetCount ?? 0,
+            allDone: !pendingMarshBegin,
+            doorShouldBeOpen: Boolean(pendingMarshBegin),
           },
     prepareTaxiPickupPassenger: (params) => {
-      ensureUrbanLifeReady().prepareTaxiPickupPassenger(params);
+      if (!realUrbanLife) {
+        pendingTaxiPrepare = params;
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.prepareTaxiPickupPassenger(params);
     },
     beginTaxiPassengerExchange: (params) => {
-      ensureUrbanLifeReady().beginTaxiPassengerExchange(params);
+      if (!realUrbanLife) {
+        pendingTaxiBegin = params;
+        ensureUrbanLifeLoading();
+        return;
+      }
+      realUrbanLife.beginTaxiPassengerExchange(params);
     },
     updateTaxiDoorTarget: (doorWorldX, doorWorldZ) => {
-      realUrbanLife?.updateTaxiDoorTarget(doorWorldX, doorWorldZ);
+      if (!realUrbanLife) {
+        pendingTaxiDoor = { x: doorWorldX, z: doorWorldZ };
+        return;
+      }
+      realUrbanLife.updateTaxiDoorTarget(doorWorldX, doorWorldZ);
     },
     cancelTaxiPassengerExchange: () => {
+      pendingTaxiBegin = null;
+      pendingTaxiDoor = null;
       realUrbanLife?.cancelTaxiPassengerExchange();
     },
     getTaxiPassengerExchangeStatus: () =>
       realUrbanLife
         ? realUrbanLife.getTaxiPassengerExchangeStatus()
         : {
-            active: false,
-            mode: 'none',
-            allDone: true,
-            doorShouldBeOpen: false,
+            active: Boolean(pendingTaxiBegin),
+            mode: pendingTaxiBegin?.mode ?? 'none',
+            allDone: !pendingTaxiBegin,
+            doorShouldBeOpen: Boolean(pendingTaxiBegin),
           },
     setPlayerHomeDoorOpen: (open: boolean) => {
-      realUrbanLife?.setPlayerHomeDoorOpen(open);
+      if (!realUrbanLife) {
+        pendingHomeDoorOpen = open;
+        return;
+      }
+      realUrbanLife.setPlayerHomeDoorOpen(open);
     },
     dispose: () => {
+      pendingMarshPrepare = null;
+      pendingMarshBegin = null;
+      pendingTaxiPrepare = null;
+      pendingTaxiBegin = null;
+      pendingPizzaWaiter = null;
+      pendingPizzaResident = null;
       realUrbanLife?.dispose();
     },
   };
@@ -3064,14 +3330,17 @@ export function buildNightCityEnvironment(
   const assignBlockSlotsForCenter = (
     centerIx: number,
     centerIz: number,
-    _deferAll: boolean
+    _deferAll: boolean,
+    bootMinimal = false
   ) => {
     if (!cityShellsReady || blockSlots.length < 16) return;
     let blkCursor = 0;
     for (let pass = 0; pass < 2; pass++) {
       for (let dz = -2; dz <= 1; dz++) {
         for (let dx = -2; dx <= 1; dx++) {
-          const isPriorityBlock = dx >= -1 && dx <= 0 && dz >= -1 && dz <= 0;
+          const isPriorityBlock = bootMinimal
+            ? dx === 0 && dz === -1
+            : dx >= -1 && dx <= 0 && dz >= -1 && dz <= 0;
           if ((pass === 0) !== isPriorityBlock) continue;
           const bx = centerIx + dx;
           const bz = centerIz + dz;
@@ -3085,13 +3354,38 @@ export function buildNightCityEnvironment(
             (bz + 0.5) * CITY_BLOCK_PITCH
           );
 
-          // Hydrate all 16 surrounding blocks immediately so zero objects pop in late
-          hydrateBlockSlot(slot);
-          slot.needsHydrate = false;
-          slot.group.visible = true;
+          if (isPriorityBlock || !_deferAll) {
+            hydrateBlockSlot(slot);
+            slot.needsHydrate = false;
+            slot.group.visible = true;
+          } else {
+            slot.needsHydrate = true;
+            slot.group.visible = false;
+          }
         }
       }
     }
+  };
+
+  const warmUpAtlasStep = () => {
+    if (atlasWarmupStage >= 4 || !cityBaseReady) return;
+    if (atlasWarmupStage === 0) {
+      const parkingAsphaltTex = track(createParkingAsphaltTexture(maxAnisotropy));
+      parkingAsphaltMat.map = parkingAsphaltTex;
+    } else if (atlasWarmupStage === 1) {
+      const graffitiAtlasTex = track(createGraffitiMuralAtlasTexture(maxAnisotropy));
+      graffitiDecalMat.map = graffitiAtlasTex;
+      graffitiDecalMat.emissiveMap = graffitiAtlasTex;
+    } else if (atlasWarmupStage === 2) {
+      const venueAtlasTex = track(createVenueSignageAtlasTexture(maxAnisotropy));
+      venueAtlasMat.map = venueAtlasTex;
+      venueAtlasMat.emissiveMap = venueAtlasTex;
+    } else if (atlasWarmupStage === 3) {
+      const billboardAtlasTex = track(createBillboardAtlasTexture(maxAnisotropy));
+      billboardAdMat.map = billboardAtlasTex;
+      billboardAdMat.emissiveMap = billboardAtlasTex;
+    }
+    atlasWarmupStage++;
   };
 
   const ensureCityReady = () => {
@@ -3102,38 +3396,10 @@ export function buildNightCityEnvironment(
       applyWeatherVisuals(currentWeather, garageGroup.visible);
       cityBaseReady = true;
     }
-    while (landscapeWarmupCursor < LANDSCAPE_TEMPLATE_COUNT) {
-      getOrBuildLandscapeTemplate(landscapeWarmupCursor++);
-    }
     if (!billboardTemplates) {
       billboardTemplates = buildBillboardTemplates(track);
     }
-    if (!cityAtlasesApplied) {
-      cityAtlasesApplied = true;
-      const venueAtlasTex = track(createVenueSignageAtlasTexture(maxAnisotropy));
-      venueAtlasMat.map = venueAtlasTex;
-      venueAtlasMat.emissiveMap = venueAtlasTex;
-      venueAtlasMat.needsUpdate = true;
-
-      const billboardAtlasTex = track(createBillboardAtlasTexture(maxAnisotropy));
-      billboardAdMat.map = billboardAtlasTex;
-      billboardAdMat.emissiveMap = billboardAtlasTex;
-      billboardAdMat.needsUpdate = true;
-
-      const parkingAsphaltTex = track(createParkingAsphaltTexture(maxAnisotropy));
-      parkingAsphaltMat.map = parkingAsphaltTex;
-      parkingAsphaltMat.needsUpdate = true;
-
-      const graffitiAtlasTex = track(createGraffitiMuralAtlasTexture(maxAnisotropy));
-      graffitiDecalMat.map = graffitiAtlasTex;
-      graffitiDecalMat.emissiveMap = graffitiAtlasTex;
-      graffitiDecalMat.needsUpdate = true;
-    }
-    while (archetypeWarmupCursor < BUILDING_ARCHETYPE_COUNT) {
-      getOrBuildArchetype(archetypeWarmupCursor++);
-    }
     buildCityBlockSlotShells();
-    ensureUrbanLifeReady().warmUpStep(999);
     cityWarmupStage = 9;
     cityAssetsReady = true;
   };
@@ -3387,7 +3653,11 @@ export function buildNightCityEnvironment(
 
     if (isCanalBlock(bx, bz)) {
       slot.islandMesh.visible = false;
-      slot.canalGroup.visible = true;
+      if (ensureSlotCanalGroup) {
+        ensureSlotCanalGroup(slot).visible = true;
+      } else if (slot.canalGroup) {
+        slot.canalGroup.visible = true;
+      }
       for (let q = 0; q < 4; q++) {
         slot.plotAsphaltMeshes[q].visible = false;
         slot.plotSolidMeshes[q].visible = false;
@@ -3407,7 +3677,7 @@ export function buildNightCityEnvironment(
     }
 
     slot.islandMesh.visible = true;
-    slot.canalGroup.visible = false;
+    if (slot.canalGroup) slot.canalGroup.visible = false;
     slot.landscapeSolidMesh.visible = true;
     slot.landscapeLightMesh.visible = true;
 
@@ -3500,10 +3770,11 @@ export function buildNightCityEnvironment(
     ensureCityReady();
     if (!cityBaseReady) return;
     if (centerIx === streamedCenterIx && centerIz === streamedCenterIz) return;
+    const isInitialBoot = Number.isNaN(streamedCenterIx);
     streamedCenterIx = centerIx;
     streamedCenterIz = centerIz;
 
-    cityGroundPlane.position.set(centerIx * CITY_BLOCK_PITCH, -0.02, centerIz * CITY_BLOCK_PITCH);
+    cityGroundPlane.position.set(centerIx * CITY_BLOCK_PITCH, -0.08, centerIz * CITY_BLOCK_PITCH);
     if (!roadGridBuilt) return;
 
     // 1. Reposition 5x5 Intersections + Toggle Even-Avenue Tramway Crossing Rails
@@ -3550,9 +3821,11 @@ export function buildNightCityEnvironment(
     lastVenueAssignZ = Number.NaN;
 
     if (cityShellsReady && billboardTemplates) {
-      assignBlockSlotsForCenter(centerIx, centerIz, false);
+      assignBlockSlotsForCenter(centerIx, centerIz, true, isInitialBoot);
     }
-    venuePoolNeedsFill = !assignNearestVenueCars(_refX, _refZ, MAX_VENUE_GARAGE_CARS);
+    venuePoolNeedsFill = isInitialBoot
+      ? true
+      : !assignNearestVenueCars(_refX, _refZ, 6);
   };
 
   const emitSparks = (
@@ -3662,27 +3935,33 @@ export function buildNightCityEnvironment(
     if (preset === 'sunset') {
       activeHighwayFogHex = 0x2c1635;
       activeHighwayFogDensity = 0.0029;
+      ambientLight.color.setHex(0x6e4a62);
+      ambientLight.intensity = 0.85;
       moonDirLight.color.setHex(0xff9e5e);
-      moonDirLight.intensity = 1.42;
-      hemiLight.color.setHex(0xd97757);
-      hemiLight.groundColor.setHex(0x281532);
-      hemiLight.intensity = 1.08;
+      moonDirLight.intensity = 1.5;
+      hemiLight.color.setHex(0xe88b68);
+      hemiLight.groundColor.setHex(0x3a2042);
+      hemiLight.intensity = 1.25;
     } else if (preset === 'rain') {
       activeHighwayFogHex = 0x111528;
       activeHighwayFogDensity = 0.0045;
-      moonDirLight.color.setHex(0x7c93c9);
-      moonDirLight.intensity = 0.78;
-      hemiLight.color.setHex(0x5264a8);
-      hemiLight.groundColor.setHex(0x121428);
-      hemiLight.intensity = 1.08;
+      ambientLight.color.setHex(0x52608a);
+      ambientLight.intensity = 0.88;
+      moonDirLight.color.setHex(0x8ea4d8);
+      moonDirLight.intensity = 0.96;
+      hemiLight.color.setHex(0x6c80c4);
+      hemiLight.groundColor.setHex(0x20243c);
+      hemiLight.intensity = 1.22;
     } else {
       activeHighwayFogHex = highwayFogHex;
       activeHighwayFogDensity = preset === 'wet' ? 0.0034 : 0.0031;
-      moonDirLight.color.setHex(0x9fb4ff);
-      moonDirLight.intensity = 1.05;
-      hemiLight.color.setHex(0x6c78d8);
-      hemiLight.groundColor.setHex(0x1a1030);
-      hemiLight.intensity = 1.08;
+      ambientLight.color.setHex(0x6e78a8);
+      ambientLight.intensity = 0.95;
+      moonDirLight.color.setHex(0xc2d4ff);
+      moonDirLight.intensity = 1.28;
+      hemiLight.color.setHex(0x9cb0f4);
+      hemiLight.groundColor.setHex(0x3b3d58);
+      hemiLight.intensity = 1.32;
     }
 
     if (highwayBaseBuilt) {
@@ -3712,19 +3991,27 @@ export function buildNightCityEnvironment(
 
       const isWetSurface = preset === 'wet' || preset === 'rain';
       const activeEnv = envReflectionsEnabled ? studioEnvTex : null;
-      roadMat.roughnessMap = isWetSurface ? puddleRoughnessTex : null;
+      const nextRoadRoughMap = isWetSurface ? puddleRoughnessTex : null;
+      const nextEnvMap = isWetSurface ? activeEnv : null;
+
+      const roadChanged =
+        roadMat.roughnessMap !== nextRoadRoughMap || roadMat.envMap !== nextEnvMap;
+      roadMat.roughnessMap = nextRoadRoughMap;
       roadMat.roughness = isWetSurface ? 0.46 : 0.80;
       roadMat.metalness = isWetSurface ? 0.28 : 0.06;
-      roadMat.envMap = isWetSurface ? activeEnv : null;
+      roadMat.envMap = nextEnvMap;
       roadMat.envMapIntensity = isWetSurface ? 0.78 : 0.16;
-      roadMat.needsUpdate = true;
+      if (roadChanged) roadMat.needsUpdate = true;
 
-      intersectionAsphaltMat.roughnessMap = isWetSurface ? puddleRoughnessTex : null;
+      const interChanged =
+        intersectionAsphaltMat.roughnessMap !== nextRoadRoughMap ||
+        intersectionAsphaltMat.envMap !== nextEnvMap;
+      intersectionAsphaltMat.roughnessMap = nextRoadRoughMap;
       intersectionAsphaltMat.roughness = isWetSurface ? 0.48 : 0.82;
       intersectionAsphaltMat.metalness = isWetSurface ? 0.26 : 0.05;
-      intersectionAsphaltMat.envMap = isWetSurface ? activeEnv : null;
+      intersectionAsphaltMat.envMap = nextEnvMap;
       intersectionAsphaltMat.envMapIntensity = isWetSurface ? 0.72 : 0.14;
-      intersectionAsphaltMat.needsUpdate = true;
+      if (interChanged) intersectionAsphaltMat.needsUpdate = true;
 
       if (smokeMat) {
         smokeMat.color.setHex(isWetSurface ? 0xbae6fd : 0xdbe4f0);
@@ -3736,26 +4023,30 @@ export function buildNightCityEnvironment(
           lampPoolMat.opacity = preset === 'sunset' ? 0.15 : isWetSurface ? 0.28 : 0.22;
         }
         if (blockPavingMat) {
+          const pavingChanged = blockPavingMat.envMap !== nextEnvMap;
           blockPavingMat.roughness = isWetSurface ? 0.50 : 0.82;
           blockPavingMat.metalness = isWetSurface ? 0.22 : 0.06;
-          blockPavingMat.envMap = isWetSurface ? activeEnv : null;
+          blockPavingMat.envMap = nextEnvMap;
           blockPavingMat.envMapIntensity = isWetSurface ? 0.68 : 0.14;
-          blockPavingMat.needsUpdate = true;
+          if (pavingChanged) blockPavingMat.needsUpdate = true;
         }
       }
       if (buildingMaterialsBuilt && parkingAsphaltMat) {
+        const parkChanged = parkingAsphaltMat.envMap !== nextEnvMap;
         parkingAsphaltMat.roughness = isWetSurface ? 0.30 : 0.74;
         parkingAsphaltMat.metalness = isWetSurface ? 0.36 : 0.10;
-        parkingAsphaltMat.envMap = isWetSurface ? activeEnv : null;
+        parkingAsphaltMat.envMap = nextEnvMap;
         parkingAsphaltMat.envMapIntensity = isWetSurface ? 0.80 : 0.18;
-        parkingAsphaltMat.needsUpdate = true;
+        if (parkChanged) parkingAsphaltMat.needsUpdate = true;
       }
     }
 
     if (isGarage) {
-      hemiLight.color.setHex(0x6c78d8);
-      hemiLight.groundColor.setHex(0x1a1030);
-      hemiLight.intensity = 1.08;
+      ambientLight.color.setHex(0x4a5580);
+      ambientLight.intensity = 0.75;
+      hemiLight.color.setHex(0x8ba0e8);
+      hemiLight.groundColor.setHex(0x262040);
+      hemiLight.intensity = 1.18;
     } else {
       bgColor.setHex(activeHighwayFogHex);
       fog.color.setHex(activeHighwayFogHex);
@@ -3893,6 +4184,8 @@ export function buildNightCityEnvironment(
     if (!cityBaseReady) {
       ensureCityReady();
     }
+    envUpdateTicks++;
+    let didHeavyFrameWork = false;
 
     if (cameraPos) {
       skyAnchor.position.copy(cameraPos);
@@ -3928,6 +4221,7 @@ export function buildNightCityEnvironment(
         }
       }
 
+      let hydratedThisFrame = 0;
       for (let b = 0; b < blockSlots.length; b++) {
         const s = blockSlots[b];
         if (!s.needsHydrate) continue;
@@ -3935,9 +4229,40 @@ export function buildNightCityEnvironment(
         s.needsHydrate = false;
         s.group.visible = true;
         venuePoolNeedsFill = true;
+        hydratedThisFrame++;
+        didHeavyFrameWork = true;
+        if (hydratedThisFrame >= 1) break;
       }
 
-      if (cachedNeighborhoodVenueCars.length > 0) {
+      if (!didHeavyFrameWork && envUpdateTicks >= 2 && atlasWarmupStage < 4) {
+        warmUpAtlasStep();
+        didHeavyFrameWork = true;
+      }
+
+      if (!realUrbanLife && !urbanLifeLoadPromise && (atlasWarmupStage >= 4 || envUpdateTicks >= 10)) {
+        ensureUrbanLifeLoading();
+      }
+
+      if (
+        !didHeavyFrameWork &&
+        atlasWarmupStage >= 4 &&
+        envUpdateTicks >= 24 &&
+        envUpdateTicks % 18 === 0 &&
+        landscapeWarmupCursor < LANDSCAPE_TEMPLATE_COUNT
+      ) {
+        while (
+          landscapeWarmupCursor < LANDSCAPE_TEMPLATE_COUNT &&
+          landscapeTemplateCache[landscapeWarmupCursor]
+        ) {
+          landscapeWarmupCursor++;
+        }
+        if (landscapeWarmupCursor < LANDSCAPE_TEMPLATE_COUNT) {
+          getOrBuildLandscapeTemplate(landscapeWarmupCursor++);
+          didHeavyFrameWork = true;
+        }
+      }
+
+      if (!didHeavyFrameWork && cachedNeighborhoodVenueCars.length > 0) {
         const vMoveDx = playerWorldX - lastVenueAssignX;
         const vMoveDz = playerWorldZ - lastVenueAssignZ;
         if (
@@ -3948,10 +4273,12 @@ export function buildNightCityEnvironment(
           venuePoolNeedsFill = !assignNearestVenueCars(
             playerWorldX,
             playerWorldZ,
-            MAX_VENUE_GARAGE_CARS
+            2
           );
         }
       }
+    } else if (!didHeavyFrameWork && envUpdateTicks >= 2 && atlasWarmupStage < 4) {
+      warmUpAtlasStep();
     }
 
     // Smart Distance LOD for urban block fine details (> 340m culls accents, billboards & wall murals)

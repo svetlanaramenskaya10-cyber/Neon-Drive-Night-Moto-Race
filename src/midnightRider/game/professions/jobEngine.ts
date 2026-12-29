@@ -660,7 +660,8 @@ export function tickUniversalMission(
   failed: boolean;
   failReason?: string;
 } {
-  const remaining = Math.max(0, mission.timerRemainingSec - dt);
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+  const remaining = Math.max(0, mission.timerRemainingSec - safeDt);
   const distToDest = Math.hypot(
     mission.destinationLocation.worldX - playerWorldX,
     mission.destinationLocation.worldZ - playerWorldZ

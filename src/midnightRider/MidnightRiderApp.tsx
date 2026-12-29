@@ -3,11 +3,13 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FXAAPass } from 'three/examples/jsm/postprocessing/FXAAPass.js';
 import { getPerfProfile, syncPerfProfileFromGl } from '../game/perfProfile';
 import {
   Award,
@@ -51,10 +53,18 @@ import {
 } from 'lucide-react';
 import { CyberAudioEngine, RADIO_TRACKS } from './audio/synthEngine';
 import { GpsLiveState, GpsNavigator, GpsRadarPoi } from './components/GpsNavigator';
-import { CityMapModal } from './components/CityMapModal';
-import { IntercomModal } from './components/IntercomModal';
-import { WardrobeModal } from './components/WardrobeModal';
-import { SmartHomeModal } from './components/SmartHomeModal';
+const CityMapModal = React.lazy(() =>
+  import('./components/CityMapModal').then((m) => ({ default: m.CityMapModal }))
+);
+const IntercomModal = React.lazy(() =>
+  import('./components/IntercomModal').then((m) => ({ default: m.IntercomModal }))
+);
+const WardrobeModal = React.lazy(() =>
+  import('./components/WardrobeModal').then((m) => ({ default: m.WardrobeModal }))
+);
+const SmartHomeModal = React.lazy(() =>
+  import('./components/SmartHomeModal').then((m) => ({ default: m.SmartHomeModal }))
+);
 import {
   findNearestGasStationAnchor,
   getAutoMarketAnchor,
@@ -99,10 +109,16 @@ import {
   PersonalMobilityRig,
 } from './game/personalMobility3d';
 import type { AutoNpcSpec, AutoWorldInteractTarget } from './game/garageWorldSync';
-import { AutoNpcDialogueModal } from './components/AutoNpcDialogueModal';
-import { GarageFleetModal } from './components/GarageFleetModal';
-import { PcAutoBrowserModal } from './components/PcAutoBrowserModal';
-import { buildTowTruck3D, TowTruckRig } from './game/towTruck3d';
+const AutoNpcDialogueModal = React.lazy(() =>
+  import('./components/AutoNpcDialogueModal').then((m) => ({ default: m.AutoNpcDialogueModal }))
+);
+const GarageFleetModal = React.lazy(() =>
+  import('./components/GarageFleetModal').then((m) => ({ default: m.GarageFleetModal }))
+);
+const PcAutoBrowserModal = React.lazy(() =>
+  import('./components/PcAutoBrowserModal').then((m) => ({ default: m.PcAutoBrowserModal }))
+);
+import type { TowTruckRig } from './game/towTruck3d';
 import {
   BIKE_FUEL_MAX_LITERS,
   BIKE_LOW_FUEL_THRESHOLD_LITERS,
@@ -120,8 +136,7 @@ import {
   TOW_TRUCK_RESERVE_LITERS,
 } from './game/economy';
 import { buildCyberCockpitRig, CockpitRig } from './game/cockpit';
-import {
-  buildVehicleCockpitManager,
+import type {
   CockpitVehicleKind,
   VehicleCockpitManager,
 } from './game/vehicleCockpits';
@@ -133,24 +148,26 @@ import {
 } from './game/entities';
 import { buildNightCityEnvironment, EnvironmentRig } from './game/environment';
 import { buildDetailedSuperbike3D, SuperbikeRig } from './game/moto3d';
-import { buildPlayerCharacter3D, PlayerCharacterRig } from './game/playerCharacter3d';
-import { buildWearableBagRig, WearableBagRig } from './game/wearables3d';
-import { HandsAndCharacterLabModal } from './components/HandsAndCharacterLabModal';
+import type { PlayerCharacterRig } from './game/playerCharacter3d';
+import type { WearableBagRig } from './game/wearables3d';
+const HandsAndCharacterLabModal = React.lazy(() =>
+  import('./components/HandsAndCharacterLabModal').then((m) => ({
+    default: m.HandsAndCharacterLabModal,
+  }))
+);
 import {
   LabVehicleId,
   loadAppliedLabStore,
   RigLabStore,
   saveAppliedLabStore,
 } from './game/lab/labTypesAndDefaults';
-import {
+import type {
   ApartmentSeatId,
-  buildPlayerResidentialInteriorRig,
   InteriorAudioCallbacks,
   PlayerApartmentRig,
   SmartHomeState,
   SmartHomeToggleKey,
 } from './game/playerApartment3d';
-import { buildPlayerDachaInteriorRig } from './game/playerDachaInterior3d';
 import {
   CITY_BLOCK_PITCH,
   computeDynamicGpsGuidance,
@@ -216,7 +233,9 @@ import { stagedLoader } from './game/loading/stagedLoader';
 import { preloadFerrariGlb, warmUpDracoGlbCache } from './game/neonDrift/ferrariGlbLoader';
 import { CloudSyncStatusBadge } from '../components/CloudSyncStatusBadge';
 import { SaveToastNotification, formatSaveReasonLabel } from './components/SaveToastNotification';
-import { NightMotoSavesModal } from './components/NightMotoSavesModal';
+const NightMotoSavesModal = React.lazy(() =>
+  import('./components/NightMotoSavesModal').then((m) => ({ default: m.NightMotoSavesModal }))
+);
 
 const PLAYER_HOME_ANCHOR = getPlayerHomeAnchor();
 const PLAYER_GARAGES_ANCHOR = getPlayerGaragesAnchor();
@@ -237,8 +256,14 @@ import {
   sanitizeMissionState,
 } from './game/missions';
 import { PizzaHudTracker } from './components/PizzaHudTracker';
-import { PizzaDispatchModal } from './components/PizzaDispatchModal';
-import { PizzaDeliveryResultModal } from './components/PizzaDeliveryResultModal';
+const PizzaDispatchModal = React.lazy(() =>
+  import('./components/PizzaDispatchModal').then((m) => ({ default: m.PizzaDispatchModal }))
+);
+const PizzaDeliveryResultModal = React.lazy(() =>
+  import('./components/PizzaDeliveryResultModal').then((m) => ({
+    default: m.PizzaDeliveryResultModal,
+  }))
+);
 import {
   applyPizzaCargoImpact,
   completePizzaDelivery,
@@ -262,11 +287,22 @@ import {
   tickActivePizzaOrder,
 } from './game/pizzaDelivery';
 import { cloudSaveAdapter } from '../save/cloudSaveAdapter';
-import { ProfessionsHubModal } from './components/ProfessionsHubModal';
-import { TaxiDispatchModal } from './components/TaxiDispatchModal';
+const ProfessionsHubModal = React.lazy(() =>
+  import('./components/ProfessionsHubModal').then((m) => ({ default: m.ProfessionsHubModal }))
+);
+const TaxiDispatchModal = React.lazy(() =>
+  import('./components/TaxiDispatchModal').then((m) => ({ default: m.TaxiDispatchModal }))
+);
 import { TaxiHudOverlay } from './components/TaxiHudOverlay';
-import { TaxiResultModal } from './components/TaxiResultModal';
-import { TransitResultModal, TransitRouteModal } from './components/TransitRouteModal';
+const TaxiResultModal = React.lazy(() =>
+  import('./components/TaxiResultModal').then((m) => ({ default: m.TaxiResultModal }))
+);
+const TransitResultModal = React.lazy(() =>
+  import('./components/TransitRouteModal').then((m) => ({ default: m.TransitResultModal }))
+);
+const TransitRouteModal = React.lazy(() =>
+  import('./components/TransitRouteModal').then((m) => ({ default: m.TransitRouteModal }))
+);
 import { TransitHudOverlay } from './components/TransitHudOverlay';
 import { UniversalMissionTracker } from './components/UniversalMissionTracker';
 import {
@@ -341,9 +377,13 @@ import {
   createRouteObstacleRig,
   RouteObstacleRig,
 } from './game/professions/routeObstacles';
-import { MidnightGPModal } from './components/MidnightGPModal';
+const MidnightGPModal = React.lazy(() =>
+  import('./components/MidnightGPModal').then((m) => ({ default: m.MidnightGPModal }))
+);
 import { RaceHudOverlay } from './components/RaceHudOverlay';
-import { RaceResultModal } from './components/RaceResultModal';
+const RaceResultModal = React.lazy(() =>
+  import('./components/RaceResultModal').then((m) => ({ default: m.RaceResultModal }))
+);
 import {
   buildRaceTrack,
   BuiltRaceTrack,
@@ -1018,13 +1058,13 @@ export default function App({
     playerMobilityRigs: Partial<Record<PersonalMobilityId, PersonalMobilityRig>>;
     ensurePlayerMobilityRig: ((mId: PersonalMobilityId) => PersonalMobilityRig) | null;
     playerCharacterRig: PlayerCharacterRig | null;
-    ensurePlayerCharacterRig: (() => PlayerCharacterRig) | null;
+    ensurePlayerCharacterRig: (() => PlayerCharacterRig | null) | null;
     droppedBagRig: WearableBagRig | null;
-    ensureDroppedBagRig: (() => WearableBagRig) | null;
+    ensureDroppedBagRig: (() => WearableBagRig | null) | null;
     playerApartmentRig: PlayerApartmentRig | null;
-    ensurePlayerApartmentRig: (() => PlayerApartmentRig) | null;
+    ensurePlayerApartmentRig: (() => Promise<PlayerApartmentRig | null>) | null;
     playerDachaRig: PlayerApartmentRig | null;
-    ensurePlayerDachaRig: (() => PlayerApartmentRig) | null;
+    ensurePlayerDachaRig: (() => Promise<PlayerApartmentRig | null>) | null;
     transitBeaconRig: TransitStopBeaconRig | null;
     pizzaBeaconRig: TransitStopBeaconRig | null;
     taxiBeaconRig: TaxiBeaconRig | null;
@@ -4085,7 +4125,7 @@ export default function App({
     if (sim.playerDachaRig) {
       sim.playerDachaRig.rootGroup.visible = false;
     }
-    const aptRig = sim.ensurePlayerApartmentRig?.();
+    const aptRig = sim.playerApartmentRig;
     if (aptRig) {
       aptRig.rootGroup.visible = true;
       const pose = aptRig.getSpawnPoseAtLobby();
@@ -4096,6 +4136,20 @@ export default function App({
       const shState = aptRig.getSmartHomeState();
       setSmartHomeState(shState);
       sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
+    } else if (sim.ensurePlayerApartmentRig) {
+      showPopup('ЗАГРУЗКА КВАРТИРЫ...', 'cyan', 'Подготовка 3D-интерьера');
+      void sim.ensurePlayerApartmentRig().then((loadedRig) => {
+        if (!loadedRig || stateRefs.current.playerLocation !== 'interior' || stateRefs.current.interiorKind !== 'apartment') return;
+        loadedRig.rootGroup.visible = true;
+        const pose = loadedRig.getSpawnPoseAtLobby();
+        sim.worldX = pose.x;
+        sim.groundY = pose.y;
+        sim.worldZ = pose.z;
+        sim.headingYaw = pose.yaw;
+        const shState = loadedRig.getSmartHomeState();
+        setSmartHomeState(shState);
+        sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
+      });
     }
 
     sim.onFootSpeedMps = 0;
@@ -4168,7 +4222,7 @@ export default function App({
     if (sim.playerApartmentRig) {
       sim.playerApartmentRig.rootGroup.visible = false;
     }
-    const dachaRig = sim.ensurePlayerDachaRig?.();
+    const dachaRig = sim.playerDachaRig;
     if (dachaRig) {
       dachaRig.rootGroup.visible = true;
       const pose = dachaRig.getSpawnPoseAtLobby();
@@ -4179,6 +4233,20 @@ export default function App({
       const shState = dachaRig.getSmartHomeState();
       setSmartHomeState(shState);
       sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
+    } else if (sim.ensurePlayerDachaRig) {
+      showPopup('ЗАГРУЗКА ДАЧИ...', 'cyan', 'Подготовка 3D-интерьера');
+      void sim.ensurePlayerDachaRig().then((loadedRig) => {
+        if (!loadedRig || stateRefs.current.playerLocation !== 'interior' || stateRefs.current.interiorKind !== 'dacha') return;
+        loadedRig.rootGroup.visible = true;
+        const pose = loadedRig.getSpawnPoseAtLobby();
+        sim.worldX = pose.x;
+        sim.groundY = pose.y;
+        sim.worldZ = pose.z;
+        sim.headingYaw = pose.yaw;
+        const shState = loadedRig.getSmartHomeState();
+        setSmartHomeState(shState);
+        sim.envRig?.setInteriorDarkMode(!shState.daylightOn);
+      });
     }
 
     sim.onFootSpeedMps = 0;
@@ -8410,7 +8478,7 @@ export default function App({
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
 
-    const camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 960);
+    const camera = new THREE.PerspectiveCamera(75, width / height, 0.22, 780);
     // YXZ Euler order guarantees camera.rotation.z horizon lean always rolls around view forward across all 360° headings!
     camera.rotation.order = 'YXZ';
     const startInHighway = stateRefs.current.screenMode === 'highway';
@@ -8456,38 +8524,62 @@ export default function App({
     let disposed = false;
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
+    let fxaaPass: FXAAPass | null = null;
     const initBloomComposer = () => {
       if (!perf.enableBloom || composer || disposed) return;
       const w = Math.max(1, mount.clientWidth || window.innerWidth);
       const h = Math.max(1, mount.clientHeight || window.innerHeight);
-      const nextComposer = new EffectComposer(renderer);
+      const pr = renderer.getPixelRatio();
+      const rtW = Math.max(1, Math.floor(w * pr));
+      const rtH = Math.max(1, Math.floor(h * pr));
+      const hasFloatRt =
+        renderer.capabilities.isWebGL2 &&
+        Boolean(renderer.extensions.has('EXT_color_buffer_float'));
+      const useMsaa =
+        renderer.capabilities.isWebGL2 &&
+        hasFloatRt &&
+        !perf.isLowEnd &&
+        !perf.isIntegratedGpu;
+      const maxSamples = useMsaa
+        ? Math.min(renderer.capabilities.maxSamples || 0, 4)
+        : 0;
+      const composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+        type: hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType,
+        samples: maxSamples,
+      });
+      const nextComposer = new EffectComposer(renderer, composerTarget);
       nextComposer.addPass(new RenderPass(scene, camera));
       // Soft selective HDR bloom (only emissive neon & taillights glow; zero white paint/road blowout!)
+      const bloomDiv = perf.isLowEnd || perf.isIntegratedGpu ? 4 : 3;
       const nextBloom = new UnrealBloomPass(
-        new THREE.Vector2(Math.max(1, Math.floor(w / 3)), Math.max(1, Math.floor(h / 3))),
+        new THREE.Vector2(
+          Math.max(1, Math.floor(w / bloomDiv)),
+          Math.max(1, Math.floor(h / bloomDiv))
+        ),
         startInHighway ? 0.15 : 0.28,
         startInHighway ? 0.20 : 0.26,
         startInHighway ? 1.85 : 1.28
       );
       nextComposer.addPass(nextBloom);
+      nextComposer.addPass(new OutputPass());
+      if (maxSamples === 0) {
+        const nextFxaa = new FXAAPass();
+        nextFxaa.material.uniforms['resolution'].value.set(1 / rtW, 1 / rtH);
+        nextComposer.addPass(nextFxaa);
+        fxaaPass = nextFxaa;
+      }
+      nextComposer.setPixelRatio(pr);
       nextComposer.setSize(w, h);
       bloomPass = nextBloom;
       composer = nextComposer;
     };
-    if (perf.enableBloom) {
-      initBloomComposer();
-    }
 
-    const maxAnisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+    const maxAnisotropy = Math.min(perf.isLowEnd ? 8 : 16, renderer.capabilities.getMaxAnisotropy());
     stagedLoader.setStage('city_streaming', 60, 'Построение кварталов...', '');
     const envRig = buildNightCityEnvironment(scene, renderer, maxAnisotropy, startInHighway ? 'highway' : 'garage');
     envRig.enableEnvReflections();
     envRig.setWeatherPreset(stateRefs.current.weatherPreset);
     audio.setWeatherPreset(stateRefs.current.weatherPreset);
-    envRig.setSceneMode(startInHighway ? 'highway' : 'garage');
-    if (startInHighway) {
-      envRig.warmUpCityStep();
-    }
     simRef.current.envRig = envRig;
 
     const startBikeId = stateRefs.current.bikeId;
@@ -8512,7 +8604,66 @@ export default function App({
       }
       return cockpitRig;
     };
-    const vehicleCockpitManager = buildVehicleCockpitManager(maxAnisotropy);
+    const cockpitProxyGroup = new THREE.Group();
+    cockpitProxyGroup.visible = false;
+    let realVehicleCockpitMgr: VehicleCockpitManager | null = null;
+    let vehicleCockpitLoadPromise: Promise<void> | null = null;
+    let pendingCockpitVisible: CockpitVehicleKind | null = null;
+    let pendingCockpitAllTuning: Parameters<VehicleCockpitManager['applyAllTuning']>[0] =
+      rigLabStoreRef.current.vehicles;
+    const ensureVehicleCockpitManagerLoading = () => {
+      if (realVehicleCockpitMgr || vehicleCockpitLoadPromise || disposed) return;
+      vehicleCockpitLoadPromise = import('./game/vehicleCockpits')
+        .then(({ buildVehicleCockpitManager }) => {
+          if (disposed) return;
+          const mgr = buildVehicleCockpitManager(maxAnisotropy);
+          mgr.applyAllTuning(pendingCockpitAllTuning);
+          mgr.setVisible(pendingCockpitVisible);
+          cockpitProxyGroup.add(mgr.cockpitGroup);
+          cockpitProxyGroup.visible = pendingCockpitVisible !== null;
+          realVehicleCockpitMgr = mgr;
+        })
+        .catch((err) => {
+          vehicleCockpitLoadPromise = null;
+          console.warn('[MidnightRider] Failed to load vehicleCockpits chunk:', err);
+        });
+    };
+    const vehicleCockpitManager: VehicleCockpitManager = {
+      cockpitGroup: cockpitProxyGroup,
+      setVisible: (kind) => {
+        pendingCockpitVisible = kind;
+        if (realVehicleCockpitMgr) {
+          realVehicleCockpitMgr.setVisible(kind);
+          cockpitProxyGroup.visible = kind !== null;
+        } else if (kind !== null) {
+          cockpitProxyGroup.visible = false;
+          ensureVehicleCockpitManagerLoading();
+        } else {
+          cockpitProxyGroup.visible = false;
+        }
+      },
+      applyTuning: (kind, tuning) => {
+        if (realVehicleCockpitMgr) {
+          realVehicleCockpitMgr.applyTuning(kind, tuning);
+        }
+      },
+      applyAllTuning: (map) => {
+        pendingCockpitAllTuning = map;
+        if (realVehicleCockpitMgr) {
+          realVehicleCockpitMgr.applyAllTuning(map);
+        }
+      },
+      update: (kind, tel, dt) => {
+        if (realVehicleCockpitMgr) {
+          realVehicleCockpitMgr.update(kind, tel, dt);
+        } else if (kind !== null) {
+          ensureVehicleCockpitManagerLoading();
+        }
+      },
+      dispose: () => {
+        realVehicleCockpitMgr?.dispose();
+      },
+    };
     vehicleCockpitManager.applyAllTuning(rigLabStoreRef.current.vehicles);
     vehicleCockpitManager.setVisible(null);
     camera.add(vehicleCockpitManager.cockpitGroup);
@@ -8596,7 +8747,7 @@ export default function App({
           car.chassisId,
           car.upgrades.paintHex,
           car.upgrades.neonHex,
-          true,
+          false,
           {
             body: car.upgrades.paintHex,
             neon: car.upgrades.neonHex,
@@ -8647,65 +8798,111 @@ export default function App({
     simRef.current.ensurePlayerMobilityRig = ensurePlayerMobilityRig;
     syncAutoWorldRef.current();
     let playerCharacterRig: PlayerCharacterRig | null = null;
-    const ensurePlayerCharacterRig = (): PlayerCharacterRig => {
-      if (!playerCharacterRig) {
-        playerCharacterRig = buildPlayerCharacter3D();
-        playerCharacterRig.setAppearance(stateRefs.current.playerAppearance);
-        playerCharacterRig.applyTuning(rigLabStoreRef.current.character);
-        playerCharacterRig.setBagCarried(!(simRef.current.droppedBag?.active));
-        playerCharacterRig.rootGroup.visible = false;
-        scene.add(playerCharacterRig.rootGroup);
-        simRef.current.playerCharacterRig = playerCharacterRig;
+    let playerCharacterLoadPromise: Promise<void> | null = null;
+    const ensurePlayerCharacterRig = (): PlayerCharacterRig | null => {
+      if (playerCharacterRig) return playerCharacterRig;
+      if (!playerCharacterLoadPromise && !disposed) {
+        playerCharacterLoadPromise = import('./game/playerCharacter3d')
+          .then(({ buildPlayerCharacter3D }) => {
+            if (disposed || playerCharacterRig) return;
+            const rig = buildPlayerCharacter3D();
+            rig.setAppearance(stateRefs.current.playerAppearance);
+            rig.applyTuning(rigLabStoreRef.current.character);
+            rig.setBagCarried(!(simRef.current.droppedBag?.active));
+            rig.rootGroup.visible = false;
+            scene.add(rig.rootGroup);
+            playerCharacterRig = rig;
+            simRef.current.playerCharacterRig = rig;
+          })
+          .catch((err) => {
+            playerCharacterLoadPromise = null;
+            console.warn('[MidnightRider] Failed to load playerCharacter3d chunk:', err);
+          });
       }
       return playerCharacterRig;
     };
     simRef.current.ensurePlayerCharacterRig = ensurePlayerCharacterRig;
     let droppedBagRig: WearableBagRig | null = null;
-    const ensureDroppedBagRig = (): WearableBagRig => {
-      if (!droppedBagRig) {
-        droppedBagRig = buildWearableBagRig();
-        droppedBagRig.setMode('dropped');
-        droppedBagRig.rootGroup.visible = false;
-        scene.add(droppedBagRig.rootGroup);
-        simRef.current.droppedBagRig = droppedBagRig;
+    let droppedBagLoadPromise: Promise<void> | null = null;
+    const ensureDroppedBagRig = (): WearableBagRig | null => {
+      if (droppedBagRig) return droppedBagRig;
+      if (!droppedBagLoadPromise && !disposed) {
+        droppedBagLoadPromise = import('./game/wearables3d')
+          .then(({ buildWearableBagRig }) => {
+            if (disposed || droppedBagRig) return;
+            const rig = buildWearableBagRig();
+            rig.setMode('dropped');
+            rig.rootGroup.visible = false;
+            scene.add(rig.rootGroup);
+            droppedBagRig = rig;
+            simRef.current.droppedBagRig = rig;
+          })
+          .catch((err) => {
+            droppedBagLoadPromise = null;
+            console.warn('[MidnightRider] Failed to load wearables3d chunk:', err);
+          });
       }
       return droppedBagRig;
     };
     simRef.current.ensureDroppedBagRig = ensureDroppedBagRig;
     let playerApartmentRig: PlayerApartmentRig | null = null;
-    const ensurePlayerApartmentRig = (): PlayerApartmentRig => {
-      if (!playerApartmentRig) {
-        playerApartmentRig = buildPlayerResidentialInteriorRig(scene, maxAnisotropy);
-        playerApartmentRig.setMirrorCallbacks({
-          onBeforeMirrorRender: () => {
-            simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
-          },
-          onAfterMirrorRender: () => {
-            simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
-          },
+    let playerApartmentLoadPromise: Promise<PlayerApartmentRig | null> | null = null;
+    const ensurePlayerApartmentRig = (): Promise<PlayerApartmentRig | null> => {
+      if (playerApartmentRig) return Promise.resolve(playerApartmentRig);
+      if (playerApartmentLoadPromise) return playerApartmentLoadPromise;
+      playerApartmentLoadPromise = import('./game/playerApartment3d')
+        .then(({ buildPlayerResidentialInteriorRig }) => {
+          if (disposed) return null;
+          const rig = buildPlayerResidentialInteriorRig(scene, maxAnisotropy);
+          rig.setMirrorCallbacks({
+            onBeforeMirrorRender: () => {
+              simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
+            },
+            onAfterMirrorRender: () => {
+              simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
+            },
+          });
+          rig.setShowcaseAppearance(stateRefs.current.playerAppearance);
+          playerApartmentRig = rig;
+          simRef.current.playerApartmentRig = rig;
+          return rig;
+        })
+        .catch((err) => {
+          playerApartmentLoadPromise = null;
+          console.warn('[MidnightRider] Failed to load playerApartment3d chunk:', err);
+          return null;
         });
-        playerApartmentRig.setShowcaseAppearance(stateRefs.current.playerAppearance);
-        simRef.current.playerApartmentRig = playerApartmentRig;
-      }
-      return playerApartmentRig;
+      return playerApartmentLoadPromise;
     };
     simRef.current.ensurePlayerApartmentRig = ensurePlayerApartmentRig;
     let playerDachaRig: PlayerApartmentRig | null = null;
-    const ensurePlayerDachaRig = (): PlayerApartmentRig => {
-      if (!playerDachaRig) {
-        playerDachaRig = buildPlayerDachaInteriorRig(scene, maxAnisotropy);
-        playerDachaRig.setMirrorCallbacks({
-          onBeforeMirrorRender: () => {
-            simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
-          },
-          onAfterMirrorRender: () => {
-            simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
-          },
+    let playerDachaLoadPromise: Promise<PlayerApartmentRig | null> | null = null;
+    const ensurePlayerDachaRig = (): Promise<PlayerApartmentRig | null> => {
+      if (playerDachaRig) return Promise.resolve(playerDachaRig);
+      if (playerDachaLoadPromise) return playerDachaLoadPromise;
+      playerDachaLoadPromise = import('./game/playerDachaInterior3d')
+        .then(({ buildPlayerDachaInteriorRig }) => {
+          if (disposed) return null;
+          const rig = buildPlayerDachaInteriorRig(scene, maxAnisotropy);
+          rig.setMirrorCallbacks({
+            onBeforeMirrorRender: () => {
+              simRef.current.playerCharacterRig?.setMirrorReflectionPass(true);
+            },
+            onAfterMirrorRender: () => {
+              simRef.current.playerCharacterRig?.setMirrorReflectionPass(false);
+            },
+          });
+          rig.setShowcaseAppearance(stateRefs.current.playerAppearance);
+          playerDachaRig = rig;
+          simRef.current.playerDachaRig = rig;
+          return rig;
+        })
+        .catch((err) => {
+          playerDachaLoadPromise = null;
+          console.warn('[MidnightRider] Failed to load playerDachaInterior3d chunk:', err);
+          return null;
         });
-        playerDachaRig.setShowcaseAppearance(stateRefs.current.playerAppearance);
-        simRef.current.playerDachaRig = playerDachaRig;
-      }
-      return playerDachaRig;
+      return playerDachaLoadPromise;
     };
     simRef.current.ensurePlayerDachaRig = ensurePlayerDachaRig;
     let transitBeaconRig: TransitStopBeaconRig | null = null;
@@ -8756,11 +8953,22 @@ export default function App({
     const routeObstacleRig = createRouteObstacleRig(scene);
     simRef.current.routeObstacleRig = routeObstacleRig;
     let towTruckRig: TowTruckRig | null = null;
-    const ensureTowTruckRig = (): TowTruckRig => {
-      if (!towTruckRig) {
-        towTruckRig = buildTowTruck3D();
-        scene.add(towTruckRig.rootGroup);
-        simRef.current.towTruckRig = towTruckRig;
+    let towTruckLoadPromise: Promise<void> | null = null;
+    const ensureTowTruckRig = (): TowTruckRig | null => {
+      if (towTruckRig) return towTruckRig;
+      if (!towTruckLoadPromise && !disposed) {
+        towTruckLoadPromise = import('./game/towTruck3d')
+          .then(({ buildTowTruck3D }) => {
+            if (disposed || towTruckRig) return;
+            const rig = buildTowTruck3D();
+            scene.add(rig.rootGroup);
+            towTruckRig = rig;
+            simRef.current.towTruckRig = rig;
+          })
+          .catch((err) => {
+            towTruckLoadPromise = null;
+            console.warn('[MidnightRider] Failed to load towTruck3d chunk:', err);
+          });
       }
       return towTruckRig;
     };
@@ -8891,9 +9099,8 @@ export default function App({
     }
     simRef.current.orbs = orbs;
 
-    // Spawn all traffic vehicles immediately at startup so every car is rendered right away
+    // Traffic & urbanLife stream smoothly right after Frame 1 for fastest possible boot
     if (startInHighway) {
-      simRef.current.ensureAllTrafficReady();
       envRig.urbanLife.reseedDynamicBehindPlayer(
         simRef.current.worldX,
         simRef.current.worldZ,
@@ -8920,7 +9127,17 @@ export default function App({
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
-      composer?.setSize(w, h);
+      if (composer) {
+        const pr = renderer.getPixelRatio();
+        composer.setPixelRatio(pr);
+        composer.setSize(w, h);
+        if (fxaaPass) {
+          fxaaPass.material.uniforms['resolution'].value.set(
+            1 / Math.max(1, Math.floor(w * pr)),
+            1 / Math.max(1, Math.floor(h * pr))
+          );
+        }
+      }
     };
     const resizeObs = new ResizeObserver(handleResize);
     resizeObs.observe(mount);
@@ -9559,10 +9776,10 @@ export default function App({
                 settled = true;
                 clearTimeout(guard);
                 gl.deleteSync(sync);
-                setTimeout(resolve, 8);
+                setTimeout(resolve, 60);
               }
             };
-            const guard = setTimeout(done, 48);
+            const guard = setTimeout(done, 120);
             const poll = () => {
               if (settled) return;
               const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
@@ -9575,6 +9792,7 @@ export default function App({
 
     let rafId = 0;
     let glbWarmupTimer: number | null = null;
+    let bloomInitTimer: number | null = null;
     let lastUiSync = 0;
     let garageFramesRendered = 0;
     let highwayFramesRendered = 0;
@@ -9584,10 +9802,13 @@ export default function App({
     let lastServiceBayX = Number.NaN;
     let lastServiceBayZ = Number.NaN;
     const clock = new THREE.Clock();
+    let smoothDt = 1 / 60;
 
     const frame = () => {
       if (disposed) return;
-      const dt = Math.min(clock.getDelta(), 0.05);
+      const rawDt = Math.min(Math.max(clock.getDelta(), 0.001), 0.036);
+      smoothDt = smoothDt * 0.72 + rawDt * 0.28;
+      const dt = smoothDt;
       const elapsed = clock.elapsedTime;
       const sim = simRef.current;
       const mode = stateRefs.current.screenMode;
@@ -9679,22 +9900,39 @@ export default function App({
       /* ======================================================================
          MODE B: 360° OPEN-WORLD DRIFT KING CITY × MIDNIGHT RIDER COCKPIT + GPS
          ====================================================================== */
-      if (traffic.length < FULL_NEON_DRIFT_TRAFFIC_ROSTER.length) {
-        simRef.current.ensureAllTrafficReady();
+      if (
+        firstHighwayFrameDone &&
+        highwayFramesRendered >= 4 &&
+        highwayFramesRendered % 4 === 0 &&
+        traffic.length < FULL_NEON_DRIFT_TRAFFIC_ROSTER.length
+      ) {
+        if ((highwayFramesRendered & 4) === 0 && traffic.length > 0) {
+          entityFactory.warmUpProfilesStep(1);
+        } else {
+          spawnTrafficStep(1);
+        }
       }
       if (!superbikeRig && stateRefs.current.cameraMode === CameraMode.Chase) {
         ensureSuperbikeRig();
       }
-      renderer.toneMappingExposure = THREE.MathUtils.damp(
-        renderer.toneMappingExposure,
-        1.16,
-        6,
-        dt
-      );
+      if (Math.abs(renderer.toneMappingExposure - 1.16) > 0.002) {
+        renderer.toneMappingExposure = THREE.MathUtils.damp(
+          renderer.toneMappingExposure,
+          1.16,
+          6,
+          dt
+        );
+      }
       if (bloomPass) {
-        bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.15, 6, dt);
-        bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.20, 6, dt);
-        bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.85, 6, dt);
+        if (Math.abs(bloomPass.strength - 0.15) > 0.001) {
+          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.15, 6, dt);
+        }
+        if (Math.abs(bloomPass.radius - 0.20) > 0.001) {
+          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.20, 6, dt);
+        }
+        if (Math.abs(bloomPass.threshold - 1.85) > 0.002) {
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.85, 6, dt);
+        }
       }
 
       const activeBikeId = stateRefs.current.bikeId;
@@ -9795,8 +10033,9 @@ export default function App({
         // Animated 3D Flatbed Tow Truck Cutscene State Machine
         if (sim.towPhase !== 'idle') {
           const ttRig = ensureTowTruckRig();
-          ttRig.rootGroup.visible = true;
-          ttRig.setBeacons(true, elapsed);
+          if (ttRig) {
+            ttRig.rootGroup.visible = true;
+            ttRig.setBeacons(true, elapsed);
           sim.towTimer += dt;
           let ttWheelSpeed = 0;
           let ttSteer = 0;
@@ -10076,6 +10315,7 @@ export default function App({
             ttRig.rootGroup.rotation.set(0, sim.towTruckYaw, 0);
             ttRig.updateMotion(0, sim.towDeckTilt, 0, dt);
           }
+          }
         }
 
         const raceCountdownLock = sim.activeRaceState?.phase === 'countdown';
@@ -10099,7 +10339,8 @@ export default function App({
             sim.headingYaw += yawDiff * Math.min(1, dt * 6.2);
             if (sim.pizzaParkLockTimer <= 0) {
               sim.pizzaParkLock = false;
-              envRig.urbanLife.cancelPizzaScene();
+              sim.pizzaParkLockTimer = 0;
+              envRig.urbanLife.cancelPizzaScene(true);
             }
           }
           sim.speed = raceCountdownLock ? 0 : THREE.MathUtils.damp(sim.speed, 0, 10, dt);
@@ -10771,30 +11012,34 @@ export default function App({
           } else {
             if (playerDachaRig) playerDachaRig.rootGroup.visible = false;
           }
-          const aptRig = isDacha ? ensurePlayerDachaRig() : ensurePlayerApartmentRig();
-          aptRig.rootGroup.visible = true;
-          aptRig.update(dt, elapsed, sim.groundY, sim.worldZ);
-          if (stateRefs.current.seatedFurnitureId) {
-            const pose = aptRig.getSeatPose(stateRefs.current.seatedFurnitureId);
-            if (pose) {
-              sim.worldX = pose.seatX;
-              sim.worldZ = pose.seatZ;
-              sim.headingYaw = pose.seatYaw;
-              sim.groundY = pose.seatY;
-            }
+          const aptRig = isDacha ? playerDachaRig : playerApartmentRig;
+          if (!aptRig) {
+            void (isDacha ? ensurePlayerDachaRig() : ensurePlayerApartmentRig());
           } else {
-            const floorY = aptRig.getFloorY(sim.worldX, sim.worldZ, sim.groundY);
-            if (floorY > sim.groundY) {
-              sim.groundY = Math.max(
-                THREE.MathUtils.damp(sim.groundY, floorY, 48, dt),
-                floorY - 0.004
-              );
+            aptRig.rootGroup.visible = true;
+            aptRig.update(dt, elapsed, sim.groundY, sim.worldZ);
+            if (stateRefs.current.seatedFurnitureId) {
+              const pose = aptRig.getSeatPose(stateRefs.current.seatedFurnitureId);
+              if (pose) {
+                sim.worldX = pose.seatX;
+                sim.worldZ = pose.seatZ;
+                sim.headingYaw = pose.seatYaw;
+                sim.groundY = pose.seatY;
+              }
             } else {
-              sim.groundY = THREE.MathUtils.damp(sim.groundY, floorY, 38, dt);
+              const floorY = aptRig.getFloorY(sim.worldX, sim.worldZ, sim.groundY);
+              if (floorY > sim.groundY) {
+                sim.groundY = Math.max(
+                  THREE.MathUtils.damp(sim.groundY, floorY, 48, dt),
+                  floorY - 0.004
+                );
+              } else {
+                sim.groundY = THREE.MathUtils.damp(sim.groundY, floorY, 38, dt);
+              }
+              const colApt = aptRig.resolveCollision(sim.worldX, sim.worldZ, sim.groundY, 0.3);
+              sim.worldX = colApt.x;
+              sim.worldZ = colApt.z;
             }
-            const colApt = aptRig.resolveCollision(sim.worldX, sim.worldZ, sim.groundY, 0.3);
-            sim.worldX = colApt.x;
-            sim.worldZ = colApt.z;
           }
           sim.hopY = 0;
           sim.hopVelY = 0;
@@ -11833,6 +12078,9 @@ export default function App({
                 envRig.urbanLife.updateMarshrutkaDoorTarget(doorWorldX, doorWorldZ);
               }
               stopExchangeStatus = envRig.urbanLife.getMarshrutkaStopExchangeStatus();
+            } else if (sim.startedStopExchangeKey === activeStopObj.stopId) {
+              sim.startedStopExchangeKey = '';
+              envRig.urbanLife.cancelMarshrutkaStopExchange();
             }
           }
           const fastBoardLvl =
@@ -11989,6 +12237,14 @@ export default function App({
               seed: curTaxiOrder.clientAppearanceSeed,
             });
             showPopup('ПОСАДКА ПАССАЖИРА', 'cyan', curTaxiOrder.clientName);
+          } else if (taxiRes.transition === 'abort_boarding') {
+            envRig.urbanLife.prepareTaxiPickupPassenger({
+              pickupWorldX: curTaxiOrder.pickupWorldX,
+              pickupWorldZ: curTaxiOrder.pickupWorldZ,
+              pickupHeadingYaw: curTaxiOrder.pickupHeadingYaw,
+              charKind: curTaxiOrder.clientCharKind,
+              seed: curTaxiOrder.clientAppearanceSeed,
+            });
           } else if (taxiRes.transition === 'picked_up') {
             envRig.urbanLife.cancelTaxiPassengerExchange();
             audio.playOrbPickup(true);
@@ -13812,7 +14068,9 @@ export default function App({
             }
           }
         );
-        envRig.autoWorld.update(dt, elapsed, sim.worldX, sim.worldZ, stateRefs.current.talkingNpcId);
+        if (firstHighwayFrameDone) {
+          envRig.autoWorld.update(dt, elapsed, sim.worldX, sim.worldZ, stateRefs.current.talkingNpcId);
+        }
 
         // Curbside Parked Vehicles & Taxis on Hazard Lights OBB & Near-Miss
         const parkedList = envRig.urbanLife.parkedVehicles;
@@ -14564,14 +14822,16 @@ export default function App({
         }
 
         const charRig = ensurePlayerCharacterRig();
-        charRig.setBagCarried(!(sim.droppedBag?.active));
+        charRig?.setBagCarried(!(sim.droppedBag?.active));
         if (sim.droppedBag?.active) {
           const dbRig = ensureDroppedBagRig();
-          dbRig.setBagId(sim.droppedBag.bagId);
-          dbRig.setMode('dropped');
-          dbRig.rootGroup.position.set(sim.droppedBag.worldX, sim.droppedBag.groundY, sim.droppedBag.worldZ);
-          dbRig.rootGroup.rotation.set(0, sim.droppedBag.yaw, 0);
-          dbRig.rootGroup.visible = sim.droppedBag.location === (inInterior ? 'interior' : 'street');
+          if (dbRig) {
+            dbRig.setBagId(sim.droppedBag.bagId);
+            dbRig.setMode('dropped');
+            dbRig.rootGroup.position.set(sim.droppedBag.worldX, sim.droppedBag.groundY, sim.droppedBag.worldZ);
+            dbRig.rootGroup.rotation.set(0, sim.droppedBag.yaw, 0);
+            dbRig.rootGroup.visible = sim.droppedBag.location === (inInterior ? 'interior' : 'street');
+          }
         } else if (droppedBagRig) {
           droppedBagRig.rootGroup.visible = false;
         }
@@ -14592,37 +14852,41 @@ export default function App({
         }
 
         const is1stPersonFoot = !isWardrobeCam && camMode !== CameraMode.Chase;
-        charRig.setFirstPersonMode(is1stPersonFoot);
-        charRig.rootGroup.visible = true;
+        if (charRig) {
+          charRig.setFirstPersonMode(is1stPersonFoot);
+          charRig.rootGroup.visible = true;
+        }
         const camHeadRelYaw = Math.atan2(
           Math.sin(sim.camOrbitYaw - sim.headingYaw),
           Math.cos(sim.camOrbitYaw - sim.headingYaw)
         );
-        const stepRes = charRig.updateLocomotion({
-          worldX: sim.worldX,
-          groundY: sim.groundY,
-          worldZ: sim.worldZ,
-          headingYaw: sim.headingYaw,
-          signedSpeedMps:
-            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootFwdMps,
-          lateralSpeedMps:
-            sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootLatMps,
-          isRunning: !activeSeatPose && sim.onFootSprinting,
-          turnRateRad: activeSeatPose ? 0 : sim.onFootTurnRateRad,
-          timeSec: elapsed,
-          dt,
-          jumpOffsetY: activeSeatPose ? 0 : sim.onFootJumpY,
-          verticalVelY: activeSeatPose ? 0 : sim.onFootJumpVelY,
-          isGrounded: activeSeatPose ? true : sim.onFootGrounded,
-          crouch01: activeSeatPose ? 0 : sim.onFootCrouch01,
-          landingImpact01: activeSeatPose ? 0 : sim.onFootLandingImpact,
-          camLookRelYaw:
-            activeSeatPose || isWardrobeCam || Math.abs(camHeadRelYaw) > 1.35 ? 0 : camHeadRelYaw,
-          camLookRelPitch: activeSeatPose || isWardrobeCam ? 0 : sim.camOrbitPitch + 0.14,
-          sitState: activeSeatPose,
-        });
+        const stepRes = charRig
+          ? charRig.updateLocomotion({
+              worldX: sim.worldX,
+              groundY: sim.groundY,
+              worldZ: sim.worldZ,
+              headingYaw: sim.headingYaw,
+              signedSpeedMps:
+                sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootFwdMps,
+              lateralSpeedMps:
+                sim.pizzaParkLock || isWardrobeCam || activeSeatPose ? 0 : sim.onFootLatMps,
+              isRunning: !activeSeatPose && sim.onFootSprinting,
+              turnRateRad: activeSeatPose ? 0 : sim.onFootTurnRateRad,
+              timeSec: elapsed,
+              dt,
+              jumpOffsetY: activeSeatPose ? 0 : sim.onFootJumpY,
+              verticalVelY: activeSeatPose ? 0 : sim.onFootJumpVelY,
+              isGrounded: activeSeatPose ? true : sim.onFootGrounded,
+              crouch01: activeSeatPose ? 0 : sim.onFootCrouch01,
+              landingImpact01: activeSeatPose ? 0 : sim.onFootLandingImpact,
+              camLookRelYaw:
+                activeSeatPose || isWardrobeCam || Math.abs(camHeadRelYaw) > 1.35 ? 0 : camHeadRelYaw,
+              camLookRelPitch: activeSeatPose || isWardrobeCam ? 0 : sim.camOrbitPitch + 0.14,
+              sitState: activeSeatPose,
+            })
+          : null;
         if (
-          stepRes.footstepEvent &&
+          stepRes?.footstepEvent &&
           !sim.pizzaParkLock &&
           !activeSeatPose &&
           !isWardrobeCam &&
@@ -15726,16 +15990,16 @@ export default function App({
                   : activeTaxiNow?.tier === 'comfort'
                     ? '#f59e0b'
                     : '#facc15'
-              : vKind === 'marshrutka'
-                ? (activeShiftNow?.accentHex ?? '#facc15')
+              : vKind === 'marshrutka' || vKind === 'bus'
+                ? (activeShiftNow?.accentHex ?? (vKind === 'bus' ? '#0ea5e9' : '#facc15'))
                 : (activeMobUnit?.bodyHex ?? PERSONAL_MOBILITY_SPECS[vKind]?.defaultBodyHex ?? '#0ea5e9');
         const vNeonHex =
           vKind === 'car'
             ? (activeOwned?.upgrades.neonHex ?? '#00f2ff')
             : vKind === 'taxi'
               ? '#facc15'
-              : vKind === 'marshrutka'
-                ? (activeShiftNow?.accentHex ?? '#f59e0b')
+              : vKind === 'marshrutka' || vKind === 'bus'
+                ? (activeShiftNow?.accentHex ?? (vKind === 'bus' ? '#38bdf8' : '#f59e0b'))
                 : (activeMobUnit?.neonHex ?? PERSONAL_MOBILITY_SPECS[vKind]?.defaultNeonHex ?? '#00f2ff');
         const taxiDistM = activeTaxiNow
           ? Math.hypot(
@@ -15755,7 +16019,9 @@ export default function App({
                   ? 185
                   : vKind === 'marshrutka'
                     ? 135
-                    : (PERSONAL_MOBILITY_SPECS[vKind]?.maxSpeedKmh ?? 70),
+                    : vKind === 'bus'
+                      ? 105
+                      : (PERSONAL_MOBILITY_SPECS[vKind]?.maxSpeedKmh ?? 70),
             steerFiltered: sim.steerFiltered,
             leanAngle: sim.leanAngle,
             throttle01: sim.throttlePos,
@@ -16406,13 +16672,19 @@ export default function App({
         firstHighwayFrameDone = true;
         stagedLoader.setStage('complete', 100, 'Город готов', '');
         setHighwayBootReady(true);
+        if (perf.enableBloom) {
+          bloomInitTimer = window.setTimeout(() => {
+            bloomInitTimer = null;
+            if (!disposed) initBloomComposer();
+          }, 450);
+        }
         glbWarmupTimer = window.setTimeout(() => {
           glbWarmupTimer = null;
           if (!disposed) {
             preloadFerrariGlb();
             warmUpDracoGlbCache();
           }
-        }, 900);
+        }, 5000);
       }
 
       afterDraw().then(() => {
@@ -16425,6 +16697,7 @@ export default function App({
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
+      if (bloomInitTimer !== null) window.clearTimeout(bloomInitTimer);
       if (glbWarmupTimer !== null) window.clearTimeout(glbWarmupTimer);
       resizeObs.disconnect();
       window.removeEventListener('keydown', onKeyDown);
@@ -19541,170 +19814,180 @@ export default function App({
       <SaveToastNotification />
 
       {/* Cyberpunk Saves & Slots Modal */}
-      <NightMotoSavesModal
-        isOpen={savesModalOpen}
-        initialTab={savesModalTab}
-        onClose={() => setSavesModalOpen(false)}
-        onProfileRestored={handleProfileRestored}
-        onContinueGame={() => {
-          if (stateRefs.current.screenMode === 'garage') {
-            launchHighwayRaceInternal(true);
-          } else if (stateRefs.current.isPaused) {
-            stateRefs.current.isPaused = false;
-            setIsPaused(false);
-          }
-        }}
-      />
+      {savesModalOpen && (
+        <Suspense fallback={null}>
+          <NightMotoSavesModal
+            isOpen={savesModalOpen}
+            initialTab={savesModalTab}
+            onClose={() => setSavesModalOpen(false)}
+            onProfileRestored={handleProfileRestored}
+            onContinueGame={() => {
+              if (stateRefs.current.screenMode === 'garage') {
+                launchHighwayRaceInternal(true);
+              } else if (stateRefs.current.isPaused) {
+                stateRefs.current.isPaused = false;
+                setIsPaused(false);
+              }
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Hands & Character Lab Overlay */}
       {rigLabOpen && (
-        <HandsAndCharacterLabModal
-          initialStore={rigLabStore}
-          initialVehicleId={(() => {
-            const vm = stateRefs.current.playerVehicleMode;
-            if (
-              vm === 'car' ||
-              vm === 'taxi' ||
-              vm === 'marshrutka' ||
-              vm === 'quad' ||
-              vm === 'moped' ||
-              vm === 'escooter'
-            ) {
-              return vm as LabVehicleId;
-            }
-            return 'moto';
-          })()}
-          onApply={(nextStore) => {
-            saveAppliedLabStore(nextStore);
-            setRigLabStore(nextStore);
-            rigLabStoreRef.current = nextStore;
-            simRef.current.cockpitRig?.applyTuning(nextStore.vehicles.moto);
-            simRef.current.vehicleCockpitManager?.applyAllTuning(nextStore.vehicles);
-            simRef.current.playerCharacterRig?.applyTuning(nextStore.character);
-          }}
-          onClose={() => setRigLabOpen(false)}
-        />
+        <Suspense fallback={null}>
+          <HandsAndCharacterLabModal
+            initialStore={rigLabStore}
+            initialVehicleId={(() => {
+              const vm = stateRefs.current.playerVehicleMode;
+              if (
+                vm === 'car' ||
+                vm === 'taxi' ||
+                vm === 'marshrutka' ||
+                vm === 'quad' ||
+                vm === 'moped' ||
+                vm === 'escooter'
+              ) {
+                return vm as LabVehicleId;
+              }
+              return 'moto';
+            })()}
+            onApply={(nextStore) => {
+              saveAppliedLabStore(nextStore);
+              setRigLabStore(nextStore);
+              rigLabStoreRef.current = nextStore;
+              simRef.current.cockpitRig?.applyTuning(nextStore.vehicles.moto);
+              simRef.current.vehicleCockpitManager?.applyAllTuning(nextStore.vehicles);
+              simRef.current.playerCharacterRig?.applyTuning(nextStore.character);
+            }}
+            onClose={() => setRigLabOpen(false)}
+          />
+        </Suspense>
       )}
 
       {/* Pizza Delivery Profession Dispatch & Career Modal */}
-      <PizzaDispatchModal
-        isOpen={Boolean(pizzaDispatchSession)}
-        pizzaState={pizzaState}
-        offers={pizzaDispatchSession?.offers || []}
-        nearbyPizzeria={pizzaDispatchSession?.pizzeria || null}
-        playerWorldX={hudPos.x}
-        playerWorldZ={hudPos.z}
-        onClose={closePizzaDispatch}
-        onRefreshOffers={refreshPizzaOffers}
-        onAcceptOffer={acceptPizzaOffer}
-        onAbandonOrder={abandonActivePizzaOrder}
-        onRenameAgency={renameDeliveryAgency}
-        onClaimAgencyDividend={claimAgencyDividend}
-      />
+      {Boolean(pizzaDispatchSession) && (
+        <Suspense fallback={null}>
+          <PizzaDispatchModal
+            isOpen={Boolean(pizzaDispatchSession)}
+            pizzaState={pizzaState}
+            offers={pizzaDispatchSession?.offers || []}
+            nearbyPizzeria={pizzaDispatchSession?.pizzeria || null}
+            playerWorldX={hudPos.x}
+            playerWorldZ={hudPos.z}
+            onClose={closePizzaDispatch}
+            onRefreshOffers={refreshPizzaOffers}
+            onAcceptOffer={acceptPizzaOffer}
+            onAbandonOrder={abandonActivePizzaOrder}
+            onRenameAgency={renameDeliveryAgency}
+            onClaimAgencyDividend={claimAgencyDividend}
+          />
+        </Suspense>
+      )}
 
       {/* Pizza Delivery Scorecard Result Modal */}
-      <PizzaDeliveryResultModal
-        summary={pizzaResultSummary}
-        agencyBrandName={pizzaState.deliveryAgency.brandName}
-        onClose={() => {
-          stateRefs.current.isPizzaResultOpen = false;
-          setPizzaResultSummary(null);
-        }}
-        onNextOrder={() => {
-          stateRefs.current.isPizzaResultOpen = false;
-          setPizzaResultSummary(null);
-          openPizzaDispatch();
-        }}
-        onRepeatOrder={
-          lastPizzaOfferRef.current
-            ? () => {
-                const offer = lastPizzaOfferRef.current;
-                stateRefs.current.isPizzaResultOpen = false;
-                setPizzaResultSummary(null);
-                if (offer) acceptPizzaOffer(offer);
-              }
-            : undefined
-        }
-      />
+      {Boolean(pizzaResultSummary) && (
+        <Suspense fallback={null}>
+          <PizzaDeliveryResultModal
+            summary={pizzaResultSummary}
+            agencyBrandName={pizzaState.deliveryAgency.brandName}
+            onClose={() => {
+              stateRefs.current.isPizzaResultOpen = false;
+              setPizzaResultSummary(null);
+            }}
+            onNextOrder={() => {
+              stateRefs.current.isPizzaResultOpen = false;
+              setPizzaResultSummary(null);
+              openPizzaDispatch();
+            }}
+            onRepeatOrder={
+              lastPizzaOfferRef.current
+                ? () => {
+                    const offer = lastPizzaOfferRef.current;
+                    stateRefs.current.isPizzaResultOpen = false;
+                    setPizzaResultSummary(null);
+                    if (offer) acceptPizzaOffer(offer);
+                  }
+                : undefined
+            }
+          />
+        </Suspense>
+      )}
 
       {/* Unified Professions Hub & Universal Job/Mission Center ([U]) */}
-      <ProfessionsHubModal
-        isOpen={isProfessionsHubOpen}
-        initialProfessionId={hubInitialProfId}
-        careerState={careerState}
-        pizzaState={pizzaState}
-        pizzaOffers={
-          isProfessionsHubOpen
-            ? generatePizzaOrderOffers(
-                pizzaState,
-                hudPos.x,
-                hudPos.z,
-                weatherPreset,
-                undefined,
-                pizzaOfferSeedRef.current
-              )
-            : []
-        }
-        taxiOffers={
-          isProfessionsHubOpen
-            ? generateTaxiOrderOffers(
-                careerState,
-                hudPos.x,
-                hudPos.z,
-                weatherPreset,
-                taxiOfferSeed
-              )
-            : []
-        }
-        raceProgress={raceProgress}
-        raceDifficulty={raceProgress.preferredDifficulty}
-        playerCredits={tuningCredits}
-        playerWorldX={hudPos.x}
-        playerWorldZ={hudPos.z}
-        weatherPreset={weatherPreset}
-        isAtBusStop={Boolean(stopInteractPrompt?.found)}
-        nearestStopName={stopInteractPrompt?.stopName || 'Городская остановка'}
-        onClose={closeProfessionsHub}
-        onSelectProfession={(profId) => {
-          syncCareerAndSave(
-            {
-              ...stateRefs.current.careerState,
-              activeProfessionId: profId,
-              updatedAt: Date.now(),
-            },
-            'profession_selected',
-            false
-          );
-        }}
-        onAcceptPizzaOffer={handleAcceptUniversalPizzaOffer}
-        onStartMarshrutkaRoute={startMarshrutkaShift}
-        onAcceptTaxiOffer={handleAcceptUniversalTaxiOffer}
-        onOpenTaxiDispatch={() => {
-          closeProfessionsHub();
-          openTaxiDispatch();
-        }}
-        onOpenMidnightGp={() => {
-          closeProfessionsHub();
-          openMidnightGp();
-        }}
-        onChangeRaceDifficulty={handleChangeRaceDifficulty}
-        onStartRaceStage={startNightMotoRace}
-        onStartRandomJob={handleStartRandomProfessionJob}
-        onReplayHistoryItem={handleReplayCareerHistoryItem}
-        onCancelActiveMission={() => {
-          if (stateRefs.current.careerState.activeTaxiOrder) {
-            abandonTaxiOrder();
-          } else if (stateRefs.current.careerState.activeTransitShift) {
-            abandonMarshrutkaShift();
-          } else if (stateRefs.current.pizzaState.activeOrder) {
-            abandonActivePizzaOrder();
-          } else if (stateRefs.current.careerState.activeMission) {
-            abandonUniversalMission();
-          }
-        }}
-        onUpgradeSkill={handleUpgradeProfessionSkill}
-        onNavigateToStart={handleNavigateToProfessionStart}
-      />
+      {isProfessionsHubOpen && (
+        <Suspense fallback={null}>
+          <ProfessionsHubModal
+            isOpen={isProfessionsHubOpen}
+            initialProfessionId={hubInitialProfId}
+            careerState={careerState}
+            pizzaState={pizzaState}
+            pizzaOffers={generatePizzaOrderOffers(
+              pizzaState,
+              hudPos.x,
+              hudPos.z,
+              weatherPreset,
+              undefined,
+              pizzaOfferSeedRef.current
+            )}
+            taxiOffers={generateTaxiOrderOffers(
+              careerState,
+              hudPos.x,
+              hudPos.z,
+              weatherPreset,
+              taxiOfferSeed
+            )}
+            raceProgress={raceProgress}
+            raceDifficulty={raceProgress.preferredDifficulty}
+            playerCredits={tuningCredits}
+            playerWorldX={hudPos.x}
+            playerWorldZ={hudPos.z}
+            weatherPreset={weatherPreset}
+            isAtBusStop={Boolean(stopInteractPrompt?.found)}
+            nearestStopName={stopInteractPrompt?.stopName || 'Городская остановка'}
+            onClose={closeProfessionsHub}
+            onSelectProfession={(profId) => {
+              syncCareerAndSave(
+                {
+                  ...stateRefs.current.careerState,
+                  activeProfessionId: profId,
+                  updatedAt: Date.now(),
+                },
+                'profession_selected',
+                false
+              );
+            }}
+            onAcceptPizzaOffer={handleAcceptUniversalPizzaOffer}
+            onStartMarshrutkaRoute={startMarshrutkaShift}
+            onAcceptTaxiOffer={handleAcceptUniversalTaxiOffer}
+            onOpenTaxiDispatch={() => {
+              closeProfessionsHub();
+              openTaxiDispatch();
+            }}
+            onOpenMidnightGp={() => {
+              closeProfessionsHub();
+              openMidnightGp();
+            }}
+            onChangeRaceDifficulty={handleChangeRaceDifficulty}
+            onStartRaceStage={startNightMotoRace}
+            onStartRandomJob={handleStartRandomProfessionJob}
+            onReplayHistoryItem={handleReplayCareerHistoryItem}
+            onCancelActiveMission={() => {
+              if (stateRefs.current.careerState.activeTaxiOrder) {
+                abandonTaxiOrder();
+              } else if (stateRefs.current.careerState.activeTransitShift) {
+                abandonMarshrutkaShift();
+              } else if (stateRefs.current.pizzaState.activeOrder) {
+                abandonActivePizzaOrder();
+              } else if (stateRefs.current.careerState.activeMission) {
+                abandonUniversalMission();
+              }
+            }}
+            onUpgradeSkill={handleUpgradeProfessionSkill}
+            onNavigateToStart={handleNavigateToProfessionStart}
+          />
+        </Suspense>
+      )}
 
       {/* Midnight GP Live Telemetry & Countdown Overlay */}
       {screenMode === 'highway' && activeRaceUi && !zenMode && (
@@ -19716,129 +19999,149 @@ export default function App({
       )}
 
       {/* Midnight GP Championship Briefing & Stage Selector Modal */}
-      <MidnightGPModal
-        isOpen={isMidnightGpOpen}
-        progress={raceProgress}
-        difficulty={raceProgress.preferredDifficulty}
-        playerCredits={tuningCredits}
-        playerWorldX={hudPos.x}
-        playerWorldZ={hudPos.z}
-        hasBlockingShift={Boolean(
-          careerState.activeTransitShift ||
-            careerState.activeTaxiOrder ||
-            pizzaState.activeOrder
-        )}
-        onClose={closeMidnightGp}
-        onChangeDifficulty={handleChangeRaceDifficulty}
-        onStartStage={startNightMotoRace}
-        onNavigateToPaddock={() => {
-          closeMidnightGp();
-          handleNavigateToProfessionStart('racer');
-        }}
-        onOpenGarageTuning={() => {
-          closeMidnightGp();
-          openGarage();
-        }}
-      />
+      {isMidnightGpOpen && (
+        <Suspense fallback={null}>
+          <MidnightGPModal
+            isOpen={isMidnightGpOpen}
+            progress={raceProgress}
+            difficulty={raceProgress.preferredDifficulty}
+            playerCredits={tuningCredits}
+            playerWorldX={hudPos.x}
+            playerWorldZ={hudPos.z}
+            hasBlockingShift={Boolean(
+              careerState.activeTransitShift ||
+                careerState.activeTaxiOrder ||
+                pizzaState.activeOrder
+            )}
+            onClose={closeMidnightGp}
+            onChangeDifficulty={handleChangeRaceDifficulty}
+            onStartStage={startNightMotoRace}
+            onNavigateToPaddock={() => {
+              closeMidnightGp();
+              handleNavigateToProfessionStart('racer');
+            }}
+            onOpenGarageTuning={() => {
+              closeMidnightGp();
+              openGarage();
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Midnight GP Post-Race Podium & Prize Result Modal */}
-      <RaceResultModal
-        result={raceResultSummary}
-        onNextStage={() => {
-          if (!raceResultSummary) return;
-          const nextNum = Math.min(5, raceResultSummary.stageNumber + 1);
-          const nextIds: RaceStageId[] = [
-            'stage_1_midtown_snake',
-            'stage_2_arasaka_chicanes',
-            'stage_3_harbor_hairpins',
-            'stage_4_canal_bridge',
-            'stage_5_grand_finale',
-          ];
-          const nextId = nextIds[nextNum - 1] ?? 'stage_5_grand_finale';
-          const runDiff = raceResultSummary.difficulty;
-          stateRefs.current.isRaceResultOpen = false;
-          setRaceResultSummary(null);
-          startNightMotoRace(nextId, runDiff);
-        }}
-        onReplay={() => {
-          if (!raceResultSummary) return;
-          const sid = raceResultSummary.stageId;
-          const runDiff = raceResultSummary.difficulty;
-          stateRefs.current.isRaceResultOpen = false;
-          setRaceResultSummary(null);
-          startNightMotoRace(sid, runDiff);
-        }}
-        onReturnToCity={() => {
-          stateRefs.current.isRaceResultOpen = false;
-          setRaceResultSummary(null);
-        }}
-      />
+      {Boolean(raceResultSummary) && (
+        <Suspense fallback={null}>
+          <RaceResultModal
+            result={raceResultSummary}
+            onNextStage={() => {
+              if (!raceResultSummary) return;
+              const nextNum = Math.min(5, raceResultSummary.stageNumber + 1);
+              const nextIds: RaceStageId[] = [
+                'stage_1_midtown_snake',
+                'stage_2_arasaka_chicanes',
+                'stage_3_harbor_hairpins',
+                'stage_4_canal_bridge',
+                'stage_5_grand_finale',
+              ];
+              const nextId = nextIds[nextNum - 1] ?? 'stage_5_grand_finale';
+              const runDiff = raceResultSummary.difficulty;
+              stateRefs.current.isRaceResultOpen = false;
+              setRaceResultSummary(null);
+              startNightMotoRace(nextId, runDiff);
+            }}
+            onReplay={() => {
+              if (!raceResultSummary) return;
+              const sid = raceResultSummary.stageId;
+              const runDiff = raceResultSummary.difficulty;
+              stateRefs.current.isRaceResultOpen = false;
+              setRaceResultSummary(null);
+              startNightMotoRace(sid, runDiff);
+            }}
+            onReturnToCity={() => {
+              stateRefs.current.isRaceResultOpen = false;
+              setRaceResultSummary(null);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Public Transit Route Selection Modal (Stop [E]) */}
-      <TransitRouteModal
-        isOpen={Boolean(transitRouteModalAnchor)}
-        stopAnchor={transitRouteModalAnchor}
-        careerState={careerState}
-        onSelectRoute={startMarshrutkaShift}
-        onClose={closeTransitRoutePicker}
-      />
+      {Boolean(transitRouteModalAnchor) && (
+        <Suspense fallback={null}>
+          <TransitRouteModal
+            isOpen={Boolean(transitRouteModalAnchor)}
+            stopAnchor={transitRouteModalAnchor}
+            careerState={careerState}
+            onSelectRoute={startMarshrutkaShift}
+            onClose={closeTransitRoutePicker}
+          />
+        </Suspense>
+      )}
 
       {/* Public Transit Shift Result Modal */}
-      <TransitResultModal
-        summary={transitResultSummary}
-        driverReputation={careerState.reputation.byProfession.marshrutka_driver ?? 0}
-        onRepeatRoute={(routeId) => {
-          stateRefs.current.isTransitResultOpen = false;
-          setTransitResultSummary(null);
-          startMarshrutkaShift(routeId);
-        }}
-        onReturnToBike={() => {
-          stateRefs.current.isTransitResultOpen = false;
-          setTransitResultSummary(null);
-        }}
-      />
+      {Boolean(transitResultSummary) && (
+        <Suspense fallback={null}>
+          <TransitResultModal
+            summary={transitResultSummary}
+            driverReputation={careerState.reputation.byProfession.marshrutka_driver ?? 0}
+            onRepeatRoute={(routeId) => {
+              stateRefs.current.isTransitResultOpen = false;
+              setTransitResultSummary(null);
+              startMarshrutkaShift(routeId);
+            }}
+            onReturnToBike={() => {
+              stateRefs.current.isTransitResultOpen = false;
+              setTransitResultSummary(null);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Taxi Dispatch Modal (Stand [E] / Professions Hub) */}
-      <TaxiDispatchModal
-        isOpen={Boolean(taxiDispatchAnchor)}
-        standName={taxiDispatchAnchor?.venueName || 'Стоянка такси'}
-        careerState={careerState}
-        taxiOffers={
-          taxiDispatchAnchor
-            ? generateTaxiOrderOffers(
-                careerState,
-                hudPos.x,
-                hudPos.z,
-                weatherPreset,
-                taxiOfferSeed
-              )
-            : []
-        }
-        hasActiveJob={
-          Boolean(careerState.activeTaxiOrder) ||
-          Boolean(careerState.activeTransitShift) ||
-          Boolean(pizzaState.activeOrder)
-        }
-        onRefreshOffers={() => setTaxiOfferSeed((s) => s + 1)}
-        onAcceptOffer={startTaxiOrder}
-        onClose={closeTaxiDispatch}
-      />
+      {Boolean(taxiDispatchAnchor) && (
+        <Suspense fallback={null}>
+          <TaxiDispatchModal
+            isOpen={Boolean(taxiDispatchAnchor)}
+            standName={taxiDispatchAnchor?.venueName || 'Стоянка такси'}
+            careerState={careerState}
+            taxiOffers={generateTaxiOrderOffers(
+              careerState,
+              hudPos.x,
+              hudPos.z,
+              weatherPreset,
+              taxiOfferSeed
+            )}
+            hasActiveJob={
+              Boolean(careerState.activeTaxiOrder) ||
+              Boolean(careerState.activeTransitShift) ||
+              Boolean(pizzaState.activeOrder)
+            }
+            onRefreshOffers={() => setTaxiOfferSeed((s) => s + 1)}
+            onAcceptOffer={startTaxiOrder}
+            onClose={closeTaxiDispatch}
+          />
+        </Suspense>
+      )}
 
       {/* Taxi Order Result Scorecard Modal */}
-      <TaxiResultModal
-        summary={taxiResultSummary}
-        driverReputation={careerState.reputation.byProfession.taxi_driver ?? 0}
-        onRepeatTier={repeatTaxiTier}
-        onOpenDispatch={() => {
-          stateRefs.current.isTaxiResultOpen = false;
-          setTaxiResultSummary(null);
-          openTaxiDispatch();
-        }}
-        onClose={() => {
-          stateRefs.current.isTaxiResultOpen = false;
-          setTaxiResultSummary(null);
-        }}
-      />
+      {Boolean(taxiResultSummary) && (
+        <Suspense fallback={null}>
+          <TaxiResultModal
+            summary={taxiResultSummary}
+            driverReputation={careerState.reputation.byProfession.taxi_driver ?? 0}
+            onRepeatTier={repeatTaxiTier}
+            onOpenDispatch={() => {
+              stateRefs.current.isTaxiResultOpen = false;
+              setTaxiResultSummary(null);
+              openTaxiDispatch();
+            }}
+            onClose={() => {
+              stateRefs.current.isTaxiResultOpen = false;
+              setTaxiResultSummary(null);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Universal Config-Driven Profession Result Modal */}
       <UniversalMissionResultModal
@@ -19855,222 +20158,244 @@ export default function App({
       />
 
       {/* Full-City Interactive Map Modal */}
-      <CityMapModal
-        isOpen={isCityMapOpen}
-        onClose={closeCityMap}
-        gpsRef={gpsLiveRef}
-        homeAnchor={{
-          worldX: PLAYER_HOME_ANCHOR.porchWorldX,
-          worldZ: PLAYER_HOME_ANCHOR.porchWorldZ,
-          addressLabel: PLAYER_HOME_ANCHOR.addressLabel,
-          porchNumber: PLAYER_HOME_ANCHOR.porchNumber,
-        }}
-        parkedVehicle={
-          simRef.current.parkedVehicle
-            ? {
-                kind: simRef.current.parkedVehicle.kind,
-                worldX: simRef.current.parkedVehicle.worldX,
-                worldZ: simRef.current.parkedVehicle.worldZ,
-              }
-            : null
-        }
-        onSetWaypoint={(wx, wz, explicitLabel) => {
-          const isHomeWp =
-            Math.hypot(
-              wx - PLAYER_HOME_ANCHOR.approachWorldX,
-              wz - PLAYER_HOME_ANCHOR.approachWorldZ
-            ) < 16 ||
-            Math.hypot(
-              wx - PLAYER_HOME_ANCHOR.porchWorldX,
-              wz - PLAYER_HOME_ANCHOR.porchWorldZ
-            ) < 16;
-          const isDachaWp =
-            Math.hypot(
-              wx - COUNTRY_DACHA_ANCHOR.apronWorldX,
-              wz - COUNTRY_DACHA_ANCHOR.apronWorldZ
-            ) < 28 ||
-            Math.hypot(
-              wx - COUNTRY_DACHA_ANCHOR.worldX,
-              wz - COUNTRY_DACHA_ANCHOR.worldZ
-            ) < 28;
-          const isGaragesWp =
-            Math.hypot(
-              wx - PLAYER_GARAGES_ANCHOR.apronWorldX,
-              wz - PLAYER_GARAGES_ANCHOR.apronWorldZ
-            ) < 24 ||
-            Math.hypot(
-              wx - PLAYER_GARAGES_ANCHOR.worldX,
-              wz - PLAYER_GARAGES_ANCHOR.worldZ
-            ) < 24;
-          const isAutoMarketWp =
-            Math.hypot(
-              wx - AUTO_MARKET_ANCHOR.apronWorldX,
-              wz - AUTO_MARKET_ANCHOR.apronWorldZ
-            ) < 28 ||
-            Math.hypot(
-              wx - AUTO_MARKET_ANCHOR.worldX,
-              wz - AUTO_MARKET_ANCHOR.worldZ
-            ) < 28;
-          const district = isHomeWp ? PLAYER_HOME_ANCHOR.addressLabel : getDistrictName(wx, wz);
-          const resolvedLabel = explicitLabel?.trim()
-            ? explicitLabel.trim()
-            : isHomeWp
-              ? `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`
-              : isDachaWp
-                ? 'Загородная дача и гаражи'
-                : isGaragesWp
-                  ? 'Мои гаражи у дома'
-                  : isAutoMarketWp
-                    ? 'Авторынок «Ночной Базар»'
-                    : `Метка: ${district}`;
-          const nextWp = {
-            worldX: wx,
-            worldZ: wz,
-            label: resolvedLabel,
-          };
-          stateRefs.current.customGpsTarget = nextWp;
-          setCustomGpsTarget(nextWp);
-          syncGpsLiveToTarget(nextWp);
-          simRef.current.audio?.playUiClick();
-          showPopup(
-            isDachaWp
-              ? 'МАРШРУТ НА ДАЧУ ПОСТРОЕН'
-              : isHomeWp
-                ? 'МАРШРУТ ДОМОЙ ПОСТРОЕН'
-                : 'МАРШРУТ НА ОБЪЕКТ ПОСТРОЕН',
-            'cyan',
-            resolvedLabel
-          );
-        }}
-        onClearWaypoint={clearCustomGpsTarget}
-      />
+      {isCityMapOpen && (
+        <Suspense fallback={null}>
+          <CityMapModal
+            isOpen={isCityMapOpen}
+            onClose={closeCityMap}
+            gpsRef={gpsLiveRef}
+            homeAnchor={{
+              worldX: PLAYER_HOME_ANCHOR.porchWorldX,
+              worldZ: PLAYER_HOME_ANCHOR.porchWorldZ,
+              addressLabel: PLAYER_HOME_ANCHOR.addressLabel,
+              porchNumber: PLAYER_HOME_ANCHOR.porchNumber,
+            }}
+            parkedVehicle={
+              simRef.current.parkedVehicle
+                ? {
+                    kind: simRef.current.parkedVehicle.kind,
+                    worldX: simRef.current.parkedVehicle.worldX,
+                    worldZ: simRef.current.parkedVehicle.worldZ,
+                  }
+                : null
+            }
+            onSetWaypoint={(wx, wz, explicitLabel) => {
+              const isHomeWp =
+                Math.hypot(
+                  wx - PLAYER_HOME_ANCHOR.approachWorldX,
+                  wz - PLAYER_HOME_ANCHOR.approachWorldZ
+                ) < 16 ||
+                Math.hypot(
+                  wx - PLAYER_HOME_ANCHOR.porchWorldX,
+                  wz - PLAYER_HOME_ANCHOR.porchWorldZ
+                ) < 16;
+              const isDachaWp =
+                Math.hypot(
+                  wx - COUNTRY_DACHA_ANCHOR.apronWorldX,
+                  wz - COUNTRY_DACHA_ANCHOR.apronWorldZ
+                ) < 28 ||
+                Math.hypot(
+                  wx - COUNTRY_DACHA_ANCHOR.worldX,
+                  wz - COUNTRY_DACHA_ANCHOR.worldZ
+                ) < 28;
+              const isGaragesWp =
+                Math.hypot(
+                  wx - PLAYER_GARAGES_ANCHOR.apronWorldX,
+                  wz - PLAYER_GARAGES_ANCHOR.apronWorldZ
+                ) < 24 ||
+                Math.hypot(
+                  wx - PLAYER_GARAGES_ANCHOR.worldX,
+                  wz - PLAYER_GARAGES_ANCHOR.worldZ
+                ) < 24;
+              const isAutoMarketWp =
+                Math.hypot(
+                  wx - AUTO_MARKET_ANCHOR.apronWorldX,
+                  wz - AUTO_MARKET_ANCHOR.apronWorldZ
+                ) < 28 ||
+                Math.hypot(
+                  wx - AUTO_MARKET_ANCHOR.worldX,
+                  wz - AUTO_MARKET_ANCHOR.worldZ
+                ) < 28;
+              const district = isHomeWp ? PLAYER_HOME_ANCHOR.addressLabel : getDistrictName(wx, wz);
+              const resolvedLabel = explicitLabel?.trim()
+                ? explicitLabel.trim()
+                : isHomeWp
+                  ? `Мой дом · д. ${PLAYER_HOME_ANCHOR.buildingNumber}, Кв. ${PLAYER_HOME_ANCHOR.apartmentNumber}`
+                  : isDachaWp
+                    ? 'Загородная дача и гаражи'
+                    : isGaragesWp
+                      ? 'Мои гаражи у дома'
+                      : isAutoMarketWp
+                        ? 'Авторынок «Ночной Базар»'
+                        : `Метка: ${district}`;
+              const nextWp = {
+                worldX: wx,
+                worldZ: wz,
+                label: resolvedLabel,
+              };
+              stateRefs.current.customGpsTarget = nextWp;
+              setCustomGpsTarget(nextWp);
+              syncGpsLiveToTarget(nextWp);
+              simRef.current.audio?.playUiClick();
+              showPopup(
+                isDachaWp
+                  ? 'МАРШРУТ НА ДАЧУ ПОСТРОЕН'
+                  : isHomeWp
+                    ? 'МАРШРУТ ДОМОЙ ПОСТРОЕН'
+                    : 'МАРШРУТ НА ОБЪЕКТ ПОСТРОЕН',
+                'cyan',
+                resolvedLabel
+              );
+            }}
+            onClearWaypoint={clearCustomGpsTarget}
+          />
+        </Suspense>
+      )}
 
       {/* Interactive Residential Building Intercom Keypad + RFID Key Modal */}
       {isIntercomOpen && (
-        <IntercomModal
-          addressLabel={PLAYER_HOME_ANCHOR.addressLabel}
-          targetApartment={PLAYER_HOME_ANCHOR.apartmentNumber}
-          onPlayKeyTone={(digitIdx) => simRef.current.audio?.playIntercomKey(digitIdx)}
-          onPlayRfidTone={(success) => simRef.current.audio?.playIntercomRfidBeep(success)}
-          onUnlocked={enterPlayerHomeBuilding}
-          onClose={closeIntercomModal}
-        />
+        <Suspense fallback={null}>
+          <IntercomModal
+            addressLabel={PLAYER_HOME_ANCHOR.addressLabel}
+            targetApartment={PLAYER_HOME_ANCHOR.apartmentNumber}
+            onPlayKeyTone={(digitIdx) => simRef.current.audio?.playIntercomKey(digitIdx)}
+            onPlayRfidTone={(success) => simRef.current.audio?.playIntercomRfidBeep(success)}
+            onUnlocked={enterPlayerHomeBuilding}
+            onClose={closeIntercomModal}
+          />
+        </Suspense>
       )}
 
       {/* Penthouse №42 Dressing Room Wardrobe Modal (GTA SA Style) */}
       {isWardrobeOpen && (
-        <WardrobeModal
-          appearance={playerAppearance}
-          onChangeHat={handleSelectHat}
-          onChangeGlasses={handleSelectGlasses}
-          onChangeShirt={handleSelectShirt}
-          onChangePants={handleSelectPants}
-          onChangeBelt={handleSelectBelt}
-          onChangeBag={handleSelectBag}
-          onChangeShoes={handleSelectShoes}
-          onChangeWatch={handleSelectWatch}
-          onChangeChain={handleSelectChain}
-          onApplyPerfume={handleApplyPerfume}
-          onClose={closeWardrobeModal}
-        />
+        <Suspense fallback={null}>
+          <WardrobeModal
+            appearance={playerAppearance}
+            onChangeHat={handleSelectHat}
+            onChangeGlasses={handleSelectGlasses}
+            onChangeShirt={handleSelectShirt}
+            onChangePants={handleSelectPants}
+            onChangeBelt={handleSelectBelt}
+            onChangeBag={handleSelectBag}
+            onChangeShoes={handleSelectShoes}
+            onChangeWatch={handleSelectWatch}
+            onChangeChain={handleSelectChain}
+            onApplyPerfume={handleApplyPerfume}
+            onClose={closeWardrobeModal}
+          />
+        </Suspense>
       )}
 
       {/* Penthouse №42 Entrance Smart Home Touch Panel Modal */}
       {isSmartHomeOpen && (
-        <SmartHomeModal
-          state={smartHomeState}
-          interiorKind={interiorKind}
-          onToggle={handleSmartHomeToggle}
-          onClose={closeSmartHomeModal}
-        />
+        <Suspense fallback={null}>
+          <SmartHomeModal
+            state={smartHomeState}
+            interiorKind={interiorKind}
+            onToggle={handleSmartHomeToggle}
+            onClose={closeSmartHomeModal}
+          />
+        </Suspense>
       )}
 
       {/* Living Automotive NPCs Dialogue, Service Crew & Haggle Modal */}
-      <AutoNpcDialogueModal
-        isOpen={Boolean(autoNpcDialogue)}
-        npcSpec={autoNpcDialogue?.npcSpec ?? null}
-        npcActivity={autoNpcDialogue?.npcActivity ?? ''}
-        credits={tuningCredits}
-        autoBusiness={autoBusiness}
-        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
-        selectedBikeId={bikeId}
-        initialLotId={autoNpcDialogue?.lotId}
-        initialCarId={autoNpcDialogue?.carId}
-        onClose={closeAutoNpcDialogue}
-        onHireCrewJob={handleHireCrewJob}
-        onStartCarConsignment={handleStartCarConsignment}
-        onStartMotoConsignment={handleStartMotoConsignment}
-        onBuyMarketLot={handleBuyMarketLot}
-        onSellCarDirectToBuyer={handleSellCarDirectToBuyer}
-        onRefreshMarketLots={handleRefreshMarketLots}
-        onOpenGarageFleet={() => {
-          closeAutoNpcDialogue();
-          openGarageFleetModal('city_garage');
-        }}
-      />
+      {Boolean(autoNpcDialogue) && (
+        <Suspense fallback={null}>
+          <AutoNpcDialogueModal
+            isOpen={Boolean(autoNpcDialogue)}
+            npcSpec={autoNpcDialogue?.npcSpec ?? null}
+            npcActivity={autoNpcDialogue?.npcActivity ?? ''}
+            credits={tuningCredits}
+            autoBusiness={autoBusiness}
+            unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+            selectedBikeId={bikeId}
+            initialLotId={autoNpcDialogue?.lotId}
+            initialCarId={autoNpcDialogue?.carId}
+            onClose={closeAutoNpcDialogue}
+            onHireCrewJob={handleHireCrewJob}
+            onStartCarConsignment={handleStartCarConsignment}
+            onStartMotoConsignment={handleStartMotoConsignment}
+            onBuyMarketLot={handleBuyMarketLot}
+            onSellCarDirectToBuyer={handleSellCarDirectToBuyer}
+            onRefreshMarketLots={handleRefreshMarketLots}
+            onOpenGarageFleet={() => {
+              closeAutoNpcDialogue();
+              openGarageFleetModal('city_garage');
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Physical Garages (Home & Dacha), Fleet, Tuning, Mobility & Auto Market Modal */}
-      <GarageFleetModal
-        isOpen={Boolean(garageFleetModal)}
-        initialTab={garageFleetModal?.initialTab ?? 'city_garage'}
-        initialCarId={garageFleetModal?.initialCarId}
-        credits={tuningCredits}
-        autoBusiness={autoBusiness}
-        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
-        selectedBikeId={bikeId}
-        activeOwnedCarId={activeOwnedCarId}
-        activeVehicleMode={playerVehicleMode}
-        onClose={closeGarageFleetModal}
-        onSelectDriveCar={(carId) => mountOwnedCar(carId)}
-        onSelectRideBike={(bId) => mountMotoBikeFromGarage(bId)}
-        onSelectRideMobility={(mId) => mountPersonalMobility(mId)}
-        onBuyMobility={handleBuyMobilityUnit}
-        onTransferCarGarage={handleTransferCarGarage}
-        onInstantRepairCar={handleInstantRepairCar}
-        onInstantWashCar={handleInstantWashCar}
-        onUpgradeCarPart={handleUpgradeCarPart}
-        onPaintCar={handlePaintCar}
-        onListCarOnline={handleListCarOnline}
-        onStartConsignment={(carId, venueKind, strategy) =>
-          handleStartCarConsignment(carId, venueKind, strategy)
-        }
-        onCancelConsignment={handleCancelConsignment}
-        onQuickBuyMarketLot={(lotId, targetGarage) => {
-          const lot = stateRefs.current.autoBusiness.marketLots.find((x) => x.lotId === lotId);
-          if (lot) {
-            handleBuyMarketLot(lotId, lot.askingPriceUsd, targetGarage);
-          }
-        }}
-        onOpenTalkWithNpc={(npcId, lotId, carId) => {
-          closeGarageFleetModal();
-          openAutoNpcById(npcId, lotId, carId);
-        }}
-      />
+      {Boolean(garageFleetModal) && (
+        <Suspense fallback={null}>
+          <GarageFleetModal
+            isOpen={Boolean(garageFleetModal)}
+            initialTab={garageFleetModal?.initialTab ?? 'city_garage'}
+            initialCarId={garageFleetModal?.initialCarId}
+            credits={tuningCredits}
+            autoBusiness={autoBusiness}
+            unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+            selectedBikeId={bikeId}
+            activeOwnedCarId={activeOwnedCarId}
+            activeVehicleMode={playerVehicleMode}
+            onClose={closeGarageFleetModal}
+            onSelectDriveCar={(carId) => mountOwnedCar(carId)}
+            onSelectRideBike={(bId) => mountMotoBikeFromGarage(bId)}
+            onSelectRideMobility={(mId) => mountPersonalMobility(mId)}
+            onBuyMobility={handleBuyMobilityUnit}
+            onTransferCarGarage={handleTransferCarGarage}
+            onInstantRepairCar={handleInstantRepairCar}
+            onInstantWashCar={handleInstantWashCar}
+            onUpgradeCarPart={handleUpgradeCarPart}
+            onPaintCar={handlePaintCar}
+            onListCarOnline={handleListCarOnline}
+            onStartConsignment={(carId, venueKind, strategy) =>
+              handleStartCarConsignment(carId, venueKind, strategy)
+            }
+            onCancelConsignment={handleCancelConsignment}
+            onQuickBuyMarketLot={(lotId, targetGarage) => {
+              const lot = stateRefs.current.autoBusiness.marketLots.find((x) => x.lotId === lotId);
+              if (lot) {
+                handleBuyMarketLot(lotId, lot.askingPriceUsd, targetGarage);
+              }
+            }}
+            onOpenTalkWithNpc={(npcId, lotId, carId) => {
+              closeGarageFleetModal();
+              openAutoNpcById(npcId, lotId, carId);
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Home PC Auto Portal Browser (АвтоНочь.com) */}
-      <PcAutoBrowserModal
-        isOpen={isPcBrowserOpen}
-        credits={tuningCredits}
-        autoBusiness={autoBusiness}
-        unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
-        selectedBikeId={bikeId}
-        onClose={closePcBrowserModal}
-        onBuyMarketLot={handleBuyMarketLot}
-        onBuyShowroomCarOnline={handleBuyShowroomCarOnline}
-        onRefreshMarketLots={handleRefreshMarketLots}
-        onBuyMobility={handleBuyMobilityUnit}
-        onSelectMobilityReady={(mId) => mountPersonalMobility(mId)}
-        onSelectBikeReady={(bId) => mountMotoBikeFromGarage(bId)}
-        onTransferCarGarage={handleTransferCarGarage}
-        onHireCrewOnline={(carId, jobType, npcId, npcName, costUsd, durationSec) =>
-          handleHireCrewJob(carId, jobType, npcId, npcName, costUsd, durationSec)
-        }
-        onListCarOnline={handleListCarOnline}
-        onStartConsignmentOnline={(carId, venueKind, strategy) =>
-          handleStartCarConsignment(carId, venueKind, strategy)
-        }
-        onCancelConsignment={handleCancelConsignment}
-      />
+      {isPcBrowserOpen && (
+        <Suspense fallback={null}>
+          <PcAutoBrowserModal
+            isOpen={isPcBrowserOpen}
+            credits={tuningCredits}
+            autoBusiness={autoBusiness}
+            unlockedBikes={BIKE_ORDER.filter((id) => bestDistance >= BIKE_SPECS[id].unlockDistance)}
+            selectedBikeId={bikeId}
+            onClose={closePcBrowserModal}
+            onBuyMarketLot={handleBuyMarketLot}
+            onBuyShowroomCarOnline={handleBuyShowroomCarOnline}
+            onRefreshMarketLots={handleRefreshMarketLots}
+            onBuyMobility={handleBuyMobilityUnit}
+            onSelectMobilityReady={(mId) => mountPersonalMobility(mId)}
+            onSelectBikeReady={(bId) => mountMotoBikeFromGarage(bId)}
+            onTransferCarGarage={handleTransferCarGarage}
+            onHireCrewOnline={(carId, jobType, npcId, npcName, costUsd, durationSec) =>
+              handleHireCrewJob(carId, jobType, npcId, npcName, costUsd, durationSec)
+            }
+            onListCarOnline={handleListCarOnline}
+            onStartConsignmentOnline={(carId, venueKind, strategy) =>
+              handleStartCarConsignment(carId, venueKind, strategy)
+            }
+            onCancelConsignment={handleCancelConsignment}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

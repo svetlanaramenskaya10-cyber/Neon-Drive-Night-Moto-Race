@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAdaptivePbrMaterial } from '../../game/perfProfile';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type {
   ApartmentSeatId,
@@ -41,7 +42,7 @@ export function buildPlayerDachaInteriorRig(
     track(new THREE.MeshStandardMaterial(params));
 
   const makePhysMat = (params: THREE.MeshPhysicalMaterialParameters) =>
-    track(new THREE.MeshPhysicalMaterial(params));
+    track(createAdaptivePbrMaterial(params));
 
   const addBox = (
     parent: THREE.Object3D,

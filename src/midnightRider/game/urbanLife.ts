@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAdaptivePbrMaterial } from '../../game/perfProfile';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   AmbulanceSceneAnchor,
@@ -33,6 +34,7 @@ import {
   evalNsRoadAtZ,
   getEwStreetName,
   getIntersectionLightState,
+  getIntersectionRedTimeRemaining,
   getNsStreetName,
   hasTramStopOnSegment,
   queryCitySurface,
@@ -329,7 +331,7 @@ export interface UrbanLifeRig {
   startPizzaResidentScene: (params: PizzaResidentDropoffParams) => void;
   isPizzaCutsceneActive: () => boolean;
   getPizzaSpeechAnchor: () => PizzaSpeechAnchor;
-  cancelPizzaScene: () => void;
+  cancelPizzaScene: (flushCallbacks?: boolean) => void;
   prepareMarshrutkaNextStop: (
     stopWorldX: number,
     stopWorldZ: number,
@@ -391,14 +393,100 @@ interface ColoredPartSpec {
   scale?: [number, number, number];
 }
 
+interface CachedPartTemplate {
+  pos: Float32Array;
+  norm: Float32Array;
+  uv: Float32Array | null;
+  count: number;
+}
+
+const _partTemplateCache = new WeakMap<THREE.BufferGeometry, CachedPartTemplate>();
+const _bakeColorCache = new Map<number, [number, number, number]>();
+const _tmpNormalMat3 = new THREE.Matrix3();
+
+function getCachedPartTemplate(geo: THREE.BufferGeometry): CachedPartTemplate {
+  let cached = _partTemplateCache.get(geo);
+  if (cached) return cached;
+
+  const nonIdx = geo.index ? geo.toNonIndexed() : geo;
+  if (!nonIdx.hasAttribute('normal')) {
+    if (nonIdx === geo) {
+      const cloned = geo.clone();
+      cloned.computeVertexNormals();
+      const posAttr = cloned.getAttribute('position');
+      const normAttr = cloned.getAttribute('normal');
+      const uvAttr = cloned.getAttribute('uv');
+      cached = {
+        pos: new Float32Array(posAttr.array as Float32Array),
+        norm: new Float32Array(normAttr.array as Float32Array),
+        uv: uvAttr ? new Float32Array(uvAttr.array as Float32Array) : null,
+        count: posAttr.count,
+      };
+      cloned.dispose();
+      _partTemplateCache.set(geo, cached);
+      return cached;
+    }
+    nonIdx.computeVertexNormals();
+  }
+
+  const posAttr = nonIdx.getAttribute('position');
+  const normAttr = nonIdx.getAttribute('normal');
+  const uvAttr = nonIdx.getAttribute('uv');
+  cached = {
+    pos:
+      nonIdx === geo
+        ? (posAttr.array as Float32Array)
+        : new Float32Array(posAttr.array as Float32Array),
+    norm:
+      nonIdx === geo
+        ? (normAttr.array as Float32Array)
+        : new Float32Array(normAttr.array as Float32Array),
+    uv: uvAttr
+      ? nonIdx === geo
+        ? (uvAttr.array as Float32Array)
+        : new Float32Array(uvAttr.array as Float32Array)
+      : null,
+    count: posAttr.count,
+  };
+  if (nonIdx !== geo) {
+    nonIdx.dispose();
+  }
+  _partTemplateCache.set(geo, cached);
+  return cached;
+}
+
+function getBakeLinearRgb(hex: number): [number, number, number] {
+  let rgb = _bakeColorCache.get(hex);
+  if (rgb) return rgb;
+  _tmpColor.setHex(hex);
+  rgb = [_tmpColor.r, _tmpColor.g, _tmpColor.b];
+  _bakeColorCache.set(hex, rgb);
+  return rgb;
+}
+
 function bakeColoredParts(parts: ColoredPartSpec[]): THREE.BufferGeometry {
-  const prepared: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < parts.length; i++) {
+  const countParts = parts.length;
+  if (countParts === 0) return new THREE.BufferGeometry();
+
+  const templates = new Array<CachedPartTemplate>(countParts);
+  let totalVerts = 0;
+  for (let i = 0; i < countParts; i++) {
+    const tpl = getCachedPartTemplate(parts[i].geo);
+    templates[i] = tpl;
+    totalVerts += tpl.count;
+  }
+
+  const posOut = new Float32Array(totalVerts * 3);
+  const normOut = new Float32Array(totalVerts * 3);
+  const colOut = new Float32Array(totalVerts * 3);
+
+  let vOffset = 0;
+  for (let i = 0; i < countParts; i++) {
     const p = parts[i];
-    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
-    if (g.hasAttribute('uv')) g.deleteAttribute('uv');
-    if (g.hasAttribute('uv1')) g.deleteAttribute('uv1');
-    if (g.hasAttribute('tangent')) g.deleteAttribute('tangent');
+    const tpl = templates[i];
+    const srcPos = tpl.pos;
+    const srcNorm = tpl.norm;
+    const pCount = tpl.count;
 
     const px = p.pos ? p.pos[0] : 0;
     const py = p.pos ? p.pos[1] : 0;
@@ -410,50 +498,124 @@ function bakeColoredParts(parts: ColoredPartSpec[]): THREE.BufferGeometry {
     const sy = p.scale ? p.scale[1] : 1;
     const sz = p.scale ? p.scale[2] : 1;
 
-    if (
-      px !== 0 ||
-      py !== 0 ||
-      pz !== 0 ||
-      rx !== 0 ||
-      ry !== 0 ||
-      rz !== 0 ||
-      sx !== 1 ||
-      sy !== 1 ||
-      sz !== 1
-    ) {
-      _tmpPos.set(px, py, pz);
-      _tmpEuler.set(rx, ry, rz);
-      _tmpQuat.setFromEuler(_tmpEuler);
-      _tmpScale.set(sx, sy, sz);
-      _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
-      g.applyMatrix4(_tmpMat4);
-    }
+    const hasRot = rx !== 0 || ry !== 0 || rz !== 0;
+    const hasScale = sx !== 1 || sy !== 1 || sz !== 1;
+    const rgb = getBakeLinearRgb(p.hex);
+    const cr = rgb[0];
+    const cg = rgb[1];
+    const cb = rgb[2];
 
-    if (!g.hasAttribute('normal')) {
-      g.computeVertexNormals();
-    }
+    let o = vOffset * 3;
+      const hasUniformScale = sx === sy && sy === sz;
+      if (!hasRot && !hasScale) {
+        for (let v = 0; v < pCount; v++) {
+          const s = v * 3;
+          posOut[o] = srcPos[s] + px;
+          posOut[o + 1] = srcPos[s + 1] + py;
+          posOut[o + 2] = srcPos[s + 2] + pz;
+          normOut[o] = srcNorm[s];
+          normOut[o + 1] = srcNorm[s + 1];
+          normOut[o + 2] = srcNorm[s + 2];
+          colOut[o] = cr;
+          colOut[o + 1] = cg;
+          colOut[o + 2] = cb;
+          o += 3;
+        }
+      } else if (hasUniformScale && !hasRot) {
+        for (let v = 0; v < pCount; v++) {
+          const s = v * 3;
+          posOut[o] = srcPos[s] * sx + px;
+          posOut[o + 1] = srcPos[s + 1] * sy + py;
+          posOut[o + 2] = srcPos[s + 2] * sz + pz;
+          normOut[o] = srcNorm[s];
+          normOut[o + 1] = srcNorm[s + 1];
+          normOut[o + 2] = srcNorm[s + 2];
+          colOut[o] = cr;
+          colOut[o + 1] = cg;
+          colOut[o + 2] = cb;
+          o += 3;
+        }
+      } else {
+        _tmpPos.set(px, py, pz);
+        _tmpEuler.set(rx, ry, rz);
+        _tmpQuat.setFromEuler(_tmpEuler);
+        _tmpScale.set(sx, sy, sz);
+        _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
+        const m = _tmpMat4.elements;
+        const m0 = m[0], m1 = m[1], m2 = m[2];
+        const m4 = m[4], m5 = m[5], m6 = m[6];
+        const m8 = m[8], m9 = m[9], m10 = m[10];
+        const m12 = m[12], m13 = m[13], m14 = m[14];
 
-    _tmpColor.setHex(p.hex);
-    const count = g.getAttribute('position').count;
-    const colors = new Float32Array(count * 3);
-    const cr = _tmpColor.r;
-    const cg = _tmpColor.g;
-    const cb = _tmpColor.b;
-    for (let v = 0; v < count; v++) {
-      const o = v * 3;
-      colors[o] = cr;
-      colors[o + 1] = cg;
-      colors[o + 2] = cb;
-    }
-    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    prepared.push(g);
+        if (hasUniformScale) {
+          const invS = 1 / (sx || 1);
+          const n0 = m0 * invS, n1 = m1 * invS, n2 = m2 * invS;
+          const n3 = m4 * invS, n4 = m5 * invS, n5 = m6 * invS;
+          const n6 = m8 * invS, n7 = m9 * invS, n8 = m10 * invS;
+          for (let v = 0; v < pCount; v++) {
+            const s = v * 3;
+            const x = srcPos[s];
+            const y = srcPos[s + 1];
+            const z = srcPos[s + 2];
+            posOut[o] = m0 * x + m4 * y + m8 * z + m12;
+            posOut[o + 1] = m1 * x + m5 * y + m9 * z + m13;
+            posOut[o + 2] = m2 * x + m6 * y + m10 * z + m14;
+
+            const nx = srcNorm[s];
+            const ny = srcNorm[s + 1];
+            const nz = srcNorm[s + 2];
+            normOut[o] = n0 * nx + n3 * ny + n6 * nz;
+            normOut[o + 1] = n1 * nx + n4 * ny + n7 * nz;
+            normOut[o + 2] = n2 * nx + n5 * ny + n8 * nz;
+
+            colOut[o] = cr;
+            colOut[o + 1] = cg;
+            colOut[o + 2] = cb;
+            o += 3;
+          }
+        } else {
+          _tmpNormalMat3.getNormalMatrix(_tmpMat4);
+          const nm = _tmpNormalMat3.elements;
+          const n0 = nm[0], n1 = nm[1], n2 = nm[2];
+          const n3 = nm[3], n4 = nm[4], n5 = nm[5];
+          const n6 = nm[6], n7 = nm[7], n8 = nm[8];
+
+          for (let v = 0; v < pCount; v++) {
+            const s = v * 3;
+            const x = srcPos[s];
+            const y = srcPos[s + 1];
+            const z = srcPos[s + 2];
+            posOut[o] = m0 * x + m4 * y + m8 * z + m12;
+            posOut[o + 1] = m1 * x + m5 * y + m9 * z + m13;
+            posOut[o + 2] = m2 * x + m6 * y + m10 * z + m14;
+
+            const nx = srcNorm[s];
+            const ny = srcNorm[s + 1];
+            const nz = srcNorm[s + 2];
+            const tnx = n0 * nx + n3 * ny + n6 * nz;
+            const tny = n1 * nx + n4 * ny + n7 * nz;
+            const tnz = n2 * nx + n5 * ny + n8 * nz;
+            const lenSq = tnx * tnx + tny * tny + tnz * tnz;
+            const invLen = lenSq > 1e-12 ? 1 / Math.sqrt(lenSq) : 1;
+            normOut[o] = tnx * invLen;
+            normOut[o + 1] = tny * invLen;
+            normOut[o + 2] = tnz * invLen;
+
+            colOut[o] = cr;
+            colOut[o + 1] = cg;
+            colOut[o + 2] = cb;
+            o += 3;
+          }
+        }
+      }
+    vOffset += pCount;
   }
 
-  const merged = mergeGeometries(prepared, false);
-  for (let i = 0; i < prepared.length; i++) {
-    prepared[i].dispose();
-  }
-  return merged ?? new THREE.BufferGeometry();
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normOut, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(colOut, 3));
+  return out;
 }
 
 function bakeStaticMeshParts(
@@ -464,25 +626,86 @@ function bakeStaticMeshParts(
     scale?: [number, number, number];
   }>
 ): THREE.BufferGeometry {
-  const prepared: THREE.BufferGeometry[] = [];
-  for (let i = 0; i < parts.length; i++) {
+  const countParts = parts.length;
+  if (countParts === 0) return new THREE.BufferGeometry();
+
+  const templates = new Array<CachedPartTemplate>(countParts);
+  let totalVerts = 0;
+  let allHaveUv = true;
+  for (let i = 0; i < countParts; i++) {
+    const tpl = getCachedPartTemplate(parts[i].geo);
+    templates[i] = tpl;
+    totalVerts += tpl.count;
+    if (!tpl.uv) allHaveUv = false;
+  }
+
+  const posOut = new Float32Array(totalVerts * 3);
+  const normOut = new Float32Array(totalVerts * 3);
+  const uvOut = allHaveUv ? new Float32Array(totalVerts * 2) : null;
+
+  let vOffset = 0;
+  for (let i = 0; i < countParts; i++) {
     const p = parts[i];
-    const g = p.geo.index ? p.geo.toNonIndexed() : p.geo.clone();
-    if (g.hasAttribute('uv1')) g.deleteAttribute('uv1');
-    if (g.hasAttribute('tangent')) g.deleteAttribute('tangent');
+    const tpl = templates[i];
+    const srcPos = tpl.pos;
+    const srcNorm = tpl.norm;
+    const srcUv = tpl.uv;
+    const pCount = tpl.count;
+
     _tmpPos.set(p.pos?.[0] ?? 0, p.pos?.[1] ?? 0, p.pos?.[2] ?? 0);
     _tmpEuler.set(p.rot?.[0] ?? 0, p.rot?.[1] ?? 0, p.rot?.[2] ?? 0);
     _tmpQuat.setFromEuler(_tmpEuler);
     _tmpScale.set(p.scale?.[0] ?? 1, p.scale?.[1] ?? 1, p.scale?.[2] ?? 1);
     _tmpMat4.compose(_tmpPos, _tmpQuat, _tmpScale);
-    g.applyMatrix4(_tmpMat4);
-    prepared.push(g);
+    const m = _tmpMat4.elements;
+    const m0 = m[0], m1 = m[1], m2 = m[2];
+    const m4 = m[4], m5 = m[5], m6 = m[6];
+    const m8 = m[8], m9 = m[9], m10 = m[10];
+    const m12 = m[12], m13 = m[13], m14 = m[14];
+
+    _tmpNormalMat3.getNormalMatrix(_tmpMat4);
+    const nm = _tmpNormalMat3.elements;
+    const n0 = nm[0], n1 = nm[1], n2 = nm[2];
+    const n3 = nm[3], n4 = nm[4], n5 = nm[5];
+    const n6 = nm[6], n7 = nm[7], n8 = nm[8];
+
+    let o = vOffset * 3;
+    const uo = vOffset * 2;
+    for (let v = 0; v < pCount; v++) {
+      const s = v * 3;
+      const x = srcPos[s];
+      const y = srcPos[s + 1];
+      const z = srcPos[s + 2];
+      posOut[o] = m0 * x + m4 * y + m8 * z + m12;
+      posOut[o + 1] = m1 * x + m5 * y + m9 * z + m13;
+      posOut[o + 2] = m2 * x + m6 * y + m10 * z + m14;
+
+      const nx = srcNorm[s];
+      const ny = srcNorm[s + 1];
+      const nz = srcNorm[s + 2];
+      const tnx = n0 * nx + n3 * ny + n6 * nz;
+      const tny = n1 * nx + n4 * ny + n7 * nz;
+      const tnz = n2 * nx + n5 * ny + n8 * nz;
+      const lenSq = tnx * tnx + tny * tny + tnz * tnz;
+      const invLen = lenSq > 1e-12 ? 1 / Math.sqrt(lenSq) : 1;
+      normOut[o] = tnx * invLen;
+      normOut[o + 1] = tny * invLen;
+      normOut[o + 2] = tnz * invLen;
+      o += 3;
+    }
+    if (uvOut && srcUv) {
+      uvOut.set(srcUv, uo);
+    }
+    vOffset += pCount;
   }
-  const merged = mergeGeometries(prepared, false);
-  for (let i = 0; i < prepared.length; i++) {
-    prepared[i].dispose();
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normOut, 3));
+  if (uvOut) {
+    out.setAttribute('uv', new THREE.BufferAttribute(uvOut, 2));
   }
-  return merged ?? new THREE.BufferGeometry();
+  return out;
 }
 
 function createRoadSignAtlasTexture(maxAnisotropy: number): THREE.CanvasTexture {
@@ -997,24 +1220,24 @@ export function buildUrbanLifeRig(
   ];
 
   // Smooth Organic Base Geometries (used strictly as baking templates)
-  const unitSphere = track(new THREE.SphereGeometry(1, 14, 11));
-  const softSphere = track(new THREE.SphereGeometry(1, 10, 8));
+  const unitSphere = track(new THREE.SphereGeometry(1, 9, 7));
+  const softSphere = track(new THREE.SphereGeometry(1, 7, 5));
   // Strictly above-equator crown dome (0.43 * PI) so hair & caps NEVER droop down over eyebrows or eyes!
   const hairCrownDome = track(
-    new THREE.SphereGeometry(1, 14, 9, 0, Math.PI * 2, 0, Math.PI * 0.43)
+    new THREE.SphereGeometry(1, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.43)
   );
-  const unitCone = track(new THREE.ConeGeometry(1, 1, 16));
-  const softCone = track(new THREE.ConeGeometry(1, 1, 10));
-  const unitCyl = track(new THREE.CylinderGeometry(1, 1, 1, 14));
+  const unitCone = track(new THREE.ConeGeometry(1, 1, 10));
+  const softCone = track(new THREE.ConeGeometry(1, 1, 8));
+  const unitCyl = track(new THREE.CylinderGeometry(1, 1, 1, 8));
   const unitBox = track(new THREE.BoxGeometry(1, 1, 1));
-  const taperCyl82 = track(new THREE.CylinderGeometry(1, 0.82, 1, 12));
-  const taperCyl72 = track(new THREE.CylinderGeometry(1, 0.72, 1, 12));
-  const flareCyl155 = track(new THREE.CylinderGeometry(0.62, 1, 1, 16));
-  const unitCapsule = track(new THREE.CapsuleGeometry(0.32, 0.52, 6, 12));
-  const slimCapsule = track(new THREE.CapsuleGeometry(0.24, 0.62, 5, 10));
-  const waistTorus = track(new THREE.TorusGeometry(1, 0.13, 6, 16));
-  const handleArchTorus = track(new THREE.TorusGeometry(1, 0.16, 6, 12, Math.PI));
-  const curlyDodeca = track(new THREE.DodecahedronGeometry(1, 1));
+  const taperCyl82 = track(new THREE.CylinderGeometry(1, 0.82, 1, 8));
+  const taperCyl72 = track(new THREE.CylinderGeometry(1, 0.72, 1, 8));
+  const flareCyl155 = track(new THREE.CylinderGeometry(0.62, 1, 1, 10));
+  const unitCapsule = track(new THREE.CapsuleGeometry(0.32, 0.52, 3, 7));
+  const slimCapsule = track(new THREE.CapsuleGeometry(0.24, 0.62, 3, 6));
+  const waistTorus = track(new THREE.TorusGeometry(1, 0.13, 5, 10));
+  const handleArchTorus = track(new THREE.TorusGeometry(1, 0.16, 4, 8, Math.PI));
+  const curlyDodeca = track(new THREE.DodecahedronGeometry(1, 0));
   const sculptedMaleHead = track(createSculptedHeadGeometry('npc_male'));
   const sculptedFemaleHead = track(createSculptedHeadGeometry('npc_female'));
 
@@ -4731,11 +4954,11 @@ export function buildUrbanLifeRig(
       p.axis = cwIdx % 2 === 0 ? 'ns' : 'ew';
       p.sideSign = (cwIdx & 1) === 0 ? 1 : -1;
       p.dirSign = (h & 1) === 0 ? 1 : -1;
-      const curbWait = 15.6 + (cwIdx % 4) * 0.45;
+      const curbWait = 15.9 + (cwIdx % 4) * 0.4;
       p.alongCoord = p.dirSign * -curbWait;
       const interX = p.gridIx * CITY_BLOCK_PITCH;
       const interZ = p.gridIz * CITY_BLOCK_PITCH;
-      const zebraLat = 15.0 + (cwIdx % 4) * 0.72;
+      const zebraLat = 15.2 + (cwIdx % 4) * 0.62;
       if (p.axis === 'ns') {
         p.worldX = interX + p.alongCoord;
         p.worldZ = interZ + p.sideSign * zebraLat;
@@ -5268,7 +5491,7 @@ export function buildUrbanLifeRig(
     new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.38, metalness: 0.82 })
   );
   const shelterGlassMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x1e3a5f,
       metalness: 0.12,
       roughness: 0.08,
@@ -5957,23 +6180,39 @@ export function buildUrbanLifeRig(
     usingStage: false,
     totalToBoard: 0,
     totalToAlight: 0,
+    exchangeElapsedSec: 0,
   };
 
   const findNearestVisibleShelterSlot = (
     wx: number,
     wz: number,
-    maxDist = 24
+    stopHeadingYaw?: number,
+    maxDist = 14
   ): BusStopShelterSlot | null => {
+    const hasHeading = typeof stopHeadingYaw === 'number' && Number.isFinite(stopHeadingYaw);
+    const stopFwdX = hasHeading ? -Math.sin(stopHeadingYaw) : 0;
+    const stopFwdZ = hasHeading ? -Math.cos(stopHeadingYaw) : 0;
+    const stopRightX = hasHeading ? Math.cos(stopHeadingYaw) : 0;
+    const stopRightZ = hasHeading ? -Math.sin(stopHeadingYaw) : 0;
     let bestDist = maxDist;
     let best: BusStopShelterSlot | null = null;
     for (const cell of activeCells.values()) {
       for (const st of [cell.marshrutkaStop, cell.busStop, cell.tramStop]) {
         if (!st.zoneInfo.active) continue;
-        const d = Math.hypot(st.zoneInfo.worldX - wx, st.zoneInfo.worldZ - wz);
-        if (d < bestDist) {
-          bestDist = d;
-          best = st;
+        const dx = st.zoneInfo.worldX - wx;
+        const dz = st.zoneInfo.worldZ - wz;
+        const d = Math.hypot(dx, dz);
+        if (d >= bestDist) continue;
+        if (hasHeading) {
+          // Require shelter to face the same lane direction and sit on the RIGHT side (never across the road)
+          const sFwdX = st.zoneInfo.axis === 'ew' ? st.zoneInfo.travelSign : 0;
+          const sFwdZ = st.zoneInfo.axis === 'ns' ? st.zoneInfo.travelSign : 0;
+          if (sFwdX * stopFwdX + sFwdZ * stopFwdZ < 0.65) continue;
+          const lateral = dx * stopRightX + dz * stopRightZ;
+          if (lateral < -3.5 || lateral > 11.5) continue;
         }
+        bestDist = d;
+        best = st;
       }
     }
     return best;
@@ -5998,7 +6237,7 @@ export function buildUrbanLifeRig(
     marshExchangeState.preparedStopZ = stopWorldZ;
     marshExchangeState.preparedHeadingYaw = stopHeadingYaw;
 
-    const nearbyShelter = findNearestVisibleShelterSlot(stopWorldX, stopWorldZ, 24);
+    const nearbyShelter = findNearestVisibleShelterSlot(stopWorldX, stopWorldZ, stopHeadingYaw, 14);
     if (nearbyShelter) {
       marshStageGroup.visible = false;
       resetWaitingPassengersList(nearbyShelter.passengers);
@@ -6045,13 +6284,42 @@ export function buildUrbanLifeRig(
     marshExchangeState.activeStopKey = key;
     marshExchangeState.doorWorldX = params.doorWorldX;
     marshExchangeState.doorWorldZ = params.doorWorldZ;
+    marshExchangeState.exchangeElapsedSec = 0;
 
-    const nearbyShelter = findNearestVisibleShelterSlot(params.stopWorldX, params.stopWorldZ, 24);
-    marshExchangeState.targetShelter = nearbyShelter;
-    marshExchangeState.usingStage = !nearbyShelter;
-    marshExchangeState.atShelterOrStage = Boolean(nearbyShelter || marshStageGroup.visible);
+    // Prefer same-side shelter within reach of the parked door so waiters never freeze or cross traffic
+    const nearbyShelter =
+      findNearestVisibleShelterSlot(params.doorWorldX, params.doorWorldZ, params.stopHeadingYaw, 11) ??
+      findNearestVisibleShelterSlot(params.stopWorldX, params.stopWorldZ, params.stopHeadingYaw, 12);
+    const shelterDist = nearbyShelter
+      ? Math.hypot(
+          nearbyShelter.root.position.x - params.doorWorldX,
+          nearbyShelter.root.position.z - params.doorWorldZ
+        )
+      : Infinity;
+    const validShelter = nearbyShelter && shelterDist <= 14.5 ? nearbyShelter : null;
+    if (!validShelter) {
+      const rightX = Math.cos(params.stopHeadingYaw);
+      const rightZ = -Math.sin(params.stopHeadingYaw);
+      const doorDistFromStop = Math.hypot(
+        params.doorWorldX - params.stopWorldX,
+        params.doorWorldZ - params.stopWorldZ
+      );
+      const anchorX = doorDistFromStop > 6 ? params.doorWorldX : params.stopWorldX;
+      const anchorZ = doorDistFromStop > 6 ? params.doorWorldZ : params.stopWorldZ;
+      marshStageGroup.position.set(
+        anchorX + rightX * 4.2,
+        SIDEWALK_ELEVATION - 0.02,
+        anchorZ + rightZ * 4.2
+      );
+      marshStageGroup.rotation.set(0, params.stopHeadingYaw, 0);
+      marshStageGroup.scale.setScalar(1);
+      marshStageGroup.visible = true;
+    }
+    marshExchangeState.targetShelter = validShelter;
+    marshExchangeState.usingStage = !validShelter;
+    marshExchangeState.atShelterOrStage = Boolean(validShelter || marshStageGroup.visible);
 
-    const pool = nearbyShelter ? nearbyShelter.passengers : marshStagePassengers;
+    const pool = validShelter ? validShelter.passengers : marshStagePassengers;
     resetWaitingPassengersList(pool);
     const boardCount = Math.max(
       0,
@@ -6085,14 +6353,17 @@ export function buildUrbanLifeRig(
         al.lingerSec = 1.35;
         al.worldX = params.doorWorldX;
         al.worldZ = params.doorWorldZ;
-        al.targetX =
+        const rawTargetX =
           params.doorWorldX +
           rightX * (3.0 + (k % 2) * 1.15) +
           fwdX * ((k - (alightCount - 1) * 0.5) * 1.25);
-        al.targetZ =
+        const rawTargetZ =
           params.doorWorldZ +
           rightZ * (3.0 + (k % 2) * 1.15) +
           fwdZ * ((k - (alightCount - 1) * 0.5) * 1.25);
+        clampPedestrianToSidewalkOrZebra(rawTargetX, rawTargetZ, _pedSafeOut, false);
+        al.targetX = _pedSafeOut[0];
+        al.targetZ = _pedSafeOut[1];
         al.yaw = Math.atan2(al.targetX - al.worldX, al.targetZ - al.worldZ);
         al.stridePhase = 0;
         al.fig.group.visible = false;
@@ -6117,6 +6388,7 @@ export function buildUrbanLifeRig(
     marshExchangeState.usingStage = false;
     marshExchangeState.totalToBoard = 0;
     marshExchangeState.totalToAlight = 0;
+    marshExchangeState.exchangeElapsedSec = 0;
     // Keep marshStageGroup (bench, pole, flag & streetlamp) visible so stop furniture never disappears when commuters board!
     for (let k = 0; k < ALIGHT_POOL_SIZE; k++) {
       alightActors[k].active = false;
@@ -6197,6 +6469,7 @@ export function buildUrbanLifeRig(
     stridePhase: 0,
     allDone: true,
     lingerSec: 0,
+    exchangeElapsedSec: 0,
   };
 
   const hideAllTaxiActors = () => {
@@ -6232,6 +6505,7 @@ export function buildUrbanLifeRig(
     taxiExchangeState.stridePhase = 0;
     taxiExchangeState.allDone = false;
     taxiExchangeState.lingerSec = 0;
+    taxiExchangeState.exchangeElapsedSec = 0;
     fig.group.position.set(waitX, SIDEWALK_ELEVATION + 0.015, waitZ);
     fig.group.rotation.set(0, taxiExchangeState.yaw, 0);
     fig.group.visible = true;
@@ -6255,6 +6529,7 @@ export function buildUrbanLifeRig(
     taxiExchangeState.stridePhase = 0;
     taxiExchangeState.allDone = false;
     taxiExchangeState.lingerSec = 1.1;
+    taxiExchangeState.exchangeElapsedSec = 0;
 
     const rightX = Math.cos(params.headingYaw);
     const rightZ = -Math.sin(params.headingYaw);
@@ -6266,8 +6541,14 @@ export function buildUrbanLifeRig(
           taxiExchangeState.worldZ - params.doorWorldZ
         ) > 12
       ) {
-        taxiExchangeState.worldX = params.doorWorldX + rightX * 3.5;
-        taxiExchangeState.worldZ = params.doorWorldZ + rightZ * 3.5;
+        clampPedestrianToSidewalkOrZebra(
+          params.doorWorldX + rightX * 3.5,
+          params.doorWorldZ + rightZ * 3.5,
+          _pedSafeOut,
+          false
+        );
+        taxiExchangeState.worldX = _pedSafeOut[0];
+        taxiExchangeState.worldZ = _pedSafeOut[1];
       }
       taxiExchangeState.targetX = params.doorWorldX;
       taxiExchangeState.targetZ = params.doorWorldZ;
@@ -6275,8 +6556,14 @@ export function buildUrbanLifeRig(
     } else {
       taxiExchangeState.worldX = params.doorWorldX;
       taxiExchangeState.worldZ = params.doorWorldZ;
-      taxiExchangeState.targetX = params.doorWorldX + rightX * 3.8;
-      taxiExchangeState.targetZ = params.doorWorldZ + rightZ * 3.8;
+      clampPedestrianToSidewalkOrZebra(
+        params.doorWorldX + rightX * 3.8,
+        params.doorWorldZ + rightZ * 3.8,
+        _pedSafeOut,
+        false
+      );
+      taxiExchangeState.targetX = _pedSafeOut[0];
+      taxiExchangeState.targetZ = _pedSafeOut[1];
       fig.group.position.set(params.doorWorldX, 0.04, params.doorWorldZ);
       fig.group.visible = true;
     }
@@ -7927,7 +8214,8 @@ export function buildUrbanLifeRig(
   const vipFountainPointLight = new THREE.PointLight(0xec4899, 0, 32, 1.5);
   vipFountainPointLight.castShadow = false;
   vipFountainPointLight.position.set(0, 2.5, 0);
-  highwayGroup.add(vipFountainPointLight);
+  // Intentionally detached from highwayGroup: adding a PointLight mid-session changes
+  // NUM_POINT_LIGHTS and triggers a multi-second WebGL shader recompile across the entire city.
 
   // Shared pre-built VIP fountain geometries
   const makeHorizontalWaterDiscGeo = (radius: number) => {
@@ -10307,8 +10595,48 @@ export function buildUrbanLifeRig(
   };
 
   const ZEBRA_CORRIDOR_CENTER = 16.2;
-  const PED_CURB_SAFE_OFFSET = 14.85;
+  const ZEBRA_BAND_MIN = 15.1;
+  const ZEBRA_BAND_MAX = 17.3;
+  const PED_CURB_SAFE_OFFSET = 15.45;
+  const PED_ASPHALT_EDGE = 15.25;
   const _pedSafeOut: [number, number] = [0, 0];
+  let currentElapsedSec = 0;
+  let currentTrafficObstacles: ReadonlyArray<{
+    worldX: number;
+    worldZ: number;
+    halfWidth: number;
+    halfLength: number;
+    headingYaw?: number;
+    speed: number;
+    servicePhase?: string;
+  }> | undefined = undefined;
+
+  const isTrafficNearPoint = (wx: number, wz: number, padDist: number): boolean => {
+    const obsList = currentTrafficObstacles;
+    if (!obsList || obsList.length === 0) return false;
+    for (let ti = 0; ti < obsList.length; ti++) {
+      const obs = obsList[ti];
+      if (Math.abs(obs.speed) < 0.8 && obs.servicePhase === 'docked') continue;
+      const reach = Math.max(obs.halfWidth, obs.halfLength) + padDist;
+      const dx = obs.worldX - wx;
+      const dz = obs.worldZ - wz;
+      if (dx * dx + dz * dz < reach * reach) {
+        return true;
+      }
+    }
+    return false;
+  };
+
+  const isPointOnAsphalt = (wx: number, wz: number): boolean => {
+    const nearIx = Math.round(wx / CITY_BLOCK_PITCH);
+    const nearIz = Math.round(wz / CITY_BLOCK_PITCH);
+    const evNs = evalNsRoadAtZ(nearIx, wz);
+    const evEw = evalEwRoadAtX(nearIz, wx);
+    return (
+      Math.abs(wx - evNs.centerX) < PED_ASPHALT_EDGE ||
+      Math.abs(wz - evEw.centerZ) < PED_ASPHALT_EDGE
+    );
+  };
 
   const isPointOnSidewalkOrZebra = (wx: number, wz: number): boolean => {
     const nearIx = Math.round(wx / CITY_BLOCK_PITCH);
@@ -10317,17 +10645,13 @@ export function buildUrbanLifeRig(
     const evEw = evalEwRoadAtX(nearIz, wx);
     const absDx = Math.abs(wx - evNs.centerX);
     const absDz = Math.abs(wz - evEw.centerZ);
-    if (absDx >= PED_CURB_SAFE_OFFSET - 0.15 && absDz >= PED_CURB_SAFE_OFFSET - 0.15) {
+    if (absDx >= PED_CURB_SAFE_OFFSET - 0.12 && absDz >= PED_CURB_SAFE_OFFSET - 0.12) {
       return true;
     }
-    const interX = nearIx * CITY_BLOCK_PITCH;
-    const interZ = nearIz * CITY_BLOCK_PITCH;
-    const relX = Math.abs(wx - interX);
-    const relZ = Math.abs(wz - interZ);
-    if (absDx < PED_CURB_SAFE_OFFSET - 0.15 && relZ >= 14.55 && relZ <= 17.85) {
+    if (absDx < PED_CURB_SAFE_OFFSET - 0.12 && absDz >= ZEBRA_BAND_MIN && absDz <= ZEBRA_BAND_MAX) {
       return true;
     }
-    if (absDz < PED_CURB_SAFE_OFFSET - 0.15 && relX >= 14.55 && relX <= 17.85) {
+    if (absDz < PED_CURB_SAFE_OFFSET - 0.12 && absDx >= ZEBRA_BAND_MIN && absDx <= ZEBRA_BAND_MAX) {
       return true;
     }
     return false;
@@ -10350,10 +10674,68 @@ export function buildUrbanLifeRig(
     return isPointOnSidewalkOrZebra(bx, bz);
   };
 
+  const PED_MIN_ENTER_RED_SEC = 7.2;
+  const PED_CROSSWALK_SPEED_MPS = 3.85;
+
+  const canEnterCrosswalkNow = (
+    prevX: number,
+    prevZ: number,
+    nextX: number,
+    nextZ: number,
+    elapsedSec: number
+  ): boolean => {
+    const nearIx = Math.round(nextX / CITY_BLOCK_PITCH);
+    const nearIz = Math.round(nextZ / CITY_BLOCK_PITCH);
+    const evNs = evalNsRoadAtZ(nearIx, nextZ);
+    const evEw = evalEwRoadAtX(nearIz, nextX);
+    const prevNs = evalNsRoadAtZ(nearIx, prevZ);
+    const prevEw = evalEwRoadAtX(nearIz, prevX);
+
+    const prevAbsDx = Math.abs(prevX - prevNs.centerX);
+    const prevAbsDz = Math.abs(prevZ - prevEw.centerZ);
+    const nextAbsDx = Math.abs(nextX - evNs.centerX);
+    const nextAbsDz = Math.abs(nextZ - evEw.centerZ);
+
+    // Entering NS roadway from curb: must be strictly inside painted EW zebra band AND NS vehicle light MUST be red with enough time left
+    if (prevAbsDx >= PED_ASPHALT_EDGE && nextAbsDx < PED_ASPHALT_EDGE) {
+      if (nextAbsDz < ZEBRA_BAND_MIN || nextAbsDz > ZEBRA_BAND_MAX) {
+        return false;
+      }
+      if (getIntersectionLightState(nearIx, nearIz, 'ns', elapsedSec) !== 'red') {
+        return false;
+      }
+      if (getIntersectionRedTimeRemaining(nearIx, nearIz, 'ns', elapsedSec) < PED_MIN_ENTER_RED_SEC) {
+        return false;
+      }
+      if (isTrafficNearPoint(nextX, nextZ, 7.2)) {
+        return false;
+      }
+    }
+
+    // Entering EW roadway from curb: must be strictly inside painted NS zebra band AND EW vehicle light MUST be red with enough time left
+    if (prevAbsDz >= PED_ASPHALT_EDGE && nextAbsDz < PED_ASPHALT_EDGE) {
+      if (nextAbsDx < ZEBRA_BAND_MIN || nextAbsDx > ZEBRA_BAND_MAX) {
+        return false;
+      }
+      if (getIntersectionLightState(nearIx, nearIz, 'ew', elapsedSec) !== 'red') {
+        return false;
+      }
+      if (getIntersectionRedTimeRemaining(nearIx, nearIz, 'ew', elapsedSec) < PED_MIN_ENTER_RED_SEC) {
+        return false;
+      }
+      if (isTrafficNearPoint(nextX, nextZ, 7.2)) {
+        return false;
+      }
+    }
+
+    return true;
+  };
+
   const clampPedestrianToSidewalkOrZebra = (
     wx: number,
     wz: number,
-    out: [number, number]
+    out: [number, number],
+    respectTrafficLight = true
   ): void => {
     const nearIx = Math.round(wx / CITY_BLOCK_PITCH);
     const nearIz = Math.round(wz / CITY_BLOCK_PITCH);
@@ -10370,42 +10752,53 @@ export function buildUrbanLifeRig(
       return;
     }
 
-    const interX = nearIx * CITY_BLOCK_PITCH;
-    const interZ = nearIz * CITY_BLOCK_PITCH;
-    const relX = wx - interX;
-    const relZ = wz - interZ;
-    const absRelX = Math.abs(relX);
-    const absRelZ = Math.abs(relZ);
-
-    if (absDx < PED_CURB_SAFE_OFFSET && absRelZ >= 14.55 && absRelZ <= 17.85) {
-      out[0] = wx;
-      out[1] = interZ + (relZ >= 0 ? 1 : -1) * THREE.MathUtils.clamp(absRelZ, 14.9, 17.45);
-      return;
-    }
-    if (absDz < PED_CURB_SAFE_OFFSET && absRelX >= 14.55 && absRelX <= 17.85) {
-      out[0] = interX + (relX >= 0 ? 1 : -1) * THREE.MathUtils.clamp(absRelX, 14.9, 17.45);
-      out[1] = wz;
-      return;
-    }
-
-    if (absRelX < PED_CURB_SAFE_OFFSET && absRelZ < PED_CURB_SAFE_OFFSET) {
-      if (absRelZ >= absRelX) {
+    // Inside painted zebra crossing corridor only AND strictly during vehicle RED light (pedestrian GREEN)!
+    if (absDx < PED_CURB_SAFE_OFFSET && absDz >= ZEBRA_BAND_MIN && absDz <= ZEBRA_BAND_MAX) {
+      const clampedZ =
+        evEw.centerZ + (dzEw >= 0 ? 1 : -1) * THREE.MathUtils.clamp(absDz, ZEBRA_BAND_MIN, ZEBRA_BAND_MAX);
+      if (
+        !respectTrafficLight ||
+        getIntersectionLightState(nearIx, nearIz, 'ns', currentElapsedSec) === 'red'
+      ) {
         out[0] = wx;
-        out[1] = interZ + (relZ >= 0 ? 1 : -1) * ZEBRA_CORRIDOR_CENTER;
-      } else {
-        out[0] = interX + (relX >= 0 ? 1 : -1) * ZEBRA_CORRIDOR_CENTER;
-        out[1] = wz;
+        out[1] = clampedZ;
+        return;
       }
+      // Vehicle light is green/yellow — eject cleanly to nearest safe sidewalk curb!
+      out[0] = evNs.centerX + (dxNs >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.35);
+      out[1] = clampedZ;
+      return;
+    }
+    if (absDz < PED_CURB_SAFE_OFFSET && absDx >= ZEBRA_BAND_MIN && absDx <= ZEBRA_BAND_MAX) {
+      const clampedX =
+        evNs.centerX + (dxNs >= 0 ? 1 : -1) * THREE.MathUtils.clamp(absDx, ZEBRA_BAND_MIN, ZEBRA_BAND_MAX);
+      if (
+        !respectTrafficLight ||
+        getIntersectionLightState(nearIx, nearIz, 'ew', currentElapsedSec) === 'red'
+      ) {
+        out[0] = clampedX;
+        out[1] = wz;
+        return;
+      }
+      out[0] = clampedX;
+      out[1] = evEw.centerZ + (dzEw >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.35);
+      return;
+    }
+
+    // Never dump an out-of-bounds pedestrian into the intersection roadway — eject to nearest safe sidewalk corner!
+    if (absDx < PED_CURB_SAFE_OFFSET && absDz < PED_CURB_SAFE_OFFSET) {
+      out[0] = evNs.centerX + (dxNs >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.45);
+      out[1] = evEw.centerZ + (dzEw >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.45);
       return;
     }
 
     out[0] =
       absDx < PED_CURB_SAFE_OFFSET
-        ? evNs.centerX + (dxNs >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.1)
+        ? evNs.centerX + (dxNs >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.2)
         : wx;
     out[1] =
       absDz < PED_CURB_SAFE_OFFSET
-        ? evEw.centerZ + (dzEw >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.1)
+        ? evEw.centerZ + (dzEw >= 0 ? 1 : -1) * (PED_CURB_SAFE_OFFSET + 0.2)
         : wz;
   };
 
@@ -10431,7 +10824,8 @@ export function buildUrbanLifeRig(
     radius: number,
     pushX: number,
     pushZ: number,
-    checkCollisions: boolean
+    checkCollisions: boolean,
+    allowRoadwayForVehicle = false
   ): { advancedWp: boolean; movedDist: number; actualSpeed: number } => {
     const prevX = st.worldX;
     const prevZ = st.worldZ;
@@ -10486,18 +10880,16 @@ export function buildUrbanLifeRig(
           let bestSide: -1 | 1 = tangX * dirX + tangZ * dirZ >= 0 ? 1 : -1;
           let bestScore = -1e9;
           for (const sgn of [-1, 1] as const) {
-            const p1Clear = !resolveAllStaticForNpc(
-              prevX + tangX * sgn * 0.95 + lastWallNx * 0.22,
-              prevZ + tangZ * sgn * 0.95 + lastWallNz * 0.22,
-              radius,
-              _npcColSecond
-            );
-            const p2Clear = !resolveAllStaticForNpc(
-              prevX + tangX * sgn * 1.75 + lastWallNx * 0.28,
-              prevZ + tangZ * sgn * 1.75 + lastWallNz * 0.28,
-              radius,
-              _npcColSecond
-            );
+            const p1x = prevX + tangX * sgn * 0.95 + lastWallNx * 0.22;
+            const p1z = prevZ + tangZ * sgn * 0.95 + lastWallNz * 0.22;
+            const p2x = prevX + tangX * sgn * 1.75 + lastWallNx * 0.28;
+            const p2z = prevZ + tangZ * sgn * 1.75 + lastWallNz * 0.28;
+            const p1Clear =
+              (allowRoadwayForVehicle || isPointOnSidewalkOrZebra(p1x, p1z)) &&
+              !resolveAllStaticForNpc(p1x, p1z, radius, _npcColSecond);
+            const p2Clear =
+              (allowRoadwayForVehicle || isPointOnSidewalkOrZebra(p2x, p2z)) &&
+              !resolveAllStaticForNpc(p2x, p2z, radius, _npcColSecond);
             const alignGoal = (tangX * sgn * (tx - prevX) + tangZ * sgn * (tz - prevZ)) / (Math.hypot(tx - prevX, tz - prevZ) || 1);
             const score = (p1Clear ? 4.0 : 0) + (p2Clear ? 3.5 : 0) + alignGoal * 2.0;
             if (score > bestScore) {
@@ -10516,8 +10908,10 @@ export function buildUrbanLifeRig(
       }
     }
 
-    let stepX = prevX + steerX * speed * dt + pushX;
-    let stepZ = prevZ + steerZ * speed * dt + pushZ;
+    const alreadyOnAsphalt = !allowRoadwayForVehicle && isPointOnAsphalt(prevX, prevZ);
+    const effectiveSpeed = alreadyOnAsphalt ? Math.max(speed, PED_CROSSWALK_SPEED_MPS) : speed;
+    let stepX = prevX + steerX * effectiveSpeed * dt + pushX;
+    let stepZ = prevZ + steerZ * effectiveSpeed * dt + pushZ;
 
     if (checkCollisions) {
       if (resolveAllStaticForNpc(stepX, stepZ, radius, _npcColOut)) {
@@ -10538,7 +10932,7 @@ export function buildUrbanLifeRig(
             st.avoidSide = tangX * steerX + tangZ * steerZ >= 0 ? 1 : -1;
             st.avoidTimer = 0.95;
           }
-          const slideDist = speed * dt * 0.92;
+          const slideDist = effectiveSpeed * dt * 0.92;
           const candX = resX + tangX * st.avoidSide * slideDist;
           const candZ = resZ + tangZ * st.avoidSide * slideDist;
           if (resolveAllStaticForNpc(candX, candZ, radius, _npcColSecond)) {
@@ -10555,9 +10949,17 @@ export function buildUrbanLifeRig(
       }
     }
 
-    clampPedestrianToSidewalkOrZebra(stepX, stepZ, _pedSafeOut);
-    stepX = _pedSafeOut[0];
-    stepZ = _pedSafeOut[1];
+    if (!allowRoadwayForVehicle) {
+      clampPedestrianToSidewalkOrZebra(stepX, stepZ, _pedSafeOut);
+      stepX = _pedSafeOut[0];
+      stepZ = _pedSafeOut[1];
+
+      // Strict traffic-light gate: NEVER step off the curb onto asphalt unless inside painted zebra & vehicle light is RED!
+      if (!alreadyOnAsphalt && !canEnterCrosswalkNow(prevX, prevZ, stepX, stepZ, currentElapsedSec)) {
+        st.headingYaw = dampAngle(st.headingYaw, Math.atan2(dirX, dirZ), 10.0, dt);
+        return { advancedWp: false, movedDist: 0, actualSpeed: 0 };
+      }
+    }
 
     st.worldX = stepX;
     st.worldZ = stepZ;
@@ -10596,7 +10998,7 @@ export function buildUrbanLifeRig(
       for (let c = 0; c < candidates.length; c++) {
         const [cx, cz] = candidates[c];
         if (
-          isPointOnSidewalkOrZebra(cx, cz) &&
+          (allowRoadwayForVehicle || (isPointOnSidewalkOrZebra(cx, cz) && !isPointOnAsphalt(cx, cz))) &&
           !resolveAllStaticForNpc(cx, cz, radius + 0.08, _npcColProbe)
         ) {
           pickedX = cx;
@@ -10859,9 +11261,17 @@ export function buildUrbanLifeRig(
       latAbsRoad,
       idxSalt + 2
     );
-    const startSideX = startCurb.wx + (startCurb.axis === 'ns' ? startCurb.sideSign * 1.45 : 0);
-    const startSideZ = startCurb.wz + (startCurb.axis === 'ew' ? startCurb.sideSign * 1.45 : 0);
-    const mountPt = clampWaypointClear(startSideX, startSideZ);
+    const startSideX =
+      startCurb.axis === 'ns'
+        ? evalNsRoadAtZ(startCurb.lineIdx, startCurb.wz).centerX + startCurb.sideSign * 15.7
+        : startCurb.wx;
+    const startSideZ =
+      startCurb.axis === 'ew'
+        ? evalEwRoadAtX(startCurb.lineIdx, startCurb.wx).centerZ + startCurb.sideSign * 15.7
+        : startCurb.wz;
+    const mountRaw = clampWaypointClear(startSideX, startSideZ);
+    clampPedestrianToSidewalkOrZebra(mountRaw[0], mountRaw[1], _pedSafeOut);
+    const mountPt: [number, number] = [_pedSafeOut[0], _pedSafeOut[1]];
 
     dep.vehicleX = startCurb.wx;
     dep.vehicleZ = startCurb.wz;
@@ -12294,8 +12704,14 @@ export function buildUrbanLifeRig(
         }
       }
       if (!blocked || s === shifts.length - 1) {
-        const curbStepX = wx + (base.axis === 'ns' ? base.sideSign * 2.45 : 0);
-        const curbStepZ = wz + (base.axis === 'ew' ? base.sideSign * 2.45 : 0);
+        const curbStepX =
+          base.axis === 'ns'
+            ? evalNsRoadAtZ(base.lineIdx, along).centerX + base.sideSign * 15.7
+            : wx;
+        const curbStepZ =
+          base.axis === 'ew'
+            ? evalEwRoadAtX(base.lineIdx, along).centerZ + base.sideSign * 15.7
+            : wz;
         return {
           wx,
           wz,
@@ -12317,8 +12733,14 @@ export function buildUrbanLifeRig(
       lineIdx: base.lineIdx,
       sideSign: base.sideSign,
       along: base.along,
-      curbStepX: base.wx + (base.axis === 'ns' ? base.sideSign * 1.75 : 0),
-      curbStepZ: base.wz + (base.axis === 'ew' ? base.sideSign * 1.75 : 0),
+      curbStepX:
+        base.axis === 'ns'
+          ? evalNsRoadAtZ(base.lineIdx, base.along).centerX + base.sideSign * 15.7
+          : base.wx,
+      curbStepZ:
+        base.axis === 'ew'
+          ? evalEwRoadAtX(base.lineIdx, base.along).centerZ + base.sideSign * 15.7
+          : base.wz,
     };
   };
 
@@ -12667,12 +13089,13 @@ export function buildUrbanLifeRig(
 
     while (tramVehicles.length < TRAM_COUNT && budget > 0) {
       createOneTramVehicle(tramVehicles.length);
-      if (tramVehicles.length % 3 === 0) budget--;
+      budget--;
     }
 
-    // 2. Build street pedestrians (memoized partGeoCache makes this >3x faster!)
+    // 2. Build street pedestrians (memoized partGeoCache + fast template baker)
     let pedBuilt = 0;
-    while (pedestrians.length < PED_COUNT && pedBuilt < budget * 24) {
+    const pedBatchLimit = maxSlots >= 99 ? budget * 24 : Math.max(1, budget * 2);
+    while (pedestrians.length < PED_COUNT && budget > 0 && pedBuilt < pedBatchLimit) {
       createOneStreetPedestrian(pedestrians.length);
       pedBuilt++;
     }
@@ -12682,7 +13105,8 @@ export function buildUrbanLifeRig(
 
     // 3. Build supermarket shoppers & families
     let mktBuilt = 0;
-    while (supermarketAgents.length < SUPERMARKET_AGENT_COUNT && mktBuilt < budget * 12) {
+    const mktBatchLimit = maxSlots >= 99 ? budget * 12 : Math.max(1, budget * 2);
+    while (supermarketAgents.length < SUPERMARKET_AGENT_COUNT && budget > 0 && mktBuilt < mktBatchLimit) {
       createOneSupermarketAgent(supermarketAgents.length);
       mktBuilt++;
     }
@@ -12697,8 +13121,9 @@ export function buildUrbanLifeRig(
     }
 
     // 5. Build pooled Sports Grounds, Playgrounds, Municipal Workers & Terminals
+    const actBatchLimit = maxSlots >= 99 ? budget * 12 : 1;
     let actBuilt = 0;
-    while (blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length && actBuilt < budget * 12) {
+    while (blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length && budget > 0 && actBuilt < actBatchLimit) {
       createOneBlockActivitySlot(blockActivitySlots.length);
       actBuilt++;
     }
@@ -12708,7 +13133,7 @@ export function buildUrbanLifeRig(
 
     // 5B. Build persistent Homebound Buyers (residents walking to 3D подъезды) + Amusement Park Rigs
     let hbBuilt = 0;
-    while (homeboundBuyers.length < HOMEBOUND_BUYER_COUNT && hbBuilt < budget * 16) {
+    while (homeboundBuyers.length < HOMEBOUND_BUYER_COUNT && budget > 0 && hbBuilt < budget * 8) {
       createOneHomeboundBuyer(homeboundBuyers.length);
       hbBuilt++;
     }
@@ -12891,7 +13316,7 @@ export function buildUrbanLifeRig(
       );
       const im = track(new THREE.InstancedMesh(g, humanVertexMat, MAX_PER_MESH));
       im.frustumCulled = false;
-      im.castShadow = true;
+      im.castShadow = false;
       im.receiveShadow = false;
       highwayGroup.add(im);
       crowdMeshes[p].push(im);
@@ -13065,8 +13490,16 @@ export function buildUrbanLifeRig(
       if (dist < 40) {
         u.scaredTimer = 2.8;
         const inv = 1 / Math.max(0.2, dist);
-        u.dodgeX = dx * inv * 3.4;
-        u.dodgeZ = dz * inv * 3.4;
+        const candDx = dx * inv * 2.8;
+        const candDz = dz * inv * 2.8;
+        // Never scatter pedestrians off the sidewalk onto asphalt roadways
+        if (!isPointOnAsphalt(u.worldX + candDx * 0.35, u.worldZ + candDz * 0.35)) {
+          u.dodgeX = candDx;
+          u.dodgeZ = candDz;
+        } else {
+          u.dodgeX = 0;
+          u.dodgeZ = 0;
+        }
       }
     }
   };
@@ -13074,9 +13507,11 @@ export function buildUrbanLifeRig(
   const triggerHornReaction = (playerX: number, playerZ: number) => {
     for (let i = 0; i < pedestrians.length; i++) {
       const p = pedestrians[i];
+      if (p.role !== 'sidewalk') continue;
       const d = Math.hypot(p.worldX - playerX, p.worldZ - playerZ);
       if (d < 36) {
-        p.dodgeLatOffset += (p.sideSign * (p.worldX > playerX ? 1 : -1)) * 1.8;
+        // Always step INWARD onto sidewalk (away from asphalt), never into vehicle lanes
+        p.dodgeLatOffset = THREE.MathUtils.clamp(p.dodgeLatOffset + 1.15, 0, 1.55);
       }
     }
     triggerCrowdHornScatter(playerX, playerZ);
@@ -13135,6 +13570,10 @@ export function buildUrbanLifeRig(
 
         const nsSignal = getIntersectionLightState(ix, iz, 'ns', elapsedSec);
         const ewSignal = getIntersectionLightState(ix, iz, 'ew', elapsedSec);
+        const nsRemRed = getIntersectionRedTimeRemaining(ix, iz, 'ns', elapsedSec);
+        const ewRemRed = getIntersectionRedTimeRemaining(ix, iz, 'ew', elapsedSec);
+        const nsRedProg = nsSignal === 'red' ? THREE.MathUtils.clamp((10.0 - nsRemRed) / 8.8, 0, 1) : 0;
+        const ewRedProg = ewSignal === 'red' ? THREE.MathUtils.clamp((10.0 - ewRemRed) / 8.8, 0, 1) : 0;
 
         if (inInterIdx < 13) {
           // North zebra crossing (NS avenue red -> cross X along cz - 16.2)
@@ -13142,15 +13581,16 @@ export function buildUrbanLifeRig(
           const canCross = nsSignal === 'red';
           const f = (subIdx / 12) * 2 - 1;
           const zebraZ = cz - 15.1 - (subIdx % 4) * 0.68;
-          const rawProg = ((elapsedSec * u.walkSpeed * 0.11 + subIdx * 0.08) % 1 + 1) % 1;
+          const stagger = (subIdx % 4) * 0.08;
+          const rawProg = THREE.MathUtils.clamp((nsRedProg - stagger) / (1 - stagger * 0.8), 0, 1);
           const crossDir = subIdx % 2 === 0 ? 1 : -1;
           const curbSide = crossDir > 0 ? -15.9 - (subIdx % 3) * 0.45 : 15.9 + (subIdx % 3) * 0.45;
           u.worldX = canCross ? cx + crossDir * (rawProg * 31.6 - 15.8) : cx + (subIdx % 2 === 0 ? -1 : 1) * Math.abs(curbSide);
           u.worldZ = zebraZ + (canCross ? 0 : f * 0.28);
           u.worldY = Math.abs(u.worldX - cx) > 14.3 ? SIDEWALK_ELEVATION + 0.02 : 0.02;
           u.headingYaw = crossDir > 0 ? Math.PI / 2 : -Math.PI / 2;
-          if (canCross) {
-            u.stridePhase += dt * u.walkSpeed * 5.2;
+          if (canCross && rawProg > 0 && rawProg < 1) {
+            u.stridePhase += dt * PED_CROSSWALK_SPEED_MPS * 4.4;
             pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
           }
         } else if (inInterIdx < 25) {
@@ -13159,15 +13599,16 @@ export function buildUrbanLifeRig(
           const canCross = nsSignal === 'red';
           const f = (subIdx / 11) * 2 - 1;
           const zebraZ = cz + 15.1 + (subIdx % 4) * 0.68;
-          const rawProg = ((elapsedSec * u.walkSpeed * 0.11 + subIdx * 0.085) % 1 + 1) % 1;
+          const stagger = (subIdx % 4) * 0.08;
+          const rawProg = THREE.MathUtils.clamp((nsRedProg - stagger) / (1 - stagger * 0.8), 0, 1);
           const crossDir = subIdx % 2 === 0 ? 1 : -1;
           const curbSide = crossDir > 0 ? -15.9 - (subIdx % 3) * 0.45 : 15.9 + (subIdx % 3) * 0.45;
           u.worldX = canCross ? cx + crossDir * (rawProg * 31.6 - 15.8) : cx + (subIdx % 2 === 0 ? -1 : 1) * Math.abs(curbSide);
           u.worldZ = zebraZ + (canCross ? 0 : f * 0.28);
           u.worldY = Math.abs(u.worldX - cx) > 14.3 ? SIDEWALK_ELEVATION + 0.02 : 0.02;
           u.headingYaw = crossDir > 0 ? Math.PI / 2 : -Math.PI / 2;
-          if (canCross) {
-            u.stridePhase += dt * u.walkSpeed * 5.2;
+          if (canCross && rawProg > 0 && rawProg < 1) {
+            u.stridePhase += dt * PED_CROSSWALK_SPEED_MPS * 4.4;
             pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
           }
         } else if (inInterIdx < 38) {
@@ -13176,15 +13617,16 @@ export function buildUrbanLifeRig(
           const canCross = ewSignal === 'red';
           const f = (subIdx / 12) * 2 - 1;
           const zebraX = cx + 15.1 + (subIdx % 4) * 0.68;
-          const rawProg = ((elapsedSec * u.walkSpeed * 0.11 + subIdx * 0.08) % 1 + 1) % 1;
+          const stagger = (subIdx % 4) * 0.08;
+          const rawProg = THREE.MathUtils.clamp((ewRedProg - stagger) / (1 - stagger * 0.8), 0, 1);
           const crossDir = subIdx % 2 === 0 ? 1 : -1;
           const curbSide = crossDir > 0 ? -15.9 - (subIdx % 3) * 0.45 : 15.9 + (subIdx % 3) * 0.45;
           u.worldX = zebraX + (canCross ? 0 : f * 0.28);
           u.worldZ = canCross ? cz + crossDir * (rawProg * 31.6 - 15.8) : cz + (subIdx % 2 === 0 ? -1 : 1) * Math.abs(curbSide);
           u.worldY = Math.abs(u.worldZ - cz) > 14.3 ? SIDEWALK_ELEVATION + 0.02 : 0.02;
           u.headingYaw = crossDir > 0 ? 0 : Math.PI;
-          if (canCross) {
-            u.stridePhase += dt * u.walkSpeed * 5.2;
+          if (canCross && rawProg > 0 && rawProg < 1) {
+            u.stridePhase += dt * PED_CROSSWALK_SPEED_MPS * 4.4;
             pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
           }
         } else {
@@ -13193,15 +13635,16 @@ export function buildUrbanLifeRig(
           const canCross = ewSignal === 'red';
           const f = (subIdx / 11) * 2 - 1;
           const zebraX = cx - 15.1 - (subIdx % 4) * 0.68;
-          const rawProg = ((elapsedSec * u.walkSpeed * 0.11 + subIdx * 0.085) % 1 + 1) % 1;
+          const stagger = (subIdx % 4) * 0.08;
+          const rawProg = THREE.MathUtils.clamp((ewRedProg - stagger) / (1 - stagger * 0.8), 0, 1);
           const crossDir = subIdx % 2 === 0 ? 1 : -1;
           const curbSide = crossDir > 0 ? -15.9 - (subIdx % 3) * 0.45 : 15.9 + (subIdx % 3) * 0.45;
           u.worldX = zebraX + (canCross ? 0 : f * 0.28);
           u.worldZ = canCross ? cz + crossDir * (rawProg * 31.6 - 15.8) : cz + (subIdx % 2 === 0 ? -1 : 1) * Math.abs(curbSide);
           u.worldY = Math.abs(u.worldZ - cz) > 14.3 ? SIDEWALK_ELEVATION + 0.02 : 0.02;
           u.headingYaw = crossDir > 0 ? 0 : Math.PI;
-          if (canCross) {
-            u.stridePhase += dt * u.walkSpeed * 5.2;
+          if (canCross && rawProg > 0 && rawProg < 1) {
+            u.stridePhase += dt * PED_CROSSWALK_SPEED_MPS * 4.4;
             pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
           }
         }
@@ -13301,7 +13744,7 @@ export function buildUrbanLifeRig(
         u.stridePhase += dt * u.walkSpeed * 5.2;
         pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
       } else {
-        // 260 Dense avenue sidewalk streamers (strictly stay on sidewalk and cross intersections inside zebra band ±15.2..17.2m)
+        // 260 Dense avenue sidewalk streamers (strictly stay on sidewalk, stop at curb on non-red lights, cross ONLY inside zebra band ±15.2..17.2m)
         const avIdx = i - 960;
         const isNs = avIdx % 2 === 0;
         const laneSign = (avIdx % 4 < 2) ? 1 : -1;
@@ -13309,44 +13752,85 @@ export function buildUrbanLifeRig(
         const span = CITY_BLOCK_PITCH * 2.2;
         const t = ((elapsedSec * u.walkSpeed * dir * 0.05 + avIdx * 0.08) % 1 + 1) % 1;
         const along = (t - 0.5) * span;
+        let standingAtRed = false;
 
         if (isNs) {
-          const zW = centerIz * CITY_BLOCK_PITCH + along;
-          const nearCrossZ = Math.abs(zW - Math.round(zW / CITY_BLOCK_PITCH) * CITY_BLOCK_PITCH);
-          const lat = nearCrossZ < 20 ? 15.2 + (avIdx % 3) * 0.72 : 17.8 + (avIdx % 3) * 0.65;
+          const zRaw = centerIz * CITY_BLOCK_PITCH + along;
+          const crossIz = Math.round(zRaw / CITY_BLOCK_PITCH);
+          const interZ = crossIz * CITY_BLOCK_PITCH;
+          let zW = zRaw;
+          if (Math.abs(zRaw - interZ) < 16.0) {
+            const ewSig = getIntersectionLightState(centerIx, crossIz, 'ew', elapsedSec);
+            const ewRem = getIntersectionRedTimeRemaining(centerIx, crossIz, 'ew', elapsedSec);
+            if (ewSig !== 'red' || ewRem < 2.2) {
+              const waitSide = dir > 0 ? -1 : 1;
+              zW = interZ + waitSide * (16.1 + (avIdx % 3) * 0.42);
+              standingAtRed = true;
+            }
+          }
+          const nearCrossZ = Math.abs(zW - interZ);
+          const lat = nearCrossZ < 20 ? 15.3 + (avIdx % 3) * 0.62 : 17.85 + (avIdx % 3) * 0.65;
           u.worldX = evalNsRoadAtZ(centerIx, zW).centerX + laneSign * lat;
           u.worldZ = zW;
           u.headingYaw = dir > 0 ? 0 : Math.PI;
           u.worldY = nearCrossZ < 14.3 ? 0.02 : SIDEWALK_ELEVATION + 0.02;
         } else {
-          const xW = centerIx * CITY_BLOCK_PITCH + along;
-          const nearCrossX = Math.abs(xW - Math.round(xW / CITY_BLOCK_PITCH) * CITY_BLOCK_PITCH);
-          const lat = nearCrossX < 20 ? 15.2 + (avIdx % 3) * 0.72 : 17.8 + (avIdx % 3) * 0.65;
+          const xRaw = centerIx * CITY_BLOCK_PITCH + along;
+          const crossIx = Math.round(xRaw / CITY_BLOCK_PITCH);
+          const interX = crossIx * CITY_BLOCK_PITCH;
+          let xW = xRaw;
+          if (Math.abs(xRaw - interX) < 16.0) {
+            const nsSig = getIntersectionLightState(crossIx, centerIz, 'ns', elapsedSec);
+            const nsRem = getIntersectionRedTimeRemaining(crossIx, centerIz, 'ns', elapsedSec);
+            if (nsSig !== 'red' || nsRem < 2.2) {
+              const waitSide = dir > 0 ? -1 : 1;
+              xW = interX + waitSide * (16.1 + (avIdx % 3) * 0.42);
+              standingAtRed = true;
+            }
+          }
+          const nearCrossX = Math.abs(xW - interX);
+          const lat = nearCrossX < 20 ? 15.3 + (avIdx % 3) * 0.62 : 17.85 + (avIdx % 3) * 0.65;
           u.worldX = xW;
           u.worldZ = evalEwRoadAtX(centerIz, xW).centerZ + laneSign * lat;
           u.headingYaw = dir > 0 ? Math.PI / 2 : -Math.PI / 2;
           u.worldY = nearCrossX < 14.3 ? 0.02 : SIDEWALK_ELEVATION + 0.02;
         }
-        u.stridePhase += dt * u.walkSpeed * 5.2;
-        pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
+        if (!standingAtRed) {
+          u.stridePhase += dt * u.walkSpeed * 5.2;
+          pose = Math.sin(u.stridePhase) > 0 ? POSE_WALK_A : POSE_WALK_B;
+        } else {
+          pose = POSE_STAND;
+        }
       }
 
-      // Proximity parting: naturally push away from vehicle
+      const prevCrowdX = u.worldX;
+      const prevCrowdZ = u.worldZ;
+      const crowdWasOnAsphalt = isPointOnAsphalt(prevCrowdX, prevCrowdZ);
+
+      // Proximity parting: naturally step aside on sidewalk (NEVER step off curb into vehicle lanes!)
       const dx = u.worldX - playerX;
       const dz = u.worldZ - playerZ;
       const distToBike = Math.hypot(dx, dz);
       if (distToBike < 5.8) {
         const push = (5.8 - distToBike) / 5.8;
         const inv = 1 / Math.max(0.1, distToBike);
-        u.worldX += dx * inv * push * 3.8 * dt;
-        u.worldZ += dz * inv * push * 3.8 * dt;
+        const candX = u.worldX + dx * inv * push * 3.8 * dt;
+        const candZ = u.worldZ + dz * inv * push * 3.8 * dt;
+        if (crowdWasOnAsphalt || !isPointOnAsphalt(candX, candZ)) {
+          u.worldX = candX;
+          u.worldZ = candZ;
+        }
       }
 
-      // Horn honk scatter reaction
+      // Horn honk scatter reaction (strictly kept off vehicle asphalt)
       if (u.scaredTimer > 0) {
         u.scaredTimer -= dt;
-        u.worldX += u.dodgeX * dt * 2.4;
-        u.worldZ += u.dodgeZ * dt * 2.4;
+        const candX = u.worldX + u.dodgeX * dt * 2.4;
+        const candZ = u.worldZ + u.dodgeZ * dt * 2.4;
+        if (crowdWasOnAsphalt || !isPointOnAsphalt(candX, candZ)) {
+          u.worldX = candX;
+          u.worldZ = candZ;
+        }
         u.dodgeX *= Math.exp(-dt * 3.2);
         u.dodgeZ *= Math.exp(-dt * 3.2);
         u.stridePhase += dt * 14.0;
@@ -13356,8 +13840,13 @@ export function buildUrbanLifeRig(
       }
 
       clampPedestrianToSidewalkOrZebra(u.worldX, u.worldZ, _pedSafeOut);
-      u.worldX = _pedSafeOut[0];
-      u.worldZ = _pedSafeOut[1];
+      if (!crowdWasOnAsphalt && isPointOnAsphalt(_pedSafeOut[0], _pedSafeOut[1])) {
+        u.worldX = prevCrowdX;
+        u.worldZ = prevCrowdZ;
+      } else {
+        u.worldX = _pedSafeOut[0];
+        u.worldZ = _pedSafeOut[1];
+      }
 
       // Physics collision registration near bike
       if (distToBike < 22.0) {
@@ -13975,6 +14464,7 @@ export function buildUrbanLifeRig(
     headingYaw: 0,
     stridePhase: 0,
     phaseTimer: 0,
+    phaseElapsedSec: 0,
     doorEnterProgress: 0,
     handoffFired: false,
     domofonFired: false,
@@ -14018,11 +14508,20 @@ export function buildUrbanLifeRig(
     pizzaCutsceneRoot.visible = false;
   };
 
-  const cancelPizzaScene = () => {
+  const cancelPizzaScene = (flushCallbacks = false) => {
+    const pendingHandoff = flushCallbacks && !pizzaSceneState.handoffFired ? pizzaSceneState.onHandoff : null;
+    const pendingFinish = flushCallbacks && !pizzaSceneState.finishFired ? pizzaSceneState.onFinished : null;
+    if (pendingHandoff) pizzaSceneState.handoffFired = true;
+    if (pendingFinish) pizzaSceneState.finishFired = true;
     pizzaSceneState.active = false;
     pizzaSceneState.subPhase = 'idle';
+    pizzaSceneState.phaseElapsedSec = 0;
+    pizzaSceneState.onHandoff = null;
+    pizzaSceneState.onFinished = null;
     pooledSpeechAnchor.active = false;
     clearPizzaSceneMeshes();
+    pendingHandoff?.();
+    pendingFinish?.();
   };
 
   const startPizzaWaiterScene = (params: PizzaWaiterPickupParams) => {
@@ -14065,6 +14564,7 @@ export function buildUrbanLifeRig(
     pizzaSceneState.headingYaw = params.facingYaw;
     pizzaSceneState.stridePhase = 0;
     pizzaSceneState.phaseTimer = 0.44;
+    pizzaSceneState.phaseElapsedSec = 0;
     pizzaSceneState.doorEnterProgress = 0;
     pizzaSceneState.handoffFired = false;
     pizzaSceneState.domofonFired = false;
@@ -14131,6 +14631,7 @@ export function buildUrbanLifeRig(
     pizzaSceneState.headingYaw = params.facingYaw + Math.PI;
     pizzaSceneState.stridePhase = 0;
     pizzaSceneState.phaseTimer = 0.46;
+    pizzaSceneState.phaseElapsedSec = 0;
     pizzaSceneState.doorEnterProgress = 0;
     pizzaSceneState.handoffFired = false;
     pizzaSceneState.domofonFired = false;
@@ -14142,6 +14643,7 @@ export function buildUrbanLifeRig(
   };
 
   let lastChurchBellSec = -999;
+  let warmUpFrameCounter = 0;
 
   const updateUrbanLife = (
     playerX: number,
@@ -14181,8 +14683,14 @@ export function buildUrbanLifeRig(
       postmanAgents.length < POSTMAN_ROUTE_COUNT ||
       aquaparkPromenadeSlots.length < MAX_AQUAPARK_SLOTS
     ) {
-      warmUpStep(999);
+      if (warmUpFrameCounter % 3 === 0) {
+        warmUpStep(1);
+      }
+      warmUpFrameCounter++;
     }
+
+    currentElapsedSec = elapsedSec;
+    currentTrafficObstacles = trafficObstacles;
 
     const centerIx = Math.round(playerX / CITY_BLOCK_PITCH);
     const centerIz = Math.round(playerZ / CITY_BLOCK_PITCH);
@@ -14934,14 +15442,43 @@ export function buildUrbanLifeRig(
           }
         } else {
           p.wallBlockedTimer = Math.max(0, p.wallBlockedTimer - dt * 2.0);
-          p.alongCoord = candAlong;
+          const prevGrid = Math.round(p.alongCoord / CITY_BLOCK_PITCH);
+          const prevDistInter = p.alongCoord - prevGrid * CITY_BLOCK_PITCH;
+          const candDistInter = candAlong - prevGrid * CITY_BLOCK_PITCH;
+          const crossAxis: RoadAxis = p.axis === 'ns' ? 'ew' : 'ns';
+          const crossIx = p.axis === 'ns' ? p.gridIx : prevGrid;
+          const crossIz = p.axis === 'ns' ? prevGrid : p.gridIz;
+          const crossSignal = getIntersectionLightState(crossIx, crossIz, crossAxis, elapsedSec);
+          const crossRemRed = getIntersectionRedTimeRemaining(crossIx, crossIz, crossAxis, elapsedSec);
+
+          const wasOnCrossAsphalt = Math.abs(prevDistInter) < PED_ASPHALT_EDGE;
+          const enteringCrossAsphalt = !wasOnCrossAsphalt && Math.abs(candDistInter) < 15.55;
+
+          if (wasOnCrossAsphalt && crossSignal !== 'red') {
+            // Light switched away from red — move cleanly to nearest safe curb immediately!
+            p.alongCoord = prevGrid * CITY_BLOCK_PITCH + (prevDistInter >= 0 ? 1 : -1) * 15.85;
+            moving = false;
+          } else if (wasOnCrossAsphalt && crossSignal === 'red') {
+            // Crossing strictly on pedestrian green: brisk pace to finish before light turns green for cars
+            p.alongCoord += p.dirSign * Math.max(p.walkSpeed, PED_CROSSWALK_SPEED_MPS) * dt;
+          } else if (enteringCrossAsphalt && (crossSignal !== 'red' || crossRemRed < PED_MIN_ENTER_RED_SEC)) {
+            // Wait strictly behind curb until pedestrian green has plenty of time left!
+            p.alongCoord = prevGrid * CITY_BLOCK_PITCH + (prevDistInter >= 0 ? 1 : -1) * 15.85;
+            moving = false;
+          } else if (enteringCrossAsphalt && isTrafficNearPoint(p.worldX, p.worldZ, 7.2)) {
+            p.alongCoord = prevGrid * CITY_BLOCK_PITCH + (prevDistInter >= 0 ? 1 : -1) * 15.85;
+            moving = false;
+          } else {
+            p.alongCoord = candAlong;
+          }
         }
 
         const nearestGrid = Math.round(p.alongCoord / CITY_BLOCK_PITCH);
         const distFromInter = p.alongCoord - nearestGrid * CITY_BLOCK_PITCH;
         if (
           p.cornerCooldown <= 0 &&
-          Math.abs(distFromInter) < 17.6 &&
+          Math.abs(distFromInter) >= 15.2 &&
+          Math.abs(distFromInter) < 17.8 &&
           distFromInter * p.dirSign < 0
         ) {
           p.cornerCooldown = isMicro ? 2.6 : 4.5;
@@ -14975,11 +15512,12 @@ export function buildUrbanLifeRig(
           }
         }
 
-        const activeLane = getSidewalkLaneOffset(p.dirSign, i, isMicro) + p.dodgeLatOffset;
+        const baseLaneFinal = getSidewalkLaneOffset(p.dirSign, i, isMicro);
+        const activeLane = Math.max(15.65, baseLaneFinal + p.dodgeLatOffset);
         const distFromCrossAbs = Math.abs(p.alongCoord - nearestGrid * CITY_BLOCK_PITCH);
         const alignedLane =
           distFromCrossAbs < 18.0
-            ? THREE.MathUtils.clamp(activeLane, 15.05, 17.35)
+            ? THREE.MathUtils.clamp(activeLane, ZEBRA_BAND_MIN + 0.1, ZEBRA_BAND_MAX - 0.1)
             : activeLane;
         if (p.axis === 'ns') {
           const ev = evalNsRoadAtZ(p.gridIx, p.alongCoord);
@@ -14997,16 +15535,24 @@ export function buildUrbanLifeRig(
         }
       } else {
         const cwIdx = i - SIDEWALK_COUNT;
-        const curbWait = 15.6 + (cwIdx % 4) * 0.45;
-        const zebraLat = 15.0 + (cwIdx % 4) * 0.72;
+        const curbWait = 16.0 + (cwIdx % 4) * 0.4;
+        const zebraLat = 15.2 + (cwIdx % 4) * 0.62;
         const carSignal = getIntersectionLightState(p.gridIx, p.gridIz, p.axis, elapsedSec);
-        const onRoadway = Math.abs(p.alongCoord) < 14.3;
+        const remRed = getIntersectionRedTimeRemaining(p.gridIx, p.gridIz, p.axis, elapsedSec);
+        const onRoadway = Math.abs(p.alongCoord) < PED_ASPHALT_EDGE;
 
-        // Crosswalk pedestrians also pause/step back if the player's vehicle is right in front of them (< 5.2m)
+        const interX = p.gridIx * CITY_BLOCK_PITCH;
+        const interZ = p.gridIz * CITY_BLOCK_PITCH;
         const yieldToBike = distToBike < 5.2 && Math.abs(playerSpeedKmh) > 6;
-        if ((carSignal === 'red' || onRoadway) && !yieldToBike) {
-          const walkMult = carSignal !== 'red' && onRoadway ? 1.45 : 1.0;
-          p.alongCoord += p.dirSign * p.walkSpeed * walkMult * dt;
+        const yieldToTraffic = !onRoadway && isTrafficNearPoint(p.worldX, p.worldZ, 7.5);
+        const canCrossNow =
+          carSignal === 'red' &&
+          (onRoadway || remRed >= PED_MIN_ENTER_RED_SEC) &&
+          !yieldToBike &&
+          !yieldToTraffic;
+
+        if (canCrossNow) {
+          p.alongCoord += p.dirSign * Math.max(p.walkSpeed, PED_CROSSWALK_SPEED_MPS) * dt;
           if (p.alongCoord > curbWait) {
             p.alongCoord = curbWait;
             p.dirSign = -1;
@@ -15016,12 +15562,14 @@ export function buildUrbanLifeRig(
             p.dirSign = 1;
             moving = false;
           }
+        } else if (onRoadway && carSignal !== 'red') {
+          // Never leave pedestrians standing or strolling on roadway during car green/yellow!
+          p.alongCoord = (p.alongCoord >= 0 ? 1 : -1) * curbWait;
+          moving = false;
         } else {
           moving = false;
         }
 
-        const interX = p.gridIx * CITY_BLOCK_PITCH;
-        const interZ = p.gridIz * CITY_BLOCK_PITCH;
         if (p.axis === 'ns') {
           p.worldX = interX + p.alongCoord;
           p.worldZ = interZ + p.sideSign * zebraLat;
@@ -15038,28 +15586,37 @@ export function buildUrbanLifeRig(
         const rawPedX = p.worldX;
         const rawPedZ = p.worldZ;
         if (resolveAllStaticForNpc(rawPedX, rawPedZ, 0.4, _npcColOut)) {
-          p.worldX = _npcColOut.resolvedX + _npcColOut.normalX * 0.03;
-          p.worldZ = _npcColOut.resolvedZ + _npcColOut.normalZ * 0.03;
-          if (p.role === 'sidewalk') {
-            const pushLat =
-              p.axis === 'ns'
-                ? (p.worldX - rawPedX) * p.sideSign
-                : (p.worldZ - rawPedZ) * p.sideSign;
-            p.dodgeLatOffset = THREE.MathUtils.clamp(
-              p.dodgeLatOffset + pushLat * 0.35,
-              -1.85,
-              1.85
-            );
-            const fwdX = Math.sin(p.group.rotation.y);
-            const fwdZ = Math.cos(p.group.rotation.y);
-            const defX = fwdX * 0.85 + (p.worldX - rawPedX) * 5.0;
-            const defZ = fwdZ * 0.85 + (p.worldZ - rawPedZ) * 5.0;
-            p.group.rotation.y = dampAngle(
-              p.group.rotation.y,
-              Math.atan2(defX, defZ),
-              12.0,
-              dt
-            );
+          const resX = _npcColOut.resolvedX + _npcColOut.normalX * 0.03;
+          const resZ = _npcColOut.resolvedZ + _npcColOut.normalZ * 0.03;
+          if (p.role === 'sidewalk' && !isPointOnAsphalt(rawPedX, rawPedZ) && isPointOnAsphalt(resX, resZ)) {
+            // Never let obstacle push-out eject a sidewalk pedestrian into traffic!
+            p.worldX = rawPedX;
+            p.worldZ = rawPedZ;
+            p.dirSign = (p.dirSign * -1) as -1 | 1;
+          } else {
+            p.worldX = resX;
+            p.worldZ = resZ;
+            if (p.role === 'sidewalk') {
+              const pushLat =
+                p.axis === 'ns'
+                  ? (p.worldX - rawPedX) * p.sideSign
+                  : (p.worldZ - rawPedZ) * p.sideSign;
+              p.dodgeLatOffset = THREE.MathUtils.clamp(
+                p.dodgeLatOffset + pushLat * 0.35,
+                0,
+                1.85
+              );
+              const fwdX = Math.sin(p.group.rotation.y);
+              const fwdZ = Math.cos(p.group.rotation.y);
+              const defX = fwdX * 0.85 + (p.worldX - rawPedX) * 5.0;
+              const defZ = fwdZ * 0.85 + (p.worldZ - rawPedZ) * 5.0;
+              p.group.rotation.y = dampAngle(
+                p.group.rotation.y,
+                Math.atan2(defX, defZ),
+                12.0,
+                dt
+              );
+            }
           }
         }
       }
@@ -15171,13 +15728,20 @@ export function buildUrbanLifeRig(
       sa.group.visible = visScale > 0.04;
 
       if (sa.group.visible) {
-        // Proactive step-aside if player rides into supermarket doorway plaza
+        // Proactive step-aside if player rides into supermarket doorway plaza (never push into road!)
         const dPlayerSa = Math.hypot(sa.worldX - playerX, sa.worldZ - playerZ);
         if (dPlayerSa > 0.05 && dPlayerSa < 4.5) {
           const push = (4.5 - dPlayerSa) * 0.28;
-          sa.worldX += ((sa.worldX - playerX) / dPlayerSa) * push;
-          sa.worldZ += ((sa.worldZ - playerZ) / dPlayerSa) * push;
+          const candX = sa.worldX + ((sa.worldX - playerX) / dPlayerSa) * push;
+          const candZ = sa.worldZ + ((sa.worldZ - playerZ) / dPlayerSa) * push;
+          if (!isPointOnAsphalt(candX, candZ)) {
+            sa.worldX = candX;
+            sa.worldZ = candZ;
+          }
         }
+        clampPedestrianToSidewalkOrZebra(sa.worldX, sa.worldZ, _pedSafeOut);
+        sa.worldX = _pedSafeOut[0];
+        sa.worldZ = _pedSafeOut[1];
         recordHumanCollider(sa.worldX, sa.worldZ, playerX, playerZ, 0.42);
         const worldDirX = sample.dlx * anchor.cosR + sample.dlz * anchor.sinR;
         const worldDirZ = -sample.dlx * anchor.sinR + sample.dlz * anchor.cosR;
@@ -16106,8 +16670,18 @@ export function buildUrbanLifeRig(
                 }
               }
 
-              const cWx = anc.worldX + c.lx * anc.cosR + c.lz * anc.sinR;
-              const cWz = anc.worldZ - c.lx * anc.sinR + c.lz * anc.cosR;
+              let cWx = anc.worldX + c.lx * anc.cosR + c.lz * anc.sinR;
+              let cWz = anc.worldZ - c.lx * anc.sinR + c.lz * anc.cosR;
+              if (c.mode === 'arriving' && c.wpIdx >= 2) {
+                if (resolveAllStaticForNpc(cWx, cWz, 0.36, _npcColOut)) {
+                  cWx = _npcColOut.resolvedX;
+                  cWz = _npcColOut.resolvedZ;
+                }
+                clampPedestrianToSidewalkOrZebra(cWx, cWz, _pedSafeOut);
+                cWx = _pedSafeOut[0];
+                cWz = _pedSafeOut[1];
+                [c.lx, c.lz] = worldToAnchorLocal(cWx, cWz, anc);
+              }
               c.worldX = cWx;
               c.worldZ = cWz;
               const cGround = queryResidentialPorchElevation(cWx, cWz) ?? queryCitySurface(cWx, cWz, 0).groundY;
@@ -18394,6 +18968,9 @@ export function buildUrbanLifeRig(
             }
           }
 
+          clampPedestrianToSidewalkOrZebra(c.worldX, c.worldZ, _pedSafeOut);
+          c.worldX = _pedSafeOut[0];
+          c.worldZ = _pedSafeOut[1];
           c.worldY =
             queryResidentialPorchElevation(c.worldX, c.worldZ) ??
             queryCitySurface(c.worldX, c.worldZ, c.headingYaw).groundY + 0.01;
@@ -18782,7 +19359,8 @@ export function buildUrbanLifeRig(
                 0.36,
                 0,
                 0,
-                dPlayer < 120
+                dPlayer < 120,
+                false
               );
               if (res.advancedWp) {
                 bay.wpIndex++;
@@ -18842,6 +19420,10 @@ export function buildUrbanLifeRig(
               }
             } else {
               const dPlayer = Math.hypot(bay.worldX - playerX, bay.worldZ - playerZ);
+              const nearOwnCar =
+                showCar &&
+                bay.wpIndex >= bay.walkWaypoints.length - 1 &&
+                Math.hypot(bay.bayX - bay.worldX, bay.bayZ - bay.worldZ) < 2.9;
               const res = stepNpcWithAvoidance(
                 bay,
                 wp[0],
@@ -18851,7 +19433,8 @@ export function buildUrbanLifeRig(
                 0.36,
                 0,
                 0,
-                dPlayer < 120
+                dPlayer < 120,
+                nearOwnCar
               );
               if (res.advancedWp) {
                 bay.wpIndex++;
@@ -18974,6 +19557,16 @@ export function buildUrbanLifeRig(
         const drvFig = activeDriver.fig;
         drvFig.group.visible = showDriver && dDrvToPlayer < PED_VISIBLE_DIST;
         if (drvFig.group.visible) {
+          const allowBayRoad =
+            bay.phase === 'mounting_car' ||
+            (bay.phase === 'returning_to_car' &&
+              showCar &&
+              Math.hypot(bay.bayX - bay.worldX, bay.bayZ - bay.worldZ) < 2.9);
+          if (!allowBayRoad) {
+            clampPedestrianToSidewalkOrZebra(bay.worldX, bay.worldZ, _pedSafeOut);
+            bay.worldX = _pedSafeOut[0];
+            bay.worldZ = _pedSafeOut[1];
+          }
           recordHumanCollider(bay.worldX, bay.worldZ, playerX, playerZ, 0.36);
           drvFig.group.scale.setScalar(drvFig.baseScale);
           drvFig.group.position.set(bay.worldX, bay.worldY, bay.worldZ);
@@ -19154,9 +19747,9 @@ export function buildUrbanLifeRig(
           for (let ti = 0; ti < trafficObstacles.length; ti++) {
             const obs = trafficObstacles[ti];
             if (obs.halfLength < 2.65) continue;
-            if (obs.servicePhase !== 'docked' && Math.abs(obs.speed) > 3.6) continue;
+            if (obs.servicePhase !== 'docked' || Math.abs(obs.speed) > 0.8) continue;
             const dBus = Math.hypot(obs.worldX - dep.worldX, obs.worldZ - dep.worldZ);
-            if (dBus < 6.8) {
+            if (dBus < 4.8) {
               dockedBus = obs;
               break;
             }
@@ -19175,17 +19768,38 @@ export function buildUrbanLifeRig(
           }
         }
       } else if (dep.phase === 'boarding_bus') {
-        const dx = dep.busStopTargetX - dep.worldX;
-        const dz = dep.busStopTargetZ - dep.worldZ;
-        const dBoard = Math.hypot(dx, dz);
-        if (dBoard < 3.6) {
-          dep.active = false;
-          dep.fig.group.visible = false;
-          continue;
+        let busStillDocked = false;
+        if (trafficObstacles) {
+          for (let ti = 0; ti < trafficObstacles.length; ti++) {
+            const obs = trafficObstacles[ti];
+            if (obs.halfLength < 2.65) continue;
+            if (obs.servicePhase !== 'docked' || Math.abs(obs.speed) > 0.8) continue;
+            if (Math.hypot(obs.worldX - dep.busStopTargetX, obs.worldZ - dep.busStopTargetZ) < 4.8) {
+              dep.busStopTargetX = obs.worldX;
+              dep.busStopTargetZ = obs.worldZ;
+              busStillDocked = true;
+              break;
+            }
+          }
         }
-        stepNpcWithAvoidance(dep, dep.busStopTargetX, dep.busStopTargetZ, dep.walkSpeed * 1.15, dt, 0.34, 0, 0, false);
-        dep.worldY = queryCitySurface(dep.worldX, dep.worldZ, dep.headingYaw).groundY + 0.008;
-        isWalk = true;
+        if (!busStillDocked) {
+          clampPedestrianToSidewalkOrZebra(dep.worldX, dep.worldZ, _pedSafeOut);
+          dep.worldX = _pedSafeOut[0];
+          dep.worldZ = _pedSafeOut[1];
+          dep.phase = 'waiting_bus';
+        } else {
+          const dx = dep.busStopTargetX - dep.worldX;
+          const dz = dep.busStopTargetZ - dep.worldZ;
+          const dBoard = Math.hypot(dx, dz);
+          if (dBoard < 3.6) {
+            dep.active = false;
+            dep.fig.group.visible = false;
+            continue;
+          }
+          stepNpcWithAvoidance(dep, dep.busStopTargetX, dep.busStopTargetZ, dep.walkSpeed * 1.15, dt, 0.34, 0, 0, false, dBoard < 3.6);
+          dep.worldY = queryCitySurface(dep.worldX, dep.worldZ, dep.headingYaw).groundY + 0.008;
+          isWalk = true;
+        }
       } else if (dep.phase === 'to_vehicle') {
         const wp = dep.waypoints[dep.wpIndex];
         if (!wp) {
@@ -19201,7 +19815,11 @@ export function buildUrbanLifeRig(
               dep.mountTimer = 0.65;
             }
           } else {
-            const moveRes = stepNpcWithAvoidance(dep, tx, tz, dep.walkSpeed, dt, 0.36, 0, 0, dToPlayer < 120);
+            const nearOwnVehicle =
+              dep.vehicleVisible &&
+              dep.wpIndex >= dep.waypoints.length - 1 &&
+              Math.hypot(dep.vehicleX - dep.worldX, dep.vehicleZ - dep.worldZ) < 2.9;
+            const moveRes = stepNpcWithAvoidance(dep, tx, tz, dep.walkSpeed, dt, 0.36, 0, 0, dToPlayer < 120, nearOwnVehicle);
             if (moveRes.advancedWp) {
               dep.wpIndex++;
               if (dep.wpIndex >= dep.waypoints.length) {
@@ -19282,10 +19900,10 @@ export function buildUrbanLifeRig(
           dep.phoneMesh.visible = dep.carriedProp === 'phone' && dep.matchedRightProp !== 'phone';
           dep.drinkMesh.visible = dep.carriedProp === 'drink';
           dep.vehicleParkedTimer = 14.0;
-          const curbSideOffsetX = Math.cos(dep.vehicleYaw) * 1.25;
-          const curbSideOffsetZ = -Math.sin(dep.vehicleYaw) * 1.25;
-          dep.worldX = dep.vehicleX + curbSideOffsetX;
-          dep.worldZ = dep.vehicleZ + curbSideOffsetZ;
+          // Always dismount OUTWARD onto the nearest safe sidewalk (>= 15.65m from road center), NEVER into the driving lane!
+          clampPedestrianToSidewalkOrZebra(dep.vehicleX, dep.vehicleZ, _pedSafeOut);
+          dep.worldX = _pedSafeOut[0];
+          dep.worldZ = _pedSafeOut[1];
           dep.worldY = queryCitySurface(dep.worldX, dep.worldZ, dep.headingYaw).groundY + 0.008;
           if (!assignDepartureToPorch(dep, dep.worldX, dep.worldZ)) {
             dep.active = false;
@@ -19416,6 +20034,19 @@ export function buildUrbanLifeRig(
       const hideBehindDoor = dep.enteringDoor && dep.doorEnterProgress >= 0.78;
       dep.fig.group.visible = dToPlayer < PED_VISIBLE_DIST && !hideBehindDoor && !hideInsideSedan;
       if (dep.fig.group.visible) {
+        const allowDepRoad =
+          isRidingPose ||
+          dep.phase === 'mounting_vehicle' ||
+          dep.phase === 'dismounting_at_home' ||
+          dep.phase === 'boarding_bus' ||
+          (dep.phase === 'to_vehicle' &&
+            dep.vehicleVisible &&
+            Math.hypot(dep.vehicleX - dep.worldX, dep.vehicleZ - dep.worldZ) < 2.9);
+        if (!allowDepRoad && !dep.enteringDoor) {
+          clampPedestrianToSidewalkOrZebra(dep.worldX, dep.worldZ, _pedSafeOut);
+          dep.worldX = _pedSafeOut[0];
+          dep.worldZ = _pedSafeOut[1];
+        }
         if (!dep.enteringDoor && !isRidingPose) {
           recordHumanCollider(dep.worldX, dep.worldZ, playerX, playerZ, 0.36);
         }
@@ -19882,6 +20513,11 @@ export function buildUrbanLifeRig(
         (lc.phase === 'exiting_door' && lc.doorProgress < 0.16);
       hostObj.visible = dToPlayer < PED_VISIBLE_DIST && !hideInsideDoor;
       if (hostObj.visible) {
+        if (lc.phase !== 'entering_door' && lc.phase !== 'exiting_door' && lc.phase !== 'dialing_intercom') {
+          clampPedestrianToSidewalkOrZebra(lc.worldX, lc.worldZ, _pedSafeOut);
+          lc.worldX = _pedSafeOut[0];
+          lc.worldZ = _pedSafeOut[1];
+        }
         if (lc.phase !== 'entering_door' && lc.phase !== 'exiting_door') {
           recordHumanCollider(lc.worldX, lc.worldZ, playerX, playerZ, 0.36);
         }
@@ -20306,6 +20942,11 @@ export function buildUrbanLifeRig(
         (ch.phase === 'exiting_door' && ch.doorProgress < 0.16);
       ch.fig.group.visible = dChPlayer < PED_VISIBLE_DIST && !hideChDoor;
       if (ch.fig.group.visible) {
+        if (ch.phase !== 'entering_door' && ch.phase !== 'exiting_door' && ch.phase !== 'dialing_intercom') {
+          clampPedestrianToSidewalkOrZebra(ch.worldX, ch.worldZ, _pedSafeOut);
+          ch.worldX = _pedSafeOut[0];
+          ch.worldZ = _pedSafeOut[1];
+        }
         if (ch.phase !== 'entering_door' && ch.phase !== 'exiting_door') {
           recordHumanCollider(ch.worldX, ch.worldZ, playerX, playerZ, 0.36);
         }
@@ -20526,6 +21167,11 @@ export function buildUrbanLifeRig(
 
       pm.fig.group.visible = dPmPlayer < PED_VISIBLE_DIST;
       if (pm.fig.group.visible) {
+        if (pm.phase !== 'delivering_mail') {
+          clampPedestrianToSidewalkOrZebra(pm.worldX, pm.worldZ, _pedSafeOut);
+          pm.worldX = _pedSafeOut[0];
+          pm.worldZ = _pedSafeOut[1];
+        }
         recordHumanCollider(pm.worldX, pm.worldZ, playerX, playerZ, 0.36);
         pm.fig.group.position.set(pm.worldX, pm.worldY, pm.worldZ);
         pm.fig.group.rotation.set(0, pm.headingYaw, 0);
@@ -20755,8 +21401,16 @@ export function buildUrbanLifeRig(
             const push = (minSep - dist) * 0.52;
             const nx = dx / dist;
             const nz = dz / dist;
-            walkers[i].applyPos(ax - nx * push, az - nz * push);
-            walkers[j].applyPos(bx + nx * push, bz + nz * push);
+            const nextAx = ax - nx * push;
+            const nextAz = az - nz * push;
+            const nextBx = bx + nx * push;
+            const nextBz = bz + nz * push;
+            if (isPointOnAsphalt(ax, az) || !isPointOnAsphalt(nextAx, nextAz)) {
+              walkers[i].applyPos(nextAx, nextAz);
+            }
+            if (isPointOnAsphalt(bx, bz) || !isPointOnAsphalt(nextBx, nextBz)) {
+              walkers[j].applyPos(nextBx, nextBz);
+            }
           }
         }
       }
@@ -20781,18 +21435,18 @@ export function buildUrbanLifeRig(
             const sideDirZ = outDirX;
             const walkDist = 24.0 + (bIdx % 4) * 6.5;
             const sideShift = ((bIdx % 3) - 1) * 8.5;
-            const courtyardDestX = homePorch.approachWorldX + outDirX * walkDist + sideDirX * sideShift;
-            const courtyardDestZ = homePorch.approachWorldZ + outDirZ * walkDist + sideDirZ * sideShift;
-            const midX = (homePorch.approachWorldX + courtyardDestX) * 0.5;
-            const midZ = (homePorch.approachWorldZ + courtyardDestZ) * 0.5;
+            const rawDestX = homePorch.approachWorldX + outDirX * walkDist + sideDirX * sideShift;
+            const rawDestZ = homePorch.approachWorldZ + outDirZ * walkDist + sideDirZ * sideShift;
+            clampPedestrianToSidewalkOrZebra(rawDestX, rawDestZ, _pedSafeOut);
+            const courtyardDestX = _pedSafeOut[0];
+            const courtyardDestZ = _pedSafeOut[1];
 
             if (hb.isExitingHome) {
-              // Resident (or pair) exits the 3D подъезд through the door, walks down porch steps, and into courtyard promenade!
+              // Resident (or pair) exits the 3D подъезд through the door, walks down porch steps, and follows strict sidewalk/zebra route!
               hb.waypoints = [
                 [homePorch.porchWorldX, homePorch.porchWorldZ],
                 [homePorch.approachWorldX, homePorch.approachWorldZ],
-                [midX, midZ],
-                [courtyardDestX, courtyardDestZ],
+                ...buildCitizenSidewalkRoute(homePorch.approachWorldX, homePorch.approachWorldZ, courtyardDestX, courtyardDestZ),
               ];
               hb.wpIndex = 0;
               hb.worldX = homePorch.doorWorldX;
@@ -20806,9 +21460,9 @@ export function buildUrbanLifeRig(
               hb.active = true;
               hb.tripCounter++;
             } else {
-              // Returning resident walks along courtyard promenade, climbs porch stairs, dials ДОМОФОН, and enters!
+              // Returning resident follows strict sidewalk/zebra route, climbs porch stairs, dials ДОМОФОН, and enters!
               hb.waypoints = [
-                [midX, midZ],
+                ...buildCitizenSidewalkRoute(courtyardDestX, courtyardDestZ, homePorch.approachWorldX, homePorch.approachWorldZ),
                 [homePorch.approachWorldX, homePorch.approachWorldZ],
                 [homePorch.porchWorldX, homePorch.porchWorldZ],
                 [homePorch.doorWorldX, homePorch.doorWorldZ],
@@ -20905,16 +21559,22 @@ export function buildUrbanLifeRig(
         } else {
           const dirX = dx / distWp;
           const dirZ = dz / distWp;
-          let stepX = hb.worldX + dirX * hb.walkSpeed * dt;
-          let stepZ = hb.worldZ + dirZ * hb.walkSpeed * dt;
+          const hbWasOnAsphalt = !onPorchLeg && isPointOnAsphalt(hb.worldX, hb.worldZ);
+          const hbSpeed = hbWasOnAsphalt ? Math.max(hb.walkSpeed, PED_CROSSWALK_SPEED_MPS) : hb.walkSpeed;
+          let stepX = hb.worldX + dirX * hbSpeed * dt;
+          let stepZ = hb.worldZ + dirZ * hbSpeed * dt;
 
-          // Proactive step-aside if player's motorcycle rides near the pedestrian!
+          // Proactive step-aside if player's motorcycle rides near the pedestrian (NEVER push off sidewalk!)
           if (dBuyerToPlayer > 0.05 && dBuyerToPlayer < 5.2 && !onPorchLeg) {
             const awayX = (stepX - playerX) / dBuyerToPlayer;
             const awayZ = (stepZ - playerZ) / dBuyerToPlayer;
             const sideShift = (5.2 - dBuyerToPlayer) * 0.52 * dt * 3.2;
-            stepX += awayX * sideShift;
-            stepZ += awayZ * sideShift;
+            const candX = stepX + awayX * sideShift;
+            const candZ = stepZ + awayZ * sideShift;
+            if (hbWasOnAsphalt || !isPointOnAsphalt(candX, candZ)) {
+              stepX = candX;
+              stepZ = candZ;
+            }
           }
 
           // Smoothly skirt around any building walls, kiosks, or parked cars along courtyard route
@@ -20929,6 +21589,10 @@ export function buildUrbanLifeRig(
             clampPedestrianToSidewalkOrZebra(stepX, stepZ, _pedSafeOut);
             stepX = _pedSafeOut[0];
             stepZ = _pedSafeOut[1];
+            if (!hbWasOnAsphalt && !canEnterCrosswalkNow(hb.worldX, hb.worldZ, stepX, stepZ, elapsedSec)) {
+              stepX = hb.worldX;
+              stepZ = hb.worldZ;
+            }
           }
 
           hb.worldX = stepX;
@@ -20964,6 +21628,11 @@ export function buildUrbanLifeRig(
       }
 
       if (hb.fig.group.visible) {
+        if (!hb.enteringDoor && hb.intercomTimer <= 0) {
+          clampPedestrianToSidewalkOrZebra(hb.worldX, hb.worldZ, _pedSafeOut);
+          hb.worldX = _pedSafeOut[0];
+          hb.worldZ = _pedSafeOut[1];
+        }
         if (!hb.enteringDoor) {
           recordHumanCollider(hb.worldX, hb.worldZ, playerX, playerZ, 0.36);
         }
@@ -20971,11 +21640,18 @@ export function buildUrbanLifeRig(
         hb.fig.group.rotation.y = hb.headingYaw;
         hb.fig.group.scale.setScalar(finalHbScale);
 
-        // Companion side-by-side positioning (offset 0.52m laterally)
+        // Companion side-by-side positioning (offset 0.52m laterally, strictly clamped off roadways)
         if (hb.companionFig && hb.isPair) {
           const sideLatX = -Math.sin(hb.headingYaw) * 0.52;
           const sideLatZ = Math.cos(hb.headingYaw) * 0.52;
-          hb.companionFig.group.position.set(hb.worldX + sideLatX, hb.worldY, hb.worldZ + sideLatZ);
+          let compX = hb.worldX + sideLatX;
+          let compZ = hb.worldZ + sideLatZ;
+          if (!hb.enteringDoor && hb.intercomTimer <= 0) {
+            clampPedestrianToSidewalkOrZebra(compX, compZ, _pedSafeOut);
+            compX = _pedSafeOut[0];
+            compZ = _pedSafeOut[1];
+          }
+          hb.companionFig.group.position.set(compX, hb.worldY, compZ);
           hb.companionFig.group.rotation.y = hb.headingYaw;
           hb.companionFig.group.scale.setScalar(finalHbScale);
         }
@@ -21603,6 +22279,7 @@ export function buildUrbanLifeRig(
         return dist <= 0.22;
       };
 
+      ps.phaseElapsedSec += dt;
       if (ps.mode === 'waiter') {
         const distDoor = Math.hypot(ps.doorWorldX - ps.worldX, ps.doorWorldZ - ps.worldZ);
         if (ps.subPhase === 'waiter_door_open') {
@@ -21613,15 +22290,19 @@ export function buildUrbanLifeRig(
           activePizzaDoorOpenTarget = true;
           if (ps.phaseTimer <= 0) {
             ps.subPhase = 'waiter_exit';
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'waiter_exit') {
           ps.carryingPackage = true;
           ps.worldY = SIDEWALK_ELEVATION + 0.02;
           activePizzaDoorOpenTarget = distDoor < 2.6;
           const arrived = moveActorToward(ps.curbTargetX, ps.curbTargetZ, 1.44);
-          if (arrived) {
+          if (arrived || ps.phaseElapsedSec >= 6.0) {
+            ps.worldX = ps.curbTargetX;
+            ps.worldZ = ps.curbTargetZ;
             ps.subPhase = 'waiter_handoff';
             ps.phaseTimer = 1.65;
+            ps.phaseElapsedSec = 0;
             ps.headingYaw = Math.atan2(playerX - ps.worldX, playerZ - ps.worldZ);
             if (!ps.handoffFired) {
               ps.handoffFired = true;
@@ -21636,17 +22317,21 @@ export function buildUrbanLifeRig(
           if (ps.phaseTimer <= 0) {
             ps.carryingPackage = false;
             ps.subPhase = 'waiter_return';
-            ps.finishFired = true;
-            ps.onFinished?.();
+            ps.phaseElapsedSec = 0;
+            if (!ps.finishFired) {
+              ps.finishFired = true;
+              ps.onFinished?.();
+            }
           }
         } else if (ps.subPhase === 'waiter_return') {
           ps.carryingPackage = false;
           ps.worldY = SIDEWALK_ELEVATION + 0.02;
           activePizzaDoorOpenTarget = distDoor < 3.4;
           const backIn = moveActorToward(ps.insideWorldX, ps.insideWorldZ, 1.48);
-          if (backIn) {
+          if (backIn || ps.phaseElapsedSec >= 6.0) {
             ps.subPhase = 'waiter_door_close';
             ps.phaseTimer = 0.42;
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'waiter_door_close') {
           ps.phaseTimer -= dt;
@@ -21654,7 +22339,7 @@ export function buildUrbanLifeRig(
           hideActorBehindClosingDoor = ps.phaseTimer < 0.25;
           activePizzaDoorOpenTarget = false;
           if (ps.phaseTimer <= 0) {
-            cancelPizzaScene();
+            cancelPizzaScene(false);
           }
         }
       } else {
@@ -21668,19 +22353,23 @@ export function buildUrbanLifeRig(
           activePizzaDoorOpenTarget = true;
           if (ps.phaseTimer <= 0) {
             ps.subPhase = 'resident_exit_door';
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'resident_exit_door') {
           ps.carryingPackage = false;
           ps.worldY = ps.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
           activePizzaDoorOpenTarget = distDoor < 1.35;
           const onPorch = moveActorToward(ps.porchWorldX, ps.porchWorldZ, 1.38);
-          if (onPorch) {
+          if (onPorch || ps.phaseElapsedSec >= 5.0) {
+            ps.worldX = ps.porchWorldX;
+            ps.worldZ = ps.porchWorldZ;
             if (!ps.doorCloserFired) {
               ps.doorCloserFired = true;
               onDoorCloser?.(ps.doorWorldX, ps.doorWorldZ);
             }
             ps.doorCloserFired = false;
             ps.subPhase = 'resident_to_rider';
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'resident_to_rider') {
           ps.carryingPackage = false;
@@ -21698,13 +22387,18 @@ export function buildUrbanLifeRig(
             ps.worldY = SIDEWALK_ELEVATION + 0.16 - stairT * 0.14;
           }
 
-          const curGoalX = distApproach > 1.2 && dPorch < distPorchToApp * 0.85 ? ps.approachWorldX : ps.curbTargetX;
-          const curGoalZ = distApproach > 1.2 && dPorch < distPorchToApp * 0.85 ? ps.approachWorldZ : ps.curbTargetZ;
+          const pastApproach = distApproach <= 1.2 || dPorch >= distPorchToApp * 0.72;
+          const curGoalX = pastApproach ? ps.curbTargetX : ps.approachWorldX;
+          const curGoalZ = pastApproach ? ps.curbTargetZ : ps.approachWorldZ;
           const reached = moveActorToward(curGoalX, curGoalZ, 1.48);
-          if (reached && Math.hypot(ps.curbTargetX - ps.worldX, ps.curbTargetZ - ps.worldZ) < 0.45) {
+          const distToCurb = Math.hypot(ps.curbTargetX - ps.worldX, ps.curbTargetZ - ps.worldZ);
+          if ((reached && distToCurb < 0.55) || ps.phaseElapsedSec >= 7.0) {
+            ps.worldX = ps.curbTargetX;
+            ps.worldZ = ps.curbTargetZ;
             ps.worldY = SIDEWALK_ELEVATION + 0.02;
             ps.subPhase = 'resident_handoff';
             ps.phaseTimer = 2.05;
+            ps.phaseElapsedSec = 0;
             ps.headingYaw = Math.atan2(playerX - ps.worldX, playerZ - ps.worldZ);
             if (!ps.handoffFired) {
               ps.handoffFired = true;
@@ -21721,12 +22415,14 @@ export function buildUrbanLifeRig(
           if (ps.phaseTimer <= 0) {
             ps.carryingPackage = true;
             ps.subPhase = 'resident_to_stairs';
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'resident_to_stairs') {
           ps.carryingPackage = true;
           const dToPorch = Math.hypot(ps.porchWorldX - ps.worldX, ps.porchWorldZ - ps.worldZ);
           const dToApp = Math.hypot(ps.approachWorldX - ps.worldX, ps.approachWorldZ - ps.worldZ);
-          if (dToPorch > 4.6 && dToApp > 0.6) {
+          let onPorch = false;
+          if (dToPorch > 4.6 && dToApp > 0.6 && ps.phaseElapsedSec < 4.5) {
             ps.worldY = SIDEWALK_ELEVATION + 0.02;
             moveActorToward(ps.approachWorldX, ps.approachWorldZ, 1.48);
           } else {
@@ -21737,16 +22433,19 @@ export function buildUrbanLifeRig(
               const tClimb = 1 - Math.min(1, dToPorch / 1.5);
               ps.worldY = SIDEWALK_ELEVATION + 0.02 + tClimb * 0.14;
             }
-            const onPorch = moveActorToward(ps.porchWorldX, ps.porchWorldZ, 1.38);
-            if (onPorch) {
-              ps.worldY = ps.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
-              ps.headingYaw = ps.entranceFacingYaw;
-              ps.subPhase = 'resident_dialing';
-              ps.phaseTimer = 1.45;
-              if (!ps.domofonFired) {
-                ps.domofonFired = true;
-                onDomofonChime?.(ps.porchWorldX, ps.porchWorldZ);
-              }
+            onPorch = moveActorToward(ps.porchWorldX, ps.porchWorldZ, 1.38);
+          }
+          if (onPorch || ps.phaseElapsedSec >= 7.0) {
+            ps.worldX = ps.porchWorldX;
+            ps.worldZ = ps.porchWorldZ;
+            ps.worldY = ps.hasElevatedStairs ? SIDEWALK_ELEVATION + 0.94 : SIDEWALK_ELEVATION + 0.16;
+            ps.headingYaw = ps.entranceFacingYaw;
+            ps.subPhase = 'resident_dialing';
+            ps.phaseTimer = 1.45;
+            ps.phaseElapsedSec = 0;
+            if (!ps.domofonFired) {
+              ps.domofonFired = true;
+              onDomofonChime?.(ps.porchWorldX, ps.porchWorldZ);
             }
           }
         } else if (ps.subPhase === 'resident_dialing') {
@@ -21758,6 +22457,7 @@ export function buildUrbanLifeRig(
           if (ps.phaseTimer <= 0) {
             ps.subPhase = 'resident_enter_door';
             ps.phaseTimer = 0.44;
+            ps.phaseElapsedSec = 0;
           }
         } else if (ps.subPhase === 'resident_enter_door') {
           ps.carryingPackage = true;
@@ -21769,9 +22469,10 @@ export function buildUrbanLifeRig(
             ps.headingYaw = ps.entranceFacingYaw;
           } else {
             const backIn = moveActorToward(ps.insideWorldX, ps.insideWorldZ, 1.32);
-            if (backIn) {
+            if (backIn || ps.phaseElapsedSec >= 5.0) {
               ps.subPhase = 'resident_door_close';
               ps.phaseTimer = 0.46;
+              ps.phaseElapsedSec = 0;
             }
           }
         } else if (ps.subPhase === 'resident_door_close') {
@@ -21784,12 +22485,7 @@ export function buildUrbanLifeRig(
             onDoorCloser?.(ps.doorWorldX, ps.doorWorldZ);
           }
           if (ps.phaseTimer <= 0) {
-            const finishCb = ps.onFinished;
-            cancelPizzaScene();
-            if (!ps.finishFired) {
-              ps.finishFired = true;
-              finishCb?.();
-            }
+            cancelPizzaScene(true);
           }
         }
       }
@@ -22080,6 +22776,13 @@ export function buildUrbanLifeRig(
     }
 
     if (marshExchangeState.active) {
+      marshExchangeState.exchangeElapsedSec += dt;
+      const maxExchangeSec = Math.max(
+        7.5,
+        Math.max(marshExchangeState.totalToBoard, marshExchangeState.totalToAlight) * 1.4 + 4.5
+      );
+      const exchangeTimedOut = marshExchangeState.exchangeElapsedSec >= maxExchangeSec;
+
       const hostRoot = marshExchangeState.targetShelter
         ? marshExchangeState.targetShelter.root
         : marshStageGroup;
@@ -22111,6 +22814,13 @@ export function buildUrbanLifeRig(
           continue;
         }
 
+        // Protective anti-softlock watchdog: complete any still-waiting boarded actor instead of freezing forever
+        if (exchangeTimedOut) {
+          pax.boardingState = 'entered';
+          pax.fig.group.visible = false;
+          continue;
+        }
+
         if (pax.boardDelaySec > 0) {
           pax.boardDelaySec -= dt;
           applyWaitingPassengerSitOrStandPose(pax, pax.standUp01, 0, false, elapsedSec);
@@ -22133,17 +22843,18 @@ export function buildUrbanLifeRig(
           const dlx = doorLx - pax.localX;
           const dlz = doorLz - pax.localZ;
           const distToDoor = Math.hypot(dlx, dlz);
-          if (distToDoor <= 0.65) {
+          if (distToDoor <= 0.72 || distToDoor > 24) {
             pax.boardingState = 'entered';
             pax.fig.group.visible = false;
           } else {
             const inv = 1 / distToDoor;
-            const step = Math.min(distToDoor, pax.walkSpeedMps * dt);
+            const effSpeed = distToDoor > 8 ? pax.walkSpeedMps * 1.45 : pax.walkSpeedMps;
+            const step = Math.min(distToDoor, effSpeed * dt);
             pax.localX += dlx * inv * step;
             pax.localZ += dlz * inv * step;
             const walkYaw = Math.atan2(dlx * inv, dlz * inv);
             pax.fig.group.rotation.y = walkYaw;
-            pax.stridePhase += dt * (4.4 + pax.walkSpeedMps * 1.85);
+            pax.stridePhase += dt * (4.4 + effSpeed * 1.85);
             // Smoothly step down 0.16m curb once close to road edge (lx < -0.9)
             const curbDrop = pax.localX < -0.9 ? Math.min(0.16, (-0.9 - pax.localX) * 0.18) : 0;
             pax.fig.group.position.set(
@@ -22169,6 +22880,12 @@ export function buildUrbanLifeRig(
       for (let k = 0; k < ALIGHT_POOL_SIZE; k++) {
         const al = alightActors[k];
         if (!al.active) continue;
+        if (exchangeTimedOut) {
+          al.done = true;
+          al.active = false;
+          al.fig.group.visible = false;
+          continue;
+        }
         if (al.delaySec > 0) {
           al.delaySec -= dt;
           al.fig.group.visible = false;
@@ -22191,6 +22908,11 @@ export function buildUrbanLifeRig(
           );
           if (dFromDoor > 1.7) {
             al.done = true; // stepped completely clear of doorway onto sidewalk
+          }
+          if (dFromDoor > 2.2) {
+            clampPedestrianToSidewalkOrZebra(al.worldX, al.worldZ, _pedSafeOut);
+            al.worldX = _pedSafeOut[0];
+            al.worldZ = _pedSafeOut[1];
           }
           const curbLift = Math.min(SIDEWALK_ELEVATION + 0.02, 0.02 + dFromDoor * 0.08);
           al.fig.group.position.set(al.worldX, curbLift, al.worldZ);
@@ -22225,19 +22947,21 @@ export function buildUrbanLifeRig(
         f.rightForearm.rotation.x = -0.38;
         f.headGroup.rotation.y = Math.sin(elapsedSec * 1.4) * 0.25;
       } else if (taxiExchangeState.mode === 'boarding') {
+        taxiExchangeState.exchangeElapsedSec += dt;
         const dx = taxiExchangeState.doorWorldX - taxiExchangeState.worldX;
         const dz = taxiExchangeState.doorWorldZ - taxiExchangeState.worldZ;
         const dist = Math.hypot(dx, dz);
-        if (dist <= 0.55) {
+        if (dist <= 0.62 || dist > 26 || taxiExchangeState.exchangeElapsedSec >= 5.5) {
           taxiExchangeState.allDone = true;
           f.group.visible = false;
         } else {
           const inv = 1 / dist;
-          const step = Math.min(dist, 1.85 * dt);
+          const effSpeed = dist > 6 ? 2.65 : 1.85;
+          const step = Math.min(dist, effSpeed * dt);
           taxiExchangeState.worldX += dx * inv * step;
           taxiExchangeState.worldZ += dz * inv * step;
           taxiExchangeState.yaw = Math.atan2(dx * inv, dz * inv);
-          taxiExchangeState.stridePhase += dt * 7.6;
+          taxiExchangeState.stridePhase += dt * (effSpeed * 4.1);
           const groundH = Math.max(0.02, Math.min(SIDEWALK_ELEVATION + 0.015, dist * 0.06));
           f.group.position.set(taxiExchangeState.worldX, groundH, taxiExchangeState.worldZ);
           f.group.rotation.set(0, taxiExchangeState.yaw, 0);
@@ -22252,9 +22976,13 @@ export function buildUrbanLifeRig(
           f.rightForearm.rotation.x = f.restRightForearmX;
         }
       } else if (taxiExchangeState.mode === 'alighting') {
+        taxiExchangeState.exchangeElapsedSec += dt;
         const dx = taxiExchangeState.targetX - taxiExchangeState.worldX;
         const dz = taxiExchangeState.targetZ - taxiExchangeState.worldZ;
         const dist = Math.hypot(dx, dz);
+        if (taxiExchangeState.exchangeElapsedSec >= 4.5) {
+          taxiExchangeState.allDone = true;
+        }
         if (dist > 0.25) {
           const inv = 1 / dist;
           const step = Math.min(dist, 1.7 * dt);
@@ -22268,6 +22996,11 @@ export function buildUrbanLifeRig(
           );
           if (walkedDist > 1.85) {
             taxiExchangeState.allDone = true;
+          }
+          if (walkedDist > 2.2) {
+            clampPedestrianToSidewalkOrZebra(taxiExchangeState.worldX, taxiExchangeState.worldZ, _pedSafeOut);
+            taxiExchangeState.worldX = _pedSafeOut[0];
+            taxiExchangeState.worldZ = _pedSafeOut[1];
           }
           const curbLift = Math.min(SIDEWALK_ELEVATION + 0.02, 0.02 + walkedDist * 0.08);
           f.group.position.set(taxiExchangeState.worldX, curbLift, taxiExchangeState.worldZ);

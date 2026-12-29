@@ -386,7 +386,7 @@ export function buildDetailedSuperbike3D(
   const perforatedLeatherTex = track(createPerforatedLeatherTexture());
 
   const carbonMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: carbonWeaveTex,
       color: 0x222b3a,
       metalness: 0.48,
@@ -445,7 +445,7 @@ export function buildDetailedSuperbike3D(
   // 2. Hero Factory MotoGP Suit Materials:
   //    Perforated Black Leather + 3K Woven Carbon + Vibrant Crimson-Red Inserts + Crisp Ice-White Piping
   const suitLeatherMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: perforatedLeatherTex,
       color: suitOptions?.suitPrimaryHex ? new THREE.Color(suitOptions.suitPrimaryHex) : 0xcbd5e1, // multiplies with #141923 texture to rich deep satin black leather
       metalness: 0.14,
@@ -457,7 +457,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const suitSmoothBlackMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: suitOptions?.suitPrimaryHex ? new THREE.Color(suitOptions.suitPrimaryHex).multiplyScalar(0.32) : 0x0e121b,
       metalness: 0.16,
       roughness: 0.4,
@@ -479,7 +479,7 @@ export function buildDetailedSuperbike3D(
   // Factory Racing Crimson-Red Leather Inserts (#e11d48 or rival accent)
   const suitAccentCol = suitOptions?.suitAccentHex ? new THREE.Color(suitOptions.suitAccentHex) : new THREE.Color(0xe11d48);
   const suitCrimsonMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: suitAccentCol,
       emissive: suitAccentCol.clone().multiplyScalar(0.18),
       emissiveIntensity: 0.18,
@@ -493,7 +493,7 @@ export function buildDetailedSuperbike3D(
 
   // Crisp Ice-White 3D Relief Piping & Racing Logo Chevrons (#dce4ee)
   const suitWhitePipingMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xdce4ee,
       emissive: 0x1e293b,
       emissiveIntensity: 0.08,
@@ -506,7 +506,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const riderCarbonArmorMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: carbonWeaveTex,
       color: 0x2e394d,
       metalness: 0.50,
@@ -518,7 +518,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const gloveMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0b0e16,
       metalness: 0.18,
       roughness: 0.38,
@@ -528,7 +528,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const bootMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0c1018,
       metalness: 0.20,
       roughness: 0.36,
@@ -538,7 +538,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const helmetShellMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: suitOptions?.helmetShellHex ? new THREE.Color(suitOptions.helmetShellHex) : 0x0d121c,
       metalness: 0.52,
       roughness: 0.20,
@@ -551,7 +551,7 @@ export function buildDetailedSuperbike3D(
 
   const helmetAccentCol = suitOptions?.helmetAccentHex ? new THREE.Color(suitOptions.helmetAccentHex) : new THREE.Color(0xe11d48);
   const helmetCrimsonGraphicMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: helmetAccentCol,
       emissive: helmetAccentCol.clone().multiplyScalar(0.16),
       emissiveIntensity: 0.12,
@@ -598,7 +598,7 @@ export function buildDetailedSuperbike3D(
   const eyePupilMat = track(new THREE.MeshBasicMaterial({ color: 0x090d16 }));
 
   const glassMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0a192f,
       metalness: 0.14,
       roughness: 0.08,
@@ -613,7 +613,7 @@ export function buildDetailedSuperbike3D(
 
   // Semi-Transparent Optical Smoked Visor (clearly reveals sculpted human face & gaze)
   const helmetVisorMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0f2036,
       emissive: 0x06101d,
       emissiveIntensity: 0.08,
@@ -640,7 +640,7 @@ export function buildDetailedSuperbike3D(
   );
 
   const redCaliperMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xdc2626,
       metalness: 0.56,
       roughness: 0.22,

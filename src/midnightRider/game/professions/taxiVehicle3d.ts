@@ -42,23 +42,22 @@ export function createPlayerTaxiRig(initialTier: TaxiTierId = 'economy'): Player
     taxi_biz: { body: '#090d16', neon: '#fde047', scale: 1.05 },
   };
 
-  const instances: Record<SedanChassisKey, Car3DInstance> = {
-    taxi_econ: createCar3D('taxi_econ', specs.taxi_econ.body, specs.taxi_econ.neon, true, undefined, true),
-    taxi_cab: createCar3D('taxi_cab', specs.taxi_cab.body, specs.taxi_cab.neon, true, undefined, true),
-    taxi_biz: createCar3D('taxi_biz', specs.taxi_biz.body, specs.taxi_biz.neon, true, undefined, true),
-  };
-
-  for (const key of Object.keys(instances) as SedanChassisKey[]) {
-    const car = instances[key];
+  const instances: Partial<Record<SedanChassisKey, Car3DInstance>> = {};
+  const ensureInstance = (key: SedanChassisKey): Car3DInstance => {
+    const existing = instances[key];
+    if (existing) return existing;
+    const car = createCar3D(key, specs[key].body, specs[key].neon, false, undefined, true);
     // Car3D faces +Z, MidnightRider forward is -Z
     car.group.rotation.y = Math.PI;
     car.group.scale.setScalar(specs[key].scale);
     car.group.visible = false;
     rootGroup.add(car.group);
-  }
+    instances[key] = car;
+    return car;
+  };
 
   let activeKey: SedanChassisKey = tierToChassisKey(initialTier);
-  instances[activeKey].group.visible = true;
+  ensureInstance(activeKey).group.visible = true;
 
   let prevBrake = false;
   let prevRev = false;
@@ -68,13 +67,14 @@ export function createPlayerTaxiRig(initialTier: TaxiTierId = 'economy'): Player
     rootGroup,
     setTier: (tier: TaxiTierId) => {
       const nextKey = tierToChassisKey(tier);
-      if (nextKey === activeKey) return;
-      instances[activeKey].group.visible = false;
+      if (nextKey === activeKey && instances[activeKey]) return;
+      const prev = instances[activeKey];
+      if (prev) prev.group.visible = false;
       activeKey = nextKey;
-      instances[activeKey].group.visible = true;
+      ensureInstance(activeKey).group.visible = true;
     },
     updateVisuals: ({ speedKmh, steerAngle, pitchAngle, rollAngle, isBraking, doorOpen, dt }) => {
-      const car3d = instances[activeKey];
+      const car3d = ensureInstance(activeKey);
       const brakingNow = isBraking || Math.abs(speedKmh) < 1.5;
       if (brakingNow !== prevBrake) {
         prevBrake = brakingNow;
@@ -99,9 +99,9 @@ export function createPlayerTaxiRig(initialTier: TaxiTierId = 'economy'): Player
       });
     },
     dispose: () => {
-      instances.taxi_econ.dispose();
-      instances.taxi_cab.dispose();
-      instances.taxi_biz.dispose();
+      instances.taxi_econ?.dispose();
+      instances.taxi_cab?.dispose();
+      instances.taxi_biz?.dispose();
     },
   };
 }

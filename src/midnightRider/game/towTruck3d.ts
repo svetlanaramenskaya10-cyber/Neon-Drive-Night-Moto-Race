@@ -228,7 +228,8 @@ export function buildTowTruck3D(): TowTruckRig {
 
   const beaconLight = new THREE.PointLight(0xff8c00, 0, 18, 1.8);
   beaconLight.position.set(0, 2.85, -2.08);
-  rootGroup.add(beaconLight);
+  // Intentionally detached from rootGroup: adding a PointLight mid-session changes
+  // NUM_POINT_LIGHTS and triggers a multi-second WebGL shader recompile across the entire city.
 
   // 4. Tilting Hydraulic Slide-Back Flatbed Deck
   // Pivot near rear axle z = 2.65 so positive rotation.x drops the tail (z > 2.65) onto the asphalt!

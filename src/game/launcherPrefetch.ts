@@ -58,15 +58,6 @@ export function startLauncherBackgroundPrefetch(): void {
       if (prefetchCancelled) return;
       try {
         await import('three');
-        if (prefetchCancelled) return;
-        const [tex, trackProps] = await Promise.all([
-          import('./environment/textures'),
-          import('./environment/trackProps'),
-        ]);
-        if (prefetchCancelled) return;
-        tex.getOrCreateAsphaltTexture();
-        tex.getOrCreateTireTreadTexture();
-        trackProps.getOrCreateHighwayPool();
       } catch {
         // Non-critical prefetch guard
       }

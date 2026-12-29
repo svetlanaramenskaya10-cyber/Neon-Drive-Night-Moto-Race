@@ -16,7 +16,7 @@ import {
   UpgradeLevels,
 } from '../game/core';
 import { Language } from '../game/i18n';
-import { CameraMode as CarCameraMode, GameMode } from '../game/ThreeViewport';
+import type { CameraMode as CarCameraMode, GameMode } from '../game/ThreeViewport';
 import {
   BIKE_ORDER,
   BIKE_SPECS,

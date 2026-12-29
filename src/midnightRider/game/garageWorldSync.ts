@@ -561,7 +561,7 @@ export function buildGarageAndAutoWorldRig(
           entry.cond.dispose();
           entry.car3d.dispose();
         }
-        const car3d = createCar3D(spec.chassisId, spec.bodyHex, spec.neonHex, true);
+        const car3d = createCar3D(spec.chassisId, spec.bodyHex, spec.neonHex, false, undefined, false);
         const halfW = car3d.collisionHalfWidth || 0.96;
         const halfL = car3d.collisionHalfLength || 2.24;
         const cond = attachCarConditionOverlay(car3d.group, halfW, halfL);

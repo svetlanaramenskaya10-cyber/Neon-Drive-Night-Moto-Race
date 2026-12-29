@@ -522,7 +522,7 @@ export function computeTaxiStarsFromComfort(
 
 export interface TaxiTickResult {
   nextOrder: ActiveTaxiOrder;
-  transition: 'none' | 'start_boarding' | 'picked_up' | 'start_alighting' | 'completed' | 'failed';
+  transition: 'none' | 'start_boarding' | 'abort_boarding' | 'picked_up' | 'start_alighting' | 'completed' | 'failed';
   failReason?: string;
 }
 
@@ -554,11 +554,15 @@ export function tickActiveTaxiOrder(
     dt,
   } = params;
 
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
   const absSpd = Math.abs(speedKmh);
   const nextFuelCost = order.shiftFuelCostUsd + Math.max(0, fuelCostDeltaUsd);
   const nextFuelBurned = order.shiftFuelBurnedLiters + Math.max(0, fuelLitersDelta);
-  const nextElapsed = order.tripElapsedSec + dt;
-  const nextRemaining = Math.max(0, order.remainingSec - dt);
+  const nextElapsed = order.tripElapsedSec + safeDt;
+  const isPassengerHandoff = order.phase === 'boarding' || order.phase === 'alighting';
+  const nextRemaining = isPassengerHandoff
+    ? order.remainingSec
+    : Math.max(0, order.remainingSec - safeDt);
 
   const comfortSensitivity = TAXI_TIER_META[order.tier].comfortSensitivity;
   const skillArmorMult = Math.max(0.45, 1 - suspensionSkillLevel * 0.1);
@@ -574,11 +578,11 @@ export function tickActiveTaxiOrder(
   }
 
   // Harsh braking check only while passenger is inside
-  if (order.phase === 'in_transit' && dt > 0.001) {
-    const decelKmhPerSec = (prevSpeedKmh - speedKmh) / dt;
+  if (order.phase === 'in_transit' && safeDt > 0.001) {
+    const decelKmhPerSec = (prevSpeedKmh - speedKmh) / safeDt;
     if (speedKmh > 12 && prevSpeedKmh > 42 && decelKmhPerSec > 58) {
       nextHarshBrakes += 1;
-      nextComfort = Math.max(0, nextComfort - 2.8 * comfortSensitivity * skillArmorMult * dt * 8);
+      nextComfort = Math.max(0, nextComfort - 2.8 * comfortSensitivity * skillArmorMult * safeDt * 8);
     }
   }
 
@@ -648,10 +652,10 @@ export function tickActiveTaxiOrder(
           doorOpen: false,
           boardingProgress01: 0,
         },
-        transition: 'none',
+        transition: 'abort_boarding',
       };
     }
-    const nextProg = Math.min(1, order.boardingProgress01 + dt / 2.2);
+    const nextProg = Math.min(1, order.boardingProgress01 + safeDt / 2.2);
     if (boardingAllDone || nextProg >= 1) {
       // Bonus time for actual trip leg if player picked up fast
       const tripTimer = Math.max(nextRemaining, Math.round(45 + order.plannedDistanceMeters / 13.5));
@@ -682,7 +686,7 @@ export function tickActiveTaxiOrder(
 
   // Phase 3: Driving passenger with active taximeter
   if (order.phase === 'in_transit') {
-    const distStepM = (absSpd / 3.6) * dt;
+    const distStepM = (absSpd / 3.6) * safeDt;
     const nextDistDriven = order.distanceDrivenMeters + distStepM;
     const nextMeterFare =
       Math.round((order.boardingFeeUsd + (nextDistDriven / 1000) * order.ratePerKmUsd) * 100) / 100;
@@ -732,7 +736,7 @@ export function tickActiveTaxiOrder(
   }
 
   // Phase 4: Alighting passenger at destination curb
-  const nextProg = Math.min(1, order.boardingProgress01 + dt / 1.9);
+  const nextProg = Math.min(1, order.boardingProgress01 + safeDt / 1.9);
   if (boardingAllDone || nextProg >= 1) {
     return {
       nextOrder: {

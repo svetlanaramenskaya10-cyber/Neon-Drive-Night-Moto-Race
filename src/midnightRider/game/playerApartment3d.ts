@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAdaptivePbrMaterial } from '../../game/perfProfile';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import {
   DEFAULT_PLAYER_APPEARANCE,
@@ -181,7 +182,7 @@ export function buildPlayerResidentialInteriorRig(
     track(new THREE.MeshStandardMaterial(params));
 
   const makePhysMat = (params: THREE.MeshPhysicalMaterialParameters) =>
-    track(new THREE.MeshPhysicalMaterial(params));
+    track(createAdaptivePbrMaterial(params));
 
   const addBox = (
     parent: THREE.Object3D,
@@ -347,7 +348,7 @@ export function buildPlayerResidentialInteriorRig(
     envMapIntensity: 1.6,
   });
   const architecturalGlassMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xdbeafe,
       transparent: true,
       opacity: 0.24,
@@ -359,7 +360,7 @@ export function buildPlayerResidentialInteriorRig(
     })
   );
   const clearTableGlassMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe0f2fe,
       transparent: true,
       opacity: 0.34,
@@ -1223,7 +1224,7 @@ export function buildPlayerResidentialInteriorRig(
       roughness: 0.18,
     });
     const lensMat = track(
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: spec.accentHex || '#475569',
         roughness: 0.08,
         metalness: 0.2,
@@ -2169,7 +2170,7 @@ export function buildPlayerResidentialInteriorRig(
   const plasmaGlassGlobe = new THREE.Mesh(
     track(new THREE.SphereGeometry(0.165, 22, 16)),
     track(
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xe0f2fe,
         transparent: true,
         opacity: 0.26,

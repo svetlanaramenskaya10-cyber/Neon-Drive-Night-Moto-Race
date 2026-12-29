@@ -225,7 +225,7 @@ export const TRANSIT_ROUTES: ReadonlyArray<TransitRouteDef> = [
         endAlong: 260,
         travelSign: 1,
         stops: [
-          { alongCoord: -86, name: 'Конечная «ТРЦ Галерея»', landmarkTag: 'Супермаркет Маркет 24' },
+          { alongCoord: -86, name: 'Старт «ТРЦ Галерея»', landmarkTag: 'Супермаркет Маркет 24' },
           { alongCoord: 184, name: 'Ост. «Глобус Fresh»', landmarkTag: 'Супермаркет' },
         ],
       },
@@ -314,7 +314,7 @@ export const TRANSIT_ROUTES: ReadonlyArray<TransitRouteDef> = [
         endAlong: -780,
         travelSign: -1,
         stops: [
-          { alongCoord: -385, name: 'Конечная «Ж/Д Вокзал»', landmarkTag: 'Ж/Д Вокзал' },
+          { alongCoord: -385, name: 'Старт «Ж/Д Вокзал»', landmarkTag: 'Ж/Д Вокзал' },
           { alongCoord: -688, name: 'Ост. «Аэропорт · Север»', landmarkTag: 'Аэропорт' },
         ],
       },
@@ -404,7 +404,7 @@ export const TRANSIT_ROUTES: ReadonlyArray<TransitRouteDef> = [
         endAlong: 0,
         travelSign: 1,
         stops: [
-          { alongCoord: -115, name: 'Конечная «Больница №1»', landmarkTag: 'Больница №1' },
+          { alongCoord: -115, name: 'Старт «Больница №1»', landmarkTag: 'Больница №1' },
         ],
       },
       {
@@ -494,7 +494,7 @@ export const TRANSIT_ROUTES: ReadonlyArray<TransitRouteDef> = [
         endAlong: 0,
         travelSign: -1,
         stops: [
-          { alongCoord: 105, name: 'Конечная «Таксопарк 24/7»', landmarkTag: 'Служба такси' },
+          { alongCoord: 105, name: 'Старт «Таксопарк 24/7»', landmarkTag: 'Служба такси' },
         ],
       },
       {

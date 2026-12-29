@@ -10,7 +10,7 @@ import {
   UpgradeLevels,
 } from '../game/core';
 import { Language } from '../game/i18n';
-import { CameraMode, GameMode } from '../game/ThreeViewport';
+import type { CameraMode, GameMode } from '../game/ThreeViewport';
 import { unifiedSaveAdapter } from './unifiedSaveAdapter';
 import { cloudSaveAdapter } from './cloudSaveAdapter';
 

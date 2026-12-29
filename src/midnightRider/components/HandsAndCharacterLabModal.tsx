@@ -594,6 +594,21 @@ export const HandsAndCharacterLabModal: React.FC<HandsAndCharacterLabModalProps>
               </div>
             </>
           )}
+          {mode === 'character' && (
+            <button
+              type="button"
+              onClick={() => {
+                setMode('hands');
+                setCategory('all');
+                setVehicleId('bus');
+                setActiveTab('pose');
+                selectCameraPreset('orbit360');
+              }}
+              className="h-8 px-3 rounded-lg bg-[#141b27] hover:bg-[#1c2636] border border-sky-500/70 text-xs font-bold text-sky-300 whitespace-nowrap cursor-pointer"
+            >
+              Руки за автобусом
+            </button>
+          )}
         </div>
 
         {/* Right: Camera Presets */}
@@ -997,6 +1012,30 @@ export const HandsAndCharacterLabModal: React.FC<HandsAndCharacterLabModalProps>
             {/* ==================== TAB 1 (CHAR): POSE & BODY ==================== */}
             {activeTab === 'pose' && mode === 'character' && (
               <>
+                <div className="p-3 rounded-lg border border-sky-500/40 bg-[#0d1522] flex items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-xs font-bold text-sky-300 truncate">
+                      Лаборатория рук за автобусом
+                    </div>
+                    <div className="text-[11px] text-slate-400">
+                      Руль городского автобуса, плечи IK и 5 пальцев
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMode('hands');
+                      setCategory('all');
+                      setVehicleId('bus');
+                      setActiveTab('pose');
+                      selectCameraPreset('orbit360');
+                    }}
+                    className="shrink-0 h-8 px-3 rounded-lg bg-sky-500 hover:bg-sky-400 text-slate-950 font-bold text-[11px] whitespace-nowrap cursor-pointer"
+                  >
+                    Открыть
+                  </button>
+                </div>
+
                 <Accordion title="1. Масштаб и пропорции тела">
                   <SliderRow
                     label="Общий рост / масштаб"

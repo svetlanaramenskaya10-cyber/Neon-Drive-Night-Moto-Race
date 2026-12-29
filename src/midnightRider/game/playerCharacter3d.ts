@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAdaptivePbrMaterial } from '../../game/perfProfile';
 import {
   computeHeadLookAngles,
   computeStrideFootTarget,
@@ -325,7 +326,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   const perforatedLeatherTex = track(createPerforatedLeatherTexture());
 
   const suitLeatherMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: perforatedLeatherTex,
       color: 0xcbd5e1,
       metalness: 0.14,
@@ -336,7 +337,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitSmoothBlackMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0e121b,
       metalness: 0.16,
       roughness: 0.4,
@@ -354,7 +355,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitCrimsonMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe11d48,
       emissive: 0x2b040d,
       emissiveIntensity: 0.18,
@@ -366,7 +367,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitWhitePipingMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xf8fafc,
       emissive: 0x1e293b,
       emissiveIntensity: 0.16,
@@ -377,7 +378,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const riderCarbonArmorMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: carbonWeaveTex,
       color: 0x2e394d,
       metalness: 0.56,
@@ -412,7 +413,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const gloveMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0b0e16,
       metalness: 0.18,
       roughness: 0.36,
@@ -421,7 +422,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const bootMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0c1018,
       metalness: 0.22,
       roughness: 0.34,
@@ -430,7 +431,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const helmetShellMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0d121c,
       metalness: 0.58,
       roughness: 0.14,
@@ -441,7 +442,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const helmetCrimsonGraphicMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe11d48,
       emissive: 0x28040c,
       emissiveIntensity: 0.16,
@@ -500,7 +501,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const heroEyeballMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: heroFaceTex.eyeballMap,
       color: 0xffffff,
       emissive: 0x1e293b,
@@ -513,7 +514,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const helmetVisorMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0f2036,
       emissive: 0x06101d,
       emissiveIntensity: 0.08,
@@ -553,7 +554,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
   cottonTex.repeat.set(8, 8);
 
   const casualShirtMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0xf8fafc,
       roughness: 0.84,
@@ -562,7 +563,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const casualPantsMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0x111827,
       roughness: 0.82,
@@ -578,7 +579,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const casualSneakerMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xf8fafc,
       roughness: 0.34,
       metalness: 0.06,
@@ -623,7 +624,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const aviatorLensMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: heroFaceTex.aviatorLensGoldMap,
       color: 0xffffff,
       transparent: true,
@@ -638,7 +639,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const capMainMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0x111827,
       roughness: 0.78,
@@ -678,7 +679,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const jacketInnerTeeMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0xf8fafc,
       roughness: 0.84,
@@ -686,7 +687,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitDressShirtMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xf8fafc,
       roughness: 0.56,
       metalness: 0.02,
@@ -694,7 +695,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitVestMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0x0f172a,
       roughness: 0.54,
@@ -703,7 +704,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitTieMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe11d48,
       roughness: 0.28,
       metalness: 0.14,
@@ -711,7 +712,7 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
     })
   );
   const suitPantsMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: cottonTex,
       color: 0x0f172a,
       roughness: 0.54,
@@ -1581,31 +1582,92 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       forearmGroup.add(wristWatchGroup);
     }
 
-    // Tightly Clenched Round Athletic Fist / Compact MotoGP Glove at wrist (zero protruding fingers!)
+    // Sculpted Anatomical Closed Hero Fist / Armored Glove at wrist (4 curled 3-segment fingers + locked opposing thumb)
     const handGroup = new THREE.Group();
     handGroup.position.set(0, -FOREARM_LEN, 0);
     handGroup.scale.setScalar(1.06);
     forearmGroup.add(handGroup);
 
-    // Smooth wrist transition, full rounded fist mass, tightly curled closed knuckle roll & tucked thumb
+    // 1. Wrist collar bridge, beveled metacarpal palm block, thenar thumb muscle & hypothenar hammer-fist ridge
     handGlovePrimaryMeshes.push(
-      addPart(getSphere(0.037, 0.96, 0.88, 0.98, 12, 10), gloveMat, 0, -0.002, 0, 0, 0, 0, handGroup),
-      addPart(getSphere(0.044, 0.94, 0.96, 1.04, 16, 12), gloveMat, -side * 0.003, -0.036, 0.002, 0, 0, 0, handGroup),
-      addPart(getSphere(0.038, 0.86, 0.72, 0.95, 16, 12), gloveMat, -side * 0.012, -0.062, 0.002, 0, 0, 0, handGroup)
+      addPart(getSphere(0.036, 0.96, 0.86, 1.0, 14, 10), gloveMat, 0, -0.004, 0, 0, 0, 0, handGroup),
+      addPart(getRoundedBox(0.044, 0.062, 0.072, 0.014, 2), gloveMat, -side * 0.001, -0.035, 0.001, 0, 0, -side * 0.05, handGroup),
+      addPart(getSphere(0.022, 0.88, 1.24, 0.94, 12, 10), gloveMat, -side * 0.016, -0.030, 0.026, 0.16, 0, -side * 0.24, handGroup),
+      addPart(getCapsule(0.015, 0.036, 0.92, 1.0, 0.95, 5, 10), gloveMat, -side * 0.004, -0.040, -0.031, 0, 0, -side * 0.08, handGroup)
     );
-    handGloveAccentMeshes.push(
-      addPart(getSphere(0.020, 0.85, 1.15, 0.88, 12, 10), gloveMat, -side * 0.022, -0.042, 0.024, 0.42, 0, -side * 0.48, handGroup)
-    );
-    armMotoDetailMeshes.push(
-      addPart(getCapsule(0.012, 0.048, 0.86, 1.0, 0.95, 5, 10), riderCarbonArmorMat, side * 0.024, -0.040, 0.004, 0, 0, 0, handGroup),
-      addPart(getCapsule(0.007, 0.044, 0.84, 1.0, 0.92, 4, 8), suitCrimsonMat, side * 0.021, -0.026, 0.003, 0, 0, 0, handGroup)
-    );
-    for (let k = 0; k < 4; k++) {
-      const kz = (1.5 - k) * 0.0155;
+
+    // 2. Sculpted dorsal metacarpal tendon ridges connecting wrist to the 4 MCP knuckles
+    const fistFingerSpecs = [
+      { z: 0.0255, w: 0.0185, len: 0.034, yMcp: -0.064, scale: 1.0 },   // index
+      { z: 0.0085, w: 0.0195, len: 0.037, yMcp: -0.066, scale: 1.05 },  // middle
+      { z: -0.0085, w: 0.0185, len: 0.035, yMcp: -0.065, scale: 1.0 },  // ring
+      { z: -0.0245, w: 0.0165, len: 0.030, yMcp: -0.062, scale: 0.9 },  // pinky
+    ];
+    for (const f of fistFingerSpecs) {
+      // Dorsal metacarpal bridge
+      handGlovePrimaryMeshes.push(
+        addPart(getCapsule(0.0085 * f.scale, 0.034, 0.85, 1.0, 0.95, 4, 8), gloveMat, side * 0.018, -0.038, f.z, 0, 0, -side * 0.06, handGroup)
+      );
+      // MCP knuckle dome (proud outer-bottom corner of fist)
+      handGlovePrimaryMeshes.push(
+        addPart(getSphere(0.0115 * f.scale, 1.05, 0.98, 0.96, 12, 10), gloveMat, side * 0.017, f.yMcp, f.z, 0, 0, 0, handGroup)
+      );
+      // Proximal phalanx sweeping tightly inward (-side * X) along the bottom flat face of the fist
+      handGlovePrimaryMeshes.push(
+        addPart(
+          getRoundedBox(f.len, 0.0195 * f.scale, f.w, 0.007, 2),
+          gloveMat,
+          side * 0.002,
+          f.yMcp - 0.0085,
+          f.z,
+          0,
+          0,
+          side * 0.24,
+          handGroup
+        )
+      );
+      // PIP knuckle crease dome (front-bottom turn)
+      handGlovePrimaryMeshes.push(
+        addPart(getSphere(0.0102 * f.scale, 1.02, 0.92, 0.94, 10, 8), gloveMat, -side * 0.012, f.yMcp - 0.006, f.z, 0, 0, 0, handGroup)
+      );
+      // Middle + distal phalanges tucked solidly upward into the palm hollow (zero hollow gaps)
+      handGlovePrimaryMeshes.push(
+        addPart(
+          getRoundedBox(0.020 * f.scale, 0.028 * f.scale, f.w * 0.94, 0.0065, 2),
+          gloveMat,
+          -side * 0.018,
+          f.yMcp + 0.009,
+          f.z,
+          0,
+          0,
+          -side * 0.18,
+          handGroup
+        )
+      );
+      // Crisp titanium knuckle stud aligned directly over each real MCP dome
       armMotoDetailMeshes.push(
-        addPart(getSphere(0.0075, 0.9, 1.0, 0.95, 8, 6), brushedTitaniumMat, side * 0.028, -0.056, kz + 0.003, 0, 0, 0, handGroup)
+        addPart(getSphere(0.0072 * f.scale, 0.92, 0.95, 0.95, 10, 8), brushedTitaniumMat, side * 0.0265, f.yMcp + 0.003, f.z, 0, 0, 0, handGroup)
+      );
+      // Subtle PIP dorsal armor ridge on curled proximal-to-middle bend
+      armMotoDetailMeshes.push(
+        addPart(getCapsule(0.0046 * f.scale, 0.009, 0.95, 1.0, 0.9, 4, 8), riderCarbonArmorMat, side * 0.002, f.yMcp - 0.0175, f.z, Math.PI * 0.5, 0, side * 0.18, handGroup)
       );
     }
+
+    // 3. Opposing 2-Joint Locked Thumb wrapping diagonally across the curled index & middle fingers
+    handGloveAccentMeshes.push(
+      addPart(getCapsule(0.0112, 0.025, 0.95, 1.0, 0.92, 6, 10), gloveMat, -side * 0.021, -0.044, 0.028, -0.52, 0, -side * 0.28, handGroup),
+      addPart(getSphere(0.0114, 0.96, 0.96, 0.96, 10, 8), gloveMat, -side * 0.024, -0.056, 0.019, 0, 0, 0, handGroup),
+      addPart(getCapsule(0.0102, 0.024, 0.92, 1.0, 0.95, 6, 10), gloveMat, -side * 0.026, -0.058, 0.005, Math.PI * 0.48, 0, side * 0.18, handGroup)
+    );
+
+    // 4. Beveled Armored Glove Backplate, Knuckle Shell & Crimson Dorsal Piping
+    armMotoDetailMeshes.push(
+      addPart(getRoundedBox(0.016, 0.022, 0.072, 0.006, 2), riderCarbonArmorMat, side * 0.0205, -0.059, 0.0005, 0, 0, -side * 0.08, handGroup),
+      addPart(getRoundedBox(0.011, 0.028, 0.062, 0.004, 2), riderCarbonArmorMat, side * 0.021, -0.032, 0.001, 0, 0, -side * 0.06, handGroup),
+      addPart(getCapsule(0.0065, 0.052, 0.86, 1.0, 0.92, 4, 8), suitCrimsonMat, side * 0.0225, -0.020, 0.001, Math.PI * 0.5, 0, 0, handGroup),
+      addPart(track(new THREE.TorusGeometry(0.0355, 0.0055, 8, 16)), suitWhitePipingMat, 0, -0.010, 0.001, Math.PI * 0.5, 0, 0, handGroup)
+    );
 
     armRigs.push({
       side,
@@ -1877,7 +1939,9 @@ export function buildPlayerCharacter3D(): PlayerCharacterRig {
       casualShirtMat.color.set(shirtSpec.swatchHex);
       casualAccentMat.color.set(shirtSpec.accentHex || '#e2e8f0');
       casualShirtMat.roughness = isJacket ? (cfg.shirtId === 'jacket_leather' ? 0.34 : 0.62) : isSuitTop ? 0.52 : 0.84;
-      casualShirtMat.clearcoat = cfg.shirtId === 'jacket_leather' ? 0.36 : 0.04;
+      if (casualShirtMat instanceof THREE.MeshPhysicalMaterial) {
+        casualShirtMat.clearcoat = cfg.shirtId === 'jacket_leather' ? 0.36 : 0.04;
+      }
       if (isSuitTop) {
         suitVestMat.color.set(shirtSpec.swatchHex);
         suitTieMat.color.set(shirtSpec.accentHex || '#e11d48');

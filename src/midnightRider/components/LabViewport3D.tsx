@@ -89,9 +89,10 @@ function getCameraGoal(
   }
 
   const isMoto = vehicleId === 'moto';
+  const isBus = vehicleId === 'bus';
   const isWheel =
-    vehicleId === 'car' || vehicleId === 'taxi' || vehicleId === 'marshrutka';
-  const targetZ = isMoto ? -1.04 : isWheel ? -0.45 : -0.52;
+    vehicleId === 'car' || vehicleId === 'taxi' || vehicleId === 'marshrutka' || isBus;
+  const targetZ = isMoto ? -1.04 : isBus ? -0.54 : isWheel ? -0.45 : -0.52;
   const targetY = isMoto ? -0.52 : -0.22;
 
   switch (preset) {
@@ -103,32 +104,32 @@ function getCameraGoal(
       };
     case 'threeQuarter':
       return {
-        pos: new THREE.Vector3(isMoto ? 1.15 : 0.72, isMoto ? -0.18 : 0.14, isMoto ? -0.18 : 0.28),
+        pos: new THREE.Vector3(isMoto ? 1.15 : isBus ? 0.88 : 0.72, isMoto ? -0.18 : 0.16, isMoto ? -0.18 : isBus ? 0.34 : 0.28),
         target: new THREE.Vector3(0, targetY, targetZ),
         fov: 46,
       };
     case 'left':
       return {
-        pos: new THREE.Vector3(isMoto ? -1.25 : -0.85, isMoto ? -0.28 : 0.05, targetZ + 0.15),
+        pos: new THREE.Vector3(isMoto ? -1.25 : isBus ? -1.02 : -0.85, isMoto ? -0.28 : 0.08, targetZ + 0.15),
         target: new THREE.Vector3(0, targetY, targetZ),
         fov: 46,
       };
     case 'top':
       return {
-        pos: new THREE.Vector3(0.01, isMoto ? 0.95 : 0.65, targetZ + 0.42),
+        pos: new THREE.Vector3(0.01, isMoto ? 0.95 : isBus ? 0.78 : 0.65, targetZ + 0.46),
         target: new THREE.Vector3(0, targetY, targetZ),
         fov: 48,
       };
     case 'closeup':
       return {
-        pos: new THREE.Vector3(isMoto ? 0.48 : 0.26, isMoto ? -0.42 : -0.06, isMoto ? -0.68 : -0.08),
-        target: new THREE.Vector3(isMoto ? 0.44 : 0.12, targetY + (isMoto ? -0.04 : 0.02), targetZ),
+        pos: new THREE.Vector3(isMoto ? 0.48 : isBus ? 0.34 : 0.26, isMoto ? -0.42 : -0.04, isMoto ? -0.68 : isBus ? -0.12 : -0.08),
+        target: new THREE.Vector3(isMoto ? 0.44 : isBus ? 0.18 : 0.12, targetY + (isMoto ? -0.04 : 0.03), targetZ),
         fov: 38,
       };
     case 'orbit360':
     default:
       return {
-        pos: new THREE.Vector3(isMoto ? 0.98 : 0.56, isMoto ? -0.06 : 0.18, isMoto ? 0.15 : 0.48),
+        pos: new THREE.Vector3(isMoto ? 0.98 : isBus ? 0.68 : 0.56, isMoto ? -0.06 : 0.22, isMoto ? 0.15 : isBus ? 0.58 : 0.48),
         target: new THREE.Vector3(0, targetY, targetZ),
         fov: 48,
       };

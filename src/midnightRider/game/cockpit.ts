@@ -191,7 +191,7 @@ export function buildCyberCockpitRig(
   );
 
   const carbonArmorMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       map: carbonWeaveTex,
       color: 0x2b3548,
       roughness: 0.16,
@@ -202,7 +202,7 @@ export function buildCyberCockpitRig(
   );
 
   const sleeveSuitMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0f131c,
       roughness: 0.45,
       metalness: 0.14,
@@ -211,7 +211,7 @@ export function buildCyberCockpitRig(
   );
 
   const suitCrimsonMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe11d48,
       emissive: 0x26040b,
       emissiveIntensity: 0.16,
@@ -223,7 +223,7 @@ export function buildCyberCockpitRig(
   );
 
   const suitContrastMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xf8fafc,
       emissive: 0x1e293b,
       emissiveIntensity: 0.14,
@@ -242,7 +242,7 @@ export function buildCyberCockpitRig(
   );
 
   const tankGlossMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x0c0618,
       roughness: 0.22,
       metalness: 0.52,
@@ -252,7 +252,7 @@ export function buildCyberCockpitRig(
   );
 
   const bodyAccentMat = track(
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: new THREE.Color(initialBodyHex),
       roughness: 0.3,
       metalness: 0.38,
@@ -393,7 +393,9 @@ export function buildCyberCockpitRig(
   const mirrorTex = track(new THREE.CanvasTexture(mirrorCanvas));
   mirrorTex.colorSpace = THREE.SRGBColorSpace;
   mirrorTex.anisotropy = maxAnisotropy;
+  mirrorTex.generateMipmaps = false;
   mirrorTex.minFilter = THREE.LinearFilter;
+  mirrorTex.magFilter = THREE.LinearFilter;
 
   const mirrorGlassMat = track(
     new THREE.MeshBasicMaterial({
@@ -1102,6 +1104,8 @@ export function buildCyberCockpitRig(
      ========================================================================== */
   let smoothedRpm = 0.22;
   let lastDrawKey = '';
+  let lastInstantKey = '';
+  let dashUpdateAccum = 0.1;
 
   const drawMidnightPentagonShield = (
     ctx: CanvasRenderingContext2D,
@@ -1515,13 +1519,17 @@ export function buildCyberCockpitRig(
       }
       smoothedRpm = THREE.MathUtils.damp(smoothedRpm, clamp(targetRpm, 0.08, 0.995), 11, dt);
 
-      const rpmQuant = Math.round(smoothedRpm * 100);
+      const rpmQuant = Math.round((smoothedRpm * 100) / 3) * 3;
       const spdQuant = Math.round(tel.speedKmh);
       const lowHpBlink = tel.hp <= 30 ? (Math.sin(tel.timeSec * 16) > 0 ? 1 : 0) : 2;
-      const drawKey = `${tel.dashboardStyle}|${tel.rideMode}|${tel.transmissionMode}|${gearLabel}|${tel.highBeam ? 1 : 0}|${tel.revLimiterActive ? 1 : 0}|${spdQuant}|${rpmQuant}|${tel.isAccelerating ? 1 : 0}|${tel.isBoosting ? 1 : 0}|${tel.isBraking ? 1 : 0}|${lowHpBlink}|${tel.combo > 1.05 || tel.isOncoming ? 1 : 0}`;
+      const instantKey = `${tel.dashboardStyle}|${tel.rideMode}|${tel.transmissionMode}|${gearLabel}|${tel.highBeam ? 1 : 0}|${tel.revLimiterActive ? 1 : 0}|${spdQuant}|${tel.isBoosting ? 1 : 0}|${tel.isBraking ? 1 : 0}|${lowHpBlink}|${tel.combo > 1.05 || tel.isOncoming ? 1 : 0}`;
+      const drawKey = `${instantKey}|${rpmQuant}|${tel.isAccelerating ? 1 : 0}`;
 
-      if (drawKey !== lastDrawKey) {
+      dashUpdateAccum += dt;
+      if (drawKey !== lastDrawKey && (instantKey !== lastInstantKey || dashUpdateAccum >= 0.05)) {
+        lastInstantKey = instantKey;
         lastDrawKey = drawKey;
+        dashUpdateAccum = 0;
         const ctx = dashCanvas.getContext('2d');
         if (ctx) {
           if (isMotoNeon) {
@@ -1533,9 +1541,9 @@ export function buildCyberCockpitRig(
         }
       }
 
-      // Live Rear-View Mirrors (~25Hz refresh)
+      // Live Rear-View Mirrors (~14Hz refresh)
       mirrorUpdateAccum += dt;
-      if (mirrorUpdateAccum >= 0.04) {
+      if (mirrorUpdateAccum >= 0.07) {
         mirrorUpdateAccum = 0;
         drawRearViewMirrors(tel);
       }

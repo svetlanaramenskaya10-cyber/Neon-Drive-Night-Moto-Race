@@ -301,36 +301,57 @@ export function evalEwRoadAtX(iz: number, worldX: number): { centerZ: number; dz
 
 /**
  * Synchronized conflict-free 2-axis 4-phase Green-Wave traffic signal controller at (ix, iz).
- * Brisk 14.0s cycle keeps traffic flowing dynamically with short stops instead of long queues:
- * - [0..5.4):    NS = green,       EW = red
- * - [5.4..6.3):  NS = blink_green, EW = red
- * - [6.3..7.0):  NS = yellow,      EW = red
- * - [7.0..12.4): NS = red,         EW = green
- * - [12.4..13.3):NS = red,         EW = blink_green
- * - [13.3..14.0):NS = red,         EW = yellow
+ * Balanced 20.0s cycle gives cars short stops while giving pedestrians a full 10.0s red-phase crossing window:
+ * - [0..7.8):     NS = green,       EW = red
+ * - [7.8..9.0):   NS = blink_green, EW = red
+ * - [9.0..10.0):  NS = yellow,      EW = red
+ * - [10.0..17.8): NS = red,         EW = green
+ * - [17.8..19.0): NS = red,         EW = blink_green
+ * - [19.0..20.0): NS = red,         EW = yellow
  */
+export const TRAFFIC_SIGNAL_CYCLE_SEC = 20.0;
+
 export function getIntersectionLightState(
   ix: number,
   iz: number,
   axis: RoadAxis,
   elapsedSec: number
 ): SignalLightState {
-  const cycle = 14.0;
+  const cycle = TRAFFIC_SIGNAL_CYCLE_SEC;
   // Progressive green-wave phase along avenues so platoons of cars cruise smoothly!
-  const waveOffset = (((ix + iz) * 2.15) % cycle + cycle) % cycle;
+  const waveOffset = (((ix + iz) * 3.05) % cycle + cycle) % cycle;
   const t = (((elapsedSec + waveOffset) % cycle) + cycle) % cycle;
 
   if (axis === 'ns') {
-    if (t < 5.4) return 'green';
-    if (t < 6.3) return 'blink_green';
-    if (t < 7.0) return 'yellow';
+    if (t < 7.8) return 'green';
+    if (t < 9.0) return 'blink_green';
+    if (t < 10.0) return 'yellow';
     return 'red';
   } else {
-    if (t < 7.0) return 'red';
-    if (t < 12.4) return 'green';
-    if (t < 13.3) return 'blink_green';
+    if (t < 10.0) return 'red';
+    if (t < 17.8) return 'green';
+    if (t < 19.0) return 'blink_green';
     return 'yellow';
   }
+}
+
+/**
+ * Returns remaining seconds in the vehicle RED phase (i.e. pedestrian GREEN crossing phase)
+ * for the given road axis at intersection (ix, iz). Returns 0 if vehicles do not have red.
+ */
+export function getIntersectionRedTimeRemaining(
+  ix: number,
+  iz: number,
+  axis: RoadAxis,
+  elapsedSec: number
+): number {
+  const cycle = TRAFFIC_SIGNAL_CYCLE_SEC;
+  const waveOffset = (((ix + iz) * 3.05) % cycle + cycle) % cycle;
+  const t = (((elapsedSec + waveOffset) % cycle) + cycle) % cycle;
+  if (axis === 'ns') {
+    return t >= 10.0 ? cycle - t : 0;
+  }
+  return t < 10.0 ? 10.0 - t : 0;
 }
 
 export function isGreenBlinkLit(elapsedSec: number): boolean {

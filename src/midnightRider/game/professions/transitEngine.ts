@@ -773,7 +773,8 @@ export function updateActiveTransitShift(
     };
   }
 
-  const nextElapsed = shift.elapsedSec + dt;
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
+  const nextElapsed = shift.elapsedSec + safeDt;
   const curStop = shift.stops[curIdx];
   const dx = playerX - curStop.worldX;
   const dz = playerZ - curStop.worldZ;
@@ -793,7 +794,7 @@ export function updateActiveTransitShift(
   } else if (harshBrakePenalty > 0) {
     nextSmoothness = Math.max(20, nextSmoothness - harshBrakePenalty);
   } else if (Math.abs(speedKmh) > 5 && nextSmoothness < 100) {
-    nextSmoothness = Math.min(100, nextSmoothness + dt * 0.25);
+    nextSmoothness = Math.min(100, nextSmoothness + safeDt * 0.25);
   }
 
   const scheduleDeltaSec = Math.round(nextElapsed - curStop.scheduledElapsedSec);
@@ -829,7 +830,7 @@ export function updateActiveTransitShift(
     doorOpen = true;
     const dwellDuration = Math.max(1.25, cfg.dwellSeconds - fastBoardingSkillLevel * 0.24);
     const hasLiveExchange = Boolean(stopExchangeStatus && stopExchangeStatus.active);
-    let nextDwell = Math.min(1, curStop.dwellProgress01 + dt / dwellDuration);
+    let nextDwell = Math.min(1, curStop.dwellProgress01 + safeDt / dwellDuration);
     let readyToCompleteStop = nextDwell >= 1;
 
     if (hasLiveExchange && stopExchangeStatus) {
@@ -954,6 +955,9 @@ export function computeTransitShiftResult(
   summary: TransitShiftResultSummary;
   nextCareerSave: SaveData;
 } {
+  const claimedSet = new Set(careerSave.claimedMissionIds ?? []);
+  const alreadyClaimed = claimedSet.has(shift.shiftId);
+
   const stopsServiced = shift.stops.filter((s) => s.status === 'completed').length;
   const totalStops = shift.stops.length;
   const smoothRounded = Math.round(shift.smoothnessPct);
@@ -964,8 +968,11 @@ export function computeTransitShiftResult(
   if (failed) {
     const prevProf = careerSave.progressByProfession[shift.professionId];
     const prevRep = careerSave.reputation.byProfession[shift.professionId] ?? 0;
-    const repDelta = -10;
+    const repDelta = alreadyClaimed ? 0 : -10;
     const now = Date.now();
+    if (!alreadyClaimed) {
+      claimedSet.add(shift.shiftId);
+    }
     const summary: TransitShiftResultSummary = {
       success: false,
       failReason: failedReason || 'Рейс сорван: пропущены ключевые остановки.',
@@ -1000,7 +1007,7 @@ export function computeTransitShiftResult(
           ...careerSave.progressByProfession,
           [shift.professionId]: {
             ...prevProf,
-            failedJobs: prevProf.failedJobs + 1,
+            failedJobs: prevProf.failedJobs + (alreadyClaimed ? 0 : 1),
             lastWorkedAt: now,
           },
         },
@@ -1011,19 +1018,22 @@ export function computeTransitShiftResult(
             [shift.professionId]: Math.max(-20, prevRep + repDelta),
           },
         },
-        history: [
-          {
-            missionId: shift.shiftId,
-            professionId: shift.professionId,
-            title: `Маршрут ${shift.routeNumber}: ${shift.routeTitle}`,
-            status: 'failed' as const,
-            moneyCredits: 0,
-            professionXp: 0,
-            reputationDelta: repDelta,
-            completedAt: now,
-          },
-          ...careerSave.history,
-        ].slice(0, 40),
+        history: alreadyClaimed
+          ? careerSave.history
+          : [
+              {
+                missionId: shift.shiftId,
+                professionId: shift.professionId,
+                title: `Маршрут ${shift.routeNumber}: ${shift.routeTitle}`,
+                status: 'failed' as const,
+                moneyCredits: 0,
+                professionXp: 0,
+                reputationDelta: repDelta,
+                completedAt: now,
+              },
+              ...careerSave.history,
+            ].slice(0, 40),
+        claimedMissionIds: Array.from(claimedSet).slice(-120),
         updatedAt: now,
       },
     };
@@ -1046,17 +1056,19 @@ export function computeTransitShiftResult(
   const onTimeBonus = shift.scheduleDeltaSec <= 8 ? 18 : 0;
   const missedPenaltyCredits = shift.missedStopPenaltyTotal;
 
-  const totalCredits = Math.max(
+  const rawTotalCredits = Math.max(
     25,
     baseCredits + fareCredits + smoothBonusCredits + onTimeBonus - missedPenaltyCredits
   );
+  const totalCredits = alreadyClaimed ? 0 : rawTotalCredits;
   const fuelCostUsd = Math.round((shift.shiftFuelCostUsd ?? 0) * 100) / 100;
   const netProfitUsd = Math.round((totalCredits - fuelCostUsd) * 100) / 100;
 
-  const xpEarned = Math.round(
+  const rawXpEarned = Math.round(
     75 + stopsServiced * 14 + (smoothRounded >= 85 ? 25 : 0) + (onTimeBonus > 0 ? 15 : 0)
   );
-  const reputationDelta = Math.max(
+  const xpEarned = alreadyClaimed ? 0 : rawXpEarned;
+  const rawReputationDelta = Math.max(
     -8,
     Math.round(
       stopsServiced * 4 +
@@ -1065,6 +1077,11 @@ export function computeTransitShiftResult(
         shift.missedStopsCount * 6
     )
   );
+  const reputationDelta = alreadyClaimed ? 0 : rawReputationDelta;
+
+  if (!alreadyClaimed) {
+    claimedSet.add(shift.shiftId);
+  }
 
   const prevProf = careerSave.progressByProfession[shift.professionId];
   const nextXp = prevProf.xp + xpEarned;
@@ -1110,7 +1127,7 @@ export function computeTransitShiftResult(
           ...prevProf,
           xp: nextXp,
           level: newDriverLevel,
-          completedJobs: prevProf.completedJobs + 1,
+          completedJobs: prevProf.completedJobs + (alreadyClaimed ? 0 : 1),
           totalMoneyEarned: prevProf.totalMoneyEarned + totalCredits,
           bestRatingPct: Math.max(prevProf.bestRatingPct, smoothRounded),
           lastWorkedAt: now,
@@ -1123,19 +1140,22 @@ export function computeTransitShiftResult(
           [shift.professionId]: Math.max(-20, prevRep + reputationDelta),
         },
       },
-      history: [
-        {
-          missionId: shift.shiftId,
-          professionId: shift.professionId,
-          title: `Маршрут ${shift.routeNumber}: ${shift.routeTitle}`,
-          status: 'completed' as const,
-          moneyCredits: totalCredits,
-          professionXp: xpEarned,
-          reputationDelta,
-          completedAt: now,
-        },
-        ...careerSave.history,
-      ].slice(0, 40),
+      history: alreadyClaimed
+        ? careerSave.history
+        : [
+            {
+              missionId: shift.shiftId,
+              professionId: shift.professionId,
+              title: `Маршрут ${shift.routeNumber}: ${shift.routeTitle}`,
+              status: 'completed' as const,
+              moneyCredits: totalCredits,
+              professionXp: xpEarned,
+              reputationDelta,
+              completedAt: now,
+            },
+            ...careerSave.history,
+          ].slice(0, 40),
+      claimedMissionIds: Array.from(claimedSet).slice(-120),
       updatedAt: now,
     },
   };

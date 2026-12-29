@@ -35,7 +35,7 @@ export const CyberLoadingOverlay: React.FC<CyberLoadingOverlayProps> = ({
           />
         </div>
         <div className="text-xs text-slate-400">
-          Загрузка ночного города...
+          {metrics.stageName || 'Загрузка ночного города...'}
         </div>
       </div>
     </div>

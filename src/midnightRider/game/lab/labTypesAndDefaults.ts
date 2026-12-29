@@ -5,6 +5,7 @@ export type LabVehicleId =
   | 'car'
   | 'taxi'
   | 'marshrutka'
+  | 'bus'
   | 'quad'
   | 'moped'
   | 'escooter';
@@ -45,6 +46,7 @@ export const LAB_VEHICLE_ORDER: ReadonlyArray<LabVehicleId> = [
   'car',
   'taxi',
   'marshrutka',
+  'bus',
   'quad',
   'moped',
   'escooter',
@@ -82,6 +84,14 @@ export const LAB_VEHICLE_META: Record<LabVehicleId, LabVehicleMeta> = {
     category: 'wheel',
     gripStyle: 'wheel',
     specConstSuffix: 'MARSHRUTKA',
+  },
+  bus: {
+    id: 'bus',
+    label: 'АВТОБУС (City Bus)',
+    shortLabel: 'Автобус',
+    category: 'wheel',
+    gripStyle: 'wheel',
+    specConstSuffix: 'BUS',
   },
   quad: {
     id: 'quad',
@@ -275,12 +285,13 @@ const makePalm = (
   handScaleTotal = 1,
   curlBias = 0,
   pitchYawRoll: Vec3 = [0, 0, 0],
-  palmCoreBox: Vec3 = [0.072, 0.024, 0.088]
+  palmCoreBox: Vec3 = [0.072, 0.024, 0.088],
+  palmScaleXYZ: Vec3 = [1, 1, 1]
 ): PalmPoseConfig => ({
   handScaleTotal,
   curlBias,
   palmPitchYawRoll: cloneVec3(pitchYawRoll),
-  palmScaleXYZ: [1, 1, 1],
+  palmScaleXYZ: cloneVec3(palmScaleXYZ),
   palmCoreBox: cloneVec3(palmCoreBox),
   cuffPosOffset: [0, 0, 0],
 });
@@ -337,6 +348,217 @@ const makeWheelFingers = (side: -1 | 1): FiveFingersConfig => ({
     thicknessScale: 1,
   },
 });
+
+const makeWheelFistFingers = (side: -1 | 1, rimRadius = 0.0132): FiveFingersConfig => {
+  const rimPad = Math.max(0, rimRadius - 0.0132);
+  const lenPad = rimPad * 1.15;
+  return {
+    thumb: {
+      mcpPos: [-side * 0.0255, 0.0155 + rimPad * 0.9, 0.0175 + rimPad * 0.85],
+      c1_MCP: -1.8571,
+      c2_PIP_or_IP: 0.6789,
+      c3_DIP_or_BaseRoll: 0,
+      yaw: -side * 0.4896,
+      roll: side * 2.6973,
+      phalanxLengths: { proximal: 0.0213 + rimPad * 0.9, distal: 0.0215 + rimPad * 0.9 },
+      thicknessScale: 1,
+    },
+    index: {
+      mcpPos: [-side * 0.0218, 0.0187 + rimPad, 0.0091 + rimPad * 0.5],
+      c1_MCP: 0.1222,
+      c2_PIP_or_IP: 1.117,
+      c3_DIP_or_BaseRoll: 1.117,
+      yaw: side * 0.032,
+      roll: -side * 0.025,
+      phalanxLengths: { proximal: 0.023 + lenPad, middle: 0.0243 + lenPad, distal: 0.023 + lenPad },
+      thicknessScale: 1,
+    },
+    middle: {
+      mcpPos: [-side * 0.0072, 0.0204 + rimPad, 0.0112 + rimPad * 0.5],
+      c1_MCP: 0.0611,
+      c2_PIP_or_IP: 1.1606,
+      c3_DIP_or_BaseRoll: 1.1432,
+      yaw: side * 0.006,
+      roll: 0,
+      phalanxLengths: { proximal: 0.0248 + lenPad, middle: 0.0258 + lenPad, distal: 0.0241 + lenPad },
+      thicknessScale: 1,
+    },
+    ring: {
+      mcpPos: [side * 0.0072, 0.0199 + rimPad, 0.0086 + rimPad * 0.5],
+      c1_MCP: 0.1571,
+      c2_PIP_or_IP: 1.1432,
+      c3_DIP_or_BaseRoll: 1.1257,
+      yaw: -side * 0.022,
+      roll: side * 0.02,
+      phalanxLengths: { proximal: 0.0233 + lenPad, middle: 0.0243 + lenPad, distal: 0.0227 + lenPad },
+      thicknessScale: 1,
+    },
+    pinky: {
+      mcpPos: [side * 0.0208, 0.0184 + rimPad, 0.0057 + rimPad * 0.5],
+      c1_MCP: 0.2443,
+      c2_PIP_or_IP: 1.0734,
+      c3_DIP_or_BaseRoll: 1.0559,
+      yaw: -side * 0.048,
+      roll: side * 0.04,
+      phalanxLengths: { proximal: 0.0207 + lenPad, middle: 0.0216 + lenPad, distal: 0.0201 + lenPad },
+      thicknessScale: 1,
+    },
+  };
+};
+
+// Dedicated solid parallel closed-fist grip strictly for MARSHRUTKA (Minibus) on R=0.146, r=0.0132 rim.
+// ZERO splay (yaw=0, roll=0 on all 4 fingers), shoulder-to-shoulder 14 mm pitch, progressive human finger taper.
+const makeMarshrutkaMotoFistFingers = (side: -1 | 1): FiveFingersConfig => ({
+  thumb: {
+    mcpPos: [-side * 0.0295, 0.0191, 0.0063],
+    c1_MCP: 0.45,
+    c2_PIP_or_IP: 0.674,
+    c3_DIP_or_BaseRoll: 0,
+    yaw: -side * 0.18,
+    roll: side * 0.14,
+    phalanxLengths: { proximal: 0.0222, distal: 0.0232 },
+    thicknessScale: 1.04,
+  },
+  index: {
+    mcpPos: [-side * 0.021, 0.0192, -0.0067],
+    c1_MCP: 0.8834,
+    c2_PIP_or_IP: 1.166,
+    c3_DIP_or_BaseRoll: 1.1256,
+    yaw: 0,
+    roll: 0,
+    phalanxLengths: { proximal: 0.0235, middle: 0.0245, distal: 0.022 },
+    thicknessScale: 0.96,
+  },
+  middle: {
+    mcpPos: [-side * 0.007, 0.0212, -0.0061],
+    c1_MCP: 0.8719,
+    c2_PIP_or_IP: 1.2127,
+    c3_DIP_or_BaseRoll: 1.1699,
+    yaw: 0,
+    roll: 0,
+    phalanxLengths: { proximal: 0.0248, middle: 0.0258, distal: 0.0232 },
+    thicknessScale: 1.02,
+  },
+  ring: {
+    mcpPos: [side * 0.007, 0.0206, -0.0067],
+    c1_MCP: 0.8916,
+    c2_PIP_or_IP: 1.1825,
+    c3_DIP_or_BaseRoll: 1.1393,
+    yaw: 0,
+    roll: 0,
+    phalanxLengths: { proximal: 0.0238, middle: 0.0248, distal: 0.0222 },
+    thicknessScale: 0.95,
+  },
+  pinky: {
+    mcpPos: [side * 0.021, 0.0178, -0.0078],
+    c1_MCP: 0.9271,
+    c2_PIP_or_IP: 1.1061,
+    c3_DIP_or_BaseRoll: 1.0644,
+    yaw: 0,
+    roll: 0,
+    phalanxLengths: { proximal: 0.0215, middle: 0.0222, distal: 0.02 },
+    thicknessScale: 0.86,
+  },
+});
+
+// Parametric parallel closed-fist pose matching marshrutka's exact geometry for ANY wheel rim (wheelRadius > 0)
+// or straight handlebar grip (wheelRadius === 0). ZERO splay (yaw=0, roll=0 on all 4 fingers).
+const makeParallelFistFingers = (
+  side: -1 | 1,
+  tubeRadius: number,
+  wheelRadius = 0
+): FiveFingersConfig => {
+  const rJnt = tubeRadius + 0.0086;
+  const k = rJnt / 0.0218;
+  const normA = (a: number) => {
+    let x = a;
+    while (x > Math.PI) x -= Math.PI * 2;
+    while (x < -Math.PI) x += Math.PI * 2;
+    return x;
+  };
+  const buildFinger = (
+    xAbs: number,
+    l1: number,
+    l2: number,
+    l3: number,
+    dr: number,
+    phi0Deg: number
+  ): FingerPoseConfig => {
+    const yc = wheelRadius > 0 ? -(xAbs * xAbs) / (2 * wheelRadius) : 0;
+    const rj = rJnt + dr;
+    const pt = (phiDeg: number): [number, number] => {
+      const phi = (phiDeg * Math.PI) / 180;
+      return [yc + rj * Math.cos(phi), -rj * Math.sin(phi)];
+    };
+    const a1 = 2 * Math.asin(Math.min(0.999, l1 / (2 * rj)));
+    const a2 = 2 * Math.asin(Math.min(0.999, l2 / (2 * rj)));
+    const a3 = 2 * Math.asin(Math.min(0.999, l3 / (2 * rj)));
+    const p0 = pt(phi0Deg);
+    const phi1 = phi0Deg + (a1 * 180) / Math.PI;
+    const phi2 = phi1 + (a2 * 180) / Math.PI;
+    const phi3 = phi2 + (a3 * 180) / Math.PI;
+    const p1 = pt(phi1);
+    const p2 = pt(phi2);
+    const p3 = pt(phi3);
+    const ang = (a: [number, number], b: [number, number]) =>
+      Math.atan2(-(b[0] - a[0]), -(b[1] - a[1]));
+    const th1 = ang(p0, p1);
+    const th2 = ang(p1, p2);
+    const th3 = ang(p2, p3);
+    const round4 = (v: number) => Number(v.toFixed(4));
+    return {
+      mcpPos: [round4(side * xAbs), round4(p0[0]), round4(p0[1])],
+      c1_MCP: round4(normA(th1)),
+      c2_PIP_or_IP: round4(normA(th2 - th1)),
+      c3_DIP_or_BaseRoll: round4(normA(th3 - th2)),
+      yaw: 0,
+      roll: 0,
+      phalanxLengths: {
+        proximal: round4(l1),
+        middle: round4(l2),
+        distal: round4(l3),
+      },
+      thicknessScale: 1,
+    };
+  };
+  const ycThumb = wheelRadius > 0 ? -(0.0295 * 0.0295) / (2 * wheelRadius) : 0;
+  const rT0 = rJnt + 0.0012;
+  const rT1 = rJnt - 0.0004;
+  const rT2 = rJnt - 0.001;
+  const phiT0 = (344 * Math.PI) / 180;
+  const phiT1 = (294 * Math.PI) / 180;
+  const phiT2 = (244 * Math.PI) / 180;
+  const t0 = [-side * 0.0295, ycThumb + rT0 * Math.cos(phiT0), -rT0 * Math.sin(phiT0)];
+  const t1 = [-side * 0.0155, (wheelRadius > 0 ? -(0.0155 * 0.0155) / (2 * wheelRadius) : 0) + rT1 * Math.cos(phiT1), -rT1 * Math.sin(phiT1)];
+  const t2 = [side * 0.0005, rT2 * Math.cos(phiT2), -rT2 * Math.sin(phiT2)];
+  const dist3 = (a: number[], b: number[]) =>
+    Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
+  const d1 = dist3(t0, t1);
+  const d2 = dist3(t1, t2);
+  const dot =
+    ((t1[0] - t0[0]) * (t2[0] - t1[0]) +
+      (t1[1] - t0[1]) * (t2[1] - t1[1]) +
+      (t1[2] - t0[2]) * (t2[2] - t1[2])) /
+    Math.max(1e-6, d1 * d2);
+  const ip = Math.acos(Math.max(-1, Math.min(1, dot)));
+  const r4 = (v: number) => Number(v.toFixed(4));
+  return {
+    thumb: {
+      mcpPos: [r4(t0[0]), r4(t0[1]), r4(t0[2])],
+      c1_MCP: 0.45,
+      c2_PIP_or_IP: r4(ip),
+      c3_DIP_or_BaseRoll: 0,
+      yaw: -side * 0.18,
+      roll: side * 0.14,
+      phalanxLengths: { proximal: r4(d1), distal: r4(d2) },
+      thicknessScale: 1,
+    },
+    index: buildFinger(-0.021, 0.0235 * k, 0.0245 * k, 0.022 * k, 0, 18),
+    middle: buildFinger(-0.007, 0.0248 * k, 0.0258 * k, 0.0232 * k, 0.0004, 16),
+    ring: buildFinger(0.007, 0.0238 * k, 0.0248 * k, 0.0222 * k, 0, 18),
+    pinky: buildFinger(0.021, 0.0215 * k, 0.0222 * k, 0.02 * k, -0.0001, 22),
+  };
+};
 
 const makeBarFingers = (side: -1 | 1): FiveFingersConfig => ({
   thumb: {
@@ -461,15 +683,54 @@ const makeWheelIK = (
   sleeveScale: 1,
 });
 
-const makeBarIK = (side: -1 | 1, shoulderX: number): ForearmIKConfig => ({
+const makeCarTaxiWheelIK = (
+  side: -1 | 1,
+  wristX: number,
+  wristY = 0.0115,
+  wristZ = 0.0455
+): ForearmIKConfig => ({
+  shoulderLocal: [side * 0.27, -0.38, -0.05],
+  upperLen: 0.24,
+  foreLen: 0.22,
+  poleDir: [side * 0.38, -0.76, -0.1],
+  bendShift: 0.45,
+  wristOffset: [side * wristX, wristY, wristZ],
+  cuffOffsetZ: -0.036,
+  sleeveScale: 0.74,
+});
+
+const makeMarshrutkaIK = (side: -1 | 1): ForearmIKConfig => ({
+  // Matched directly to WIZARD_RIG_3D bone lengths and shoulder/elbow proportions (meters)
+  shoulderLocal: [side * 0.28, -0.35, -0.12],
+  upperLen: 0.272,
+  foreLen: 0.246,
+  poleDir: [side * 0.24, -0.78, -0.1],
+  bendShift: 0.45,
+  wristOffset: [side * 0.0123, 0.0085, 0.0414],
+  cuffOffsetZ: -0.032,
+  sleeveScale: 0.8,
+});
+
+const makeBusIK = (side: -1 | 1): ForearmIKConfig => ({
+  shoulderLocal: [side * 0.3, -0.37, -0.1],
+  upperLen: 0.29,
+  foreLen: 0.26,
+  poleDir: [side * 0.42, -0.74, -0.1],
+  bendShift: 0.45,
+  wristOffset: [-side * 0.0081, 0.0123, 0.0446],
+  cuffOffsetZ: -0.036,
+  sleeveScale: 0.76,
+});
+
+const makeBarIK = (side: -1 | 1, shoulderX: number, wristZ = 0.05): ForearmIKConfig => ({
   shoulderLocal: [side * shoulderX, -0.24, 0.16],
   upperLen: 0.28,
   foreLen: 0.24,
   poleDir: [side * 0.22, -0.78, -0.08],
   bendShift: 0.35,
-  wristOffset: [side * 0.005, 0.002, 0.026],
+  wristOffset: [side * 0.006, 0.002, wristZ],
   cuffOffsetZ: 0.066,
-  sleeveScale: 1,
+  sleeveScale: 0.74,
 });
 
 export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
@@ -542,29 +803,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'wheel',
-      gripWidth: 0.145,
+      gripWidth: 0.1372,
       rightHand: {
-        position: [0.145, 0.012, 0.008],
-        rotation: [0.12, -0.1, -1.18],
+        position: [0.1372, 0.0554, 0],
+        rotation: [0.05, 0, -1.1868],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.145, 0.012, 0.008],
-        rotation: [0.12, 0.1, 1.18],
+        position: [-0.1372, 0.0554, 0],
+        rotation: [0.05, 0, 1.1868],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0.12, -0.1, -1.18], [0.056, 0.022, 0.068]),
-      leftPalm: makePalm(1, 0, [0.12, 0.1, 1.18], [0.056, 0.022, 0.068]),
+      rightPalm: makePalm(1, 0, [0.05, 0, -1.1868], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 1.1868], [0.064, 0.02, 0.048]),
     },
     fingers: {
-      rightFingers: makeWheelFingers(1),
-      leftFingers: makeWheelFingers(-1),
+      rightFingers: makeParallelFistFingers(1, 0.0175, 0.148),
+      leftFingers: makeParallelFistFingers(-1, 0.0175, 0.148),
     },
     ik: {
-      left: makeWheelIK(-1, -0.36, -0.06, 0.27, 0.19),
-      right: makeWheelIK(1, -0.36, -0.06, 0.27, 0.19),
+      left: makeCarTaxiWheelIK(-1, 0.0105, 0.0115, 0.0455),
+      right: makeCarTaxiWheelIK(1, 0.0105, 0.0115, 0.0455),
     },
     anim: {
       steerMaxRad: 1.15,
@@ -584,29 +845,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'wheel',
-      gripWidth: 0.147,
+      gripWidth: 0.1391,
       rightHand: {
-        position: [0.147, 0.012, 0.008],
-        rotation: [0.12, -0.1, -1.18],
+        position: [0.1391, 0.0562, 0],
+        rotation: [0.05, 0, -1.1868],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.147, 0.012, 0.008],
-        rotation: [0.12, 0.1, 1.18],
+        position: [-0.1391, 0.0562, 0],
+        rotation: [0.05, 0, 1.1868],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0.12, -0.1, -1.18], [0.056, 0.022, 0.068]),
-      leftPalm: makePalm(1, 0, [0.12, 0.1, 1.18], [0.056, 0.022, 0.068]),
+      rightPalm: makePalm(1, 0, [0.05, 0, -1.1868], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 1.1868], [0.064, 0.02, 0.048]),
     },
     fingers: {
-      rightFingers: makeWheelFingers(1),
-      leftFingers: makeWheelFingers(-1),
+      rightFingers: makeParallelFistFingers(1, 0.017, 0.15),
+      leftFingers: makeParallelFistFingers(-1, 0.017, 0.15),
     },
     ik: {
-      left: makeWheelIK(-1, -0.36, -0.06, 0.27, 0.19),
-      right: makeWheelIK(1, -0.36, -0.06, 0.27, 0.19),
+      left: makeCarTaxiWheelIK(-1, 0.0096, 0.0115, 0.0452),
+      right: makeCarTaxiWheelIK(1, 0.0096, 0.0115, 0.0452),
     },
     anim: {
       steerMaxRad: 1.15,
@@ -626,29 +887,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'wheel',
-      gripWidth: 0.143,
+      gripWidth: 0.1354,
       rightHand: {
-        position: [0.143, 0.002, 0.004],
-        rotation: [0.12, -0.1, -1.18],
+        position: [0.1354, 0.0547, 0],
+        rotation: [0.05, 0, -1.1868],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.143, 0.002, 0.004],
-        rotation: [0.12, 0.1, 1.18],
+        position: [-0.1354, 0.0547, 0],
+        rotation: [0.05, 0, 1.1868],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0.12, -0.1, -1.18], [0.056, 0.022, 0.068]),
-      leftPalm: makePalm(1, 0, [0.12, 0.1, 1.18], [0.056, 0.022, 0.068]),
+      rightPalm: makePalm(1, 0, [0.05, 0, -1.1868], [0.062, 0.022, 0.052], [1, 1, 1.02]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 1.1868], [0.062, 0.022, 0.052], [1, 1, 1.02]),
     },
     fingers: {
-      rightFingers: makeWheelFingers(1),
-      leftFingers: makeWheelFingers(-1),
+      rightFingers: makeMarshrutkaMotoFistFingers(1),
+      leftFingers: makeMarshrutkaMotoFistFingers(-1),
     },
     ik: {
-      left: makeWheelIK(-1, -0.38, -0.07, 0.36, 0.23),
-      right: makeWheelIK(1, -0.38, -0.07, 0.36, 0.23),
+      left: makeMarshrutkaIK(-1),
+      right: makeMarshrutkaIK(1),
     },
     anim: {
       steerMaxRad: 1.35,
@@ -657,6 +918,48 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
       brakePullRad: 0.08,
       vibAmp: 0.0014,
       wristBreathAmp: 0.005,
+    },
+  },
+  bus: {
+    framing: {
+      cameraFovDeg: 62,
+      rootPos: [0, 0, 0],
+      rootRot: [0, 0, 0],
+      scale: 1,
+    },
+    grip: {
+      gripStyle: 'wheel',
+      gripWidth: 0.195,
+      rightHand: {
+        position: [0.195, 0.0633, 0],
+        rotation: [0.05, 0, -1.2566],
+        scaleMultiplier: 1,
+      },
+      leftHand: {
+        position: [-0.195, 0.0633, 0],
+        rotation: [0.05, 0, 1.2566],
+        scaleMultiplier: 1,
+      },
+    },
+    palms: {
+      rightPalm: makePalm(1, 0, [0.05, 0, -1.2566], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 1.2566], [0.064, 0.02, 0.048]),
+    },
+    fingers: {
+      rightFingers: makeParallelFistFingers(1, 0.0165, 0.205),
+      leftFingers: makeParallelFistFingers(-1, 0.0165, 0.205),
+    },
+    ik: {
+      left: makeBusIK(-1),
+      right: makeBusIK(1),
+    },
+    anim: {
+      steerMaxRad: 1.45,
+      leanRollScale: 0.022,
+      throttleTwistRad: 0.035,
+      brakePullRad: 0.075,
+      vibAmp: 0.0016,
+      wristBreathAmp: 0.004,
     },
   },
   quad: {
@@ -668,29 +971,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'bar',
-      gripWidth: 0.31,
+      gripWidth: 0.32,
       rightHand: {
-        position: [0.31, 0.038, 0.022],
-        rotation: [0, 0, 0],
+        position: [0.32, 0.025, 0.012],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.31, 0.038, 0.022],
-        rotation: [0, 0, 0],
+        position: [-0.32, 0.025, 0.012],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
-      leftPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
+      rightPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
     },
     fingers: {
-      rightFingers: makeBarFingers(1),
-      leftFingers: makeBarFingers(-1),
+      rightFingers: makeParallelFistFingers(1, 0.022, 0),
+      leftFingers: makeParallelFistFingers(-1, 0.022, 0),
     },
     ik: {
-      left: makeBarIK(-1, 0.22),
-      right: makeBarIK(1, 0.22),
+      left: makeBarIK(-1, 0.22, 0.0526),
+      right: makeBarIK(1, 0.22, 0.0526),
     },
     anim: {
       steerMaxRad: 0.38,
@@ -710,29 +1013,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'bar',
-      gripWidth: 0.275,
+      gripWidth: 0.28,
       rightHand: {
-        position: [0.275, 0.044, 0.02],
-        rotation: [0, 0, 0],
+        position: [0.28, 0.032, 0.012],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.275, 0.044, 0.02],
-        rotation: [0, 0, 0],
+        position: [-0.28, 0.032, 0.012],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
-      leftPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
+      rightPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
     },
     fingers: {
-      rightFingers: makeBarFingers(1),
-      leftFingers: makeBarFingers(-1),
+      rightFingers: makeParallelFistFingers(1, 0.02, 0),
+      leftFingers: makeParallelFistFingers(-1, 0.02, 0),
     },
     ik: {
-      left: makeBarIK(-1, 0.2),
-      right: makeBarIK(1, 0.2),
+      left: makeBarIK(-1, 0.2, 0.0506),
+      right: makeBarIK(1, 0.2, 0.0506),
     },
     anim: {
       steerMaxRad: 0.42,
@@ -752,29 +1055,29 @@ export const LAB_BASE_VEHICLES: Record<LabVehicleId, VehicleHandTuning> = {
     },
     grip: {
       gripStyle: 'bar',
-      gripWidth: 0.215,
+      gripWidth: 0.22,
       rightHand: {
-        position: [0.215, 0.034, 0.012],
-        rotation: [0, 0, 0],
+        position: [0.22, 0.02, 0],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
       leftHand: {
-        position: [-0.215, 0.034, 0.012],
-        rotation: [0, 0, 0],
+        position: [-0.22, 0.02, 0],
+        rotation: [0.05, 0, 0],
         scaleMultiplier: 1,
       },
     },
     palms: {
-      rightPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
-      leftPalm: makePalm(1, 0, [0, 0, 0], [0.064, 0.024, 0.072]),
+      rightPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
+      leftPalm: makePalm(1, 0, [0.05, 0, 0], [0.064, 0.02, 0.048]),
     },
     fingers: {
-      rightFingers: makeBarFingers(1),
-      leftFingers: makeBarFingers(-1),
+      rightFingers: makeParallelFistFingers(1, 0.019, 0),
+      leftFingers: makeParallelFistFingers(-1, 0.019, 0),
     },
     ik: {
-      left: makeBarIK(-1, 0.18),
-      right: makeBarIK(1, 0.18),
+      left: makeBarIK(-1, 0.18, 0.0496),
+      right: makeBarIK(1, 0.18, 0.0496),
     },
     anim: {
       steerMaxRad: 0.48,
@@ -1135,7 +1438,35 @@ export const validateAndMergeLabImport = (raw: unknown): RigLabStore => {
   const r = raw as Record<string, any>;
   for (const id of LAB_VEHICLE_ORDER) {
     if (r.vehicles?.[id]) {
-      base.vehicles[id] = mergeVehicleTuning(r.vehicles[id], id);
+      const candidate = mergeVehicleTuning(r.vehicles[id], id);
+      const isLegacyMarshrutka =
+        id === 'marshrutka' &&
+        ((approxEq(candidate.ik.left.upperLen, 0.28, 0.002) &&
+          approxEq(candidate.ik.left.foreLen, 0.25, 0.002)) ||
+          Math.abs(candidate.fingers.rightFingers.thumb.roll) > 1.5 ||
+          candidate.fingers.rightFingers.thumb.c1_MCP < -1.0 ||
+          (approxEq(candidate.grip.rightHand.position[1], 0.002, 0.002) &&
+            candidate.palms.rightPalm.palmPitchYawRoll[1] > 0) ||
+          (approxEq(candidate.grip.rightHand.position[1], 0.0451, 0.002) &&
+            approxEq(candidate.palms.rightPalm.curlBias, 0.04, 0.002)) ||
+          Math.abs(candidate.fingers.rightFingers.index.yaw) > 0.12 ||
+          (approxEq(candidate.ik.left.sleeveScale, 0.72, 0.005) &&
+            approxEq(candidate.fingers.rightFingers.pinky.thicknessScale, 1, 0.01)));
+      const isLegacyWheel =
+        isLegacyMarshrutka ||
+        ((id === 'car' || id === 'taxi' || id === 'bus') &&
+          (approxEq(candidate.ik.left.shoulderLocal[0], -0.16, 0.005) ||
+            candidate.palms.rightPalm.palmPitchYawRoll[1] !== 0 ||
+            candidate.fingers.rightFingers.thumb.c1_MCP < -1.0 ||
+            Math.abs(candidate.fingers.rightFingers.thumb.roll) > 1.5 ||
+            approxEq(candidate.ik.left.sleeveScale, 1, 0.01))) ||
+        ((id === 'quad' || id === 'moped' || id === 'escooter') &&
+          (approxEq(candidate.ik.left.sleeveScale, 1, 0.01) ||
+            approxEq(candidate.fingers.rightFingers.index.c1_MCP, 0.9, 0.02) &&
+              approxEq(candidate.fingers.rightFingers.index.c2_PIP_or_IP, 0.84, 0.02)));
+      if (!isLegacyWheel) {
+        base.vehicles[id] = candidate;
+      }
     }
   }
   if (r.character) {

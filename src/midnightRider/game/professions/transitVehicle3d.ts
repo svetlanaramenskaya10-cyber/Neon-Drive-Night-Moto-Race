@@ -32,7 +32,7 @@ export function createPlayerMarshrutkaRig(routeId: string): PlayerMarshrutkaRig 
     'gazelle_marshrutka',
     '#fef3c7',
     '#f59e0b',
-    true,
+    false,
     undefined,
     true,
     routeId

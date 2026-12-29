@@ -1369,14 +1369,15 @@ export function tickActivePizzaOrder(
   const weatherHeatMult =
     currentWeather === 'rain' ? 1.32 : currentWeather === 'wet' ? 1.15 : 1.0;
 
+  const safeDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.25, dt)) : 0;
   const absSpeed = Math.abs(currentSpeedKmh);
-  const nextDistanceM = (ao.distanceTraveledM || 0) + (absSpeed / 3.6) * dt;
-  const nextDrivingSec = (ao.drivingTimeSec || 0) + (absSpeed > 4 ? dt : 0);
+  const nextDistanceM = (ao.distanceTraveledM || 0) + (absSpeed / 3.6) * safeDt;
+  const nextDrivingSec = (ao.drivingTimeSec || 0) + (absSpeed > 4 ? safeDt : 0);
   const nextPeakSpeed = Math.max(ao.peakSpeedKmh || 0, Math.round(absSpeed));
 
-  const nextRemaining = Math.max(0, ao.remainingSec - dt);
+  const nextRemaining = Math.max(0, ao.remainingSec - safeDt);
   const heatDrop =
-    meta.heatDecayPerSec * weatherHeatMult * (1 - rankDef.heatRetentionBonus) * dt;
+    meta.heatDecayPerSec * weatherHeatMult * (1 - rankDef.heatRetentionBonus) * safeDt;
   const nextWarmth = Math.max(15, ao.warmthPct - heatDrop);
 
   if (nextRemaining <= 0) {

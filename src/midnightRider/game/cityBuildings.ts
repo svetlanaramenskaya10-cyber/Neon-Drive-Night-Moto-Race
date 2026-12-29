@@ -1955,6 +1955,17 @@ function applyVertexColor(geo: THREE.BufferGeometry, col: THREE.Color): THREE.Bu
   return nonIdx;
 }
 
+const CITY_COLOR_CACHE = new Map<string, THREE.Color>();
+function getCachedBuildingColor(hex: string | THREE.Color): THREE.Color {
+  if (hex instanceof THREE.Color) return hex;
+  let c = CITY_COLOR_CACHE.get(hex);
+  if (!c) {
+    c = new THREE.Color(hex);
+    CITY_COLOR_CACHE.set(hex, c);
+  }
+  return c;
+}
+
 function solidBox(
   cx: number,
   cy: number,
@@ -1965,7 +1976,7 @@ function solidBox(
   hex: string | THREE.Color,
   rotY = 0
 ): THREE.BufferGeometry {
-  const col = hex instanceof THREE.Color ? hex : new THREE.Color(hex);
+  const col = getCachedBuildingColor(hex);
   const g = applyVertexColor(new THREE.BoxGeometry(w, h, d), col);
   if (rotY !== 0) g.rotateY(rotY);
   g.translate(cx, cy, cz);
@@ -1985,7 +1996,7 @@ function solidCyl(
   rotZ = 0,
   rotY = 0
 ): THREE.BufferGeometry {
-  const col = hex instanceof THREE.Color ? hex : new THREE.Color(hex);
+  const col = getCachedBuildingColor(hex);
   const g = applyVertexColor(new THREE.CylinderGeometry(rTop, rBot, h, segs), col);
   if (rotX !== 0) g.rotateX(rotX);
   if (rotZ !== 0) g.rotateZ(rotZ);
@@ -2003,10 +2014,9 @@ function solidSphere(
   rz: number,
   hex: string | THREE.Color
 ): THREE.BufferGeometry {
-  const col = hex instanceof THREE.Color ? hex : new THREE.Color(hex);
-  const g = applyVertexColor(new THREE.SphereGeometry(1, 10, 8), col);
+  const col = getCachedBuildingColor(hex);
+  const g = applyVertexColor(new THREE.SphereGeometry(1, 8, 6), col);
   g.scale(rx, ry, rz);
-  g.computeVertexNormals();
   g.translate(cx, cy, cz);
   return g;
 }
@@ -5161,20 +5171,17 @@ export function buildSingleBuildingArchetype(
   }
 
   const solidGeo = track(mergeGeometries(sParts, false));
-  solidGeo.computeVertexNormals();
   for (const p of sParts) p.dispose();
 
   let windowGeo: THREE.BufferGeometry | null = null;
   if (wParts.length > 0) {
     windowGeo = track(mergeGeometries(wParts, false));
-    windowGeo.computeVertexNormals();
     for (const p of wParts) p.dispose();
   }
 
   let signGeo: THREE.BufferGeometry | null = null;
   if (pParts.length > 0) {
     signGeo = track(mergeGeometries(pParts, false));
-    signGeo.computeVertexNormals();
     for (const p of pParts) p.dispose();
   }
 
@@ -5187,14 +5194,12 @@ export function buildSingleBuildingArchetype(
   let asphaltGeo: THREE.BufferGeometry | null = null;
   if (asphParts.length > 0) {
     asphaltGeo = track(mergeGeometries(asphParts, false));
-    asphaltGeo.computeVertexNormals();
     for (const p of asphParts) p.dispose();
   }
 
   let graffitiGeo: THREE.BufferGeometry | null = null;
   if (gParts.length > 0) {
     graffitiGeo = track(mergeGeometries(gParts, false));
-    graffitiGeo.computeVertexNormals();
     for (const p of gParts) p.dispose();
   }
 

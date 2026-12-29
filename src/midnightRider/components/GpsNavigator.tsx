@@ -108,16 +108,22 @@ export const GpsNavigator: React.FC<GpsNavigatorProps> = ({
     if (!canvas) return;
     let rafId = 0;
     let disposed = false;
+    let lastDrawMs = 0;
 
-    const draw = () => {
+    const draw = (nowMs: number = 0) => {
       if (disposed) return;
+      if (lastDrawMs > 0 && nowMs - lastDrawMs < 42) {
+        rafId = requestAnimationFrame(draw);
+        return;
+      }
+      lastDrawMs = nowMs;
       const ctx = canvas.getContext('2d');
       if (!ctx) {
         rafId = requestAnimationFrame(draw);
         return;
       }
 
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
       const cssSize = canvas.clientWidth || 164;
       const pxSize = Math.round(cssSize * dpr);
       if (canvas.width !== pxSize || canvas.height !== pxSize) {

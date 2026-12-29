@@ -4,6 +4,7 @@ export interface PerfProfile {
   isMobile: boolean;
   isLowEnd: boolean;
   isSoftwareGl: boolean;
+  isIntegratedGpu: boolean;
   maxPixelRatio: number;
   enableBloom: boolean;
   enableShadows: boolean;
@@ -20,6 +21,14 @@ function isSoftwareRendererString(gpu: string): boolean {
   return /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(gpu);
 }
 
+function isIntegratedRendererString(gpu: string): boolean {
+  if (!gpu) return false;
+  if (/NVIDIA|RTX|GTX|GeForce|Radeon\s*RX|Radeon\s*Pro|Arc\s*A|Apple\s*M[2-9]|Apple\s*M1\s*(Pro|Max|Ultra)/i.test(gpu)) {
+    return false;
+  }
+  return /Intel|UHD|Iris|HD\s*Graphics|Radeon\(TM\)|Vega|Mali|Adreno|PowerVR|Apple\s*M1\b|Apple\s*GPU/i.test(gpu);
+}
+
 function detectMobileDevice(): boolean {
   if (typeof window === 'undefined' || typeof navigator === 'undefined') return false;
   const ua = navigator.userAgent || '';
@@ -29,7 +38,7 @@ function detectMobileDevice(): boolean {
   return (navigator.maxTouchPoints || 0) > 0 && window.innerWidth <= 1024;
 }
 
-function buildProfile(isSoftwareGl: boolean): PerfProfile {
+function buildProfile(isSoftwareGl: boolean, isIntegratedGpu = false): PerfProfile {
   const isMobile = detectMobileDevice();
   const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency || 8 : 8;
   const mem =
@@ -49,6 +58,7 @@ function buildProfile(isSoftwareGl: boolean): PerfProfile {
     isMobile,
     isLowEnd,
     isSoftwareGl,
+    isIntegratedGpu,
     maxPixelRatio,
     enableBloom: !isSoftwareGl,
     enableShadows: !isSoftwareGl && !isMobile,
@@ -70,18 +80,20 @@ export function syncPerfProfileFromGl(
 ): PerfProfile {
   if (softwareGlChecked && cachedProfile) return cachedProfile;
   let isSoftwareGl = false;
+  let isIntegratedGpu = false;
   if (gl) {
     try {
       const ext = gl.getExtension('WEBGL_debug_renderer_info');
       const param = ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER;
       const gpu = String(gl.getParameter(param) || '');
       isSoftwareGl = isSoftwareRendererString(gpu);
+      isIntegratedGpu = !isSoftwareGl && isIntegratedRendererString(gpu);
     } catch {
       isSoftwareGl = false;
     }
     softwareGlChecked = true;
   }
-  cachedProfile = buildProfile(isSoftwareGl);
+  cachedProfile = buildProfile(isSoftwareGl, isIntegratedGpu);
   return cachedProfile;
 }
 
@@ -105,6 +117,7 @@ export function createAdaptivePbrMaterial(
     delete clean.sheen;
     delete clean.sheenColor;
     delete clean.sheenRoughness;
+    delete clean.reflectivity;
     return new THREE.MeshStandardMaterial(stdParams);
   }
   return new THREE.MeshPhysicalMaterial(params);

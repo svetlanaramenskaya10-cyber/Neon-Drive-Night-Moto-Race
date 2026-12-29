@@ -1612,7 +1612,7 @@ function getServiceLiveryMaterial(type: ServiceLiveryType): THREE.Material {
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.userData.shared = true;
-      return new THREE.MeshPhysicalMaterial({
+      return createAdaptivePbrMaterial({
         map: tex,
         metalness: 0.3,
         roughness: 0.14,
@@ -1646,7 +1646,7 @@ function getServiceLiveryMaterial(type: ServiceLiveryType): THREE.Material {
 
       const tex = new THREE.CanvasTexture(canvas);
       tex.userData.shared = true;
-      return new THREE.MeshPhysicalMaterial({
+      return createAdaptivePbrMaterial({
         map: tex,
         metalness: 0.42,
         roughness: 0.14,
@@ -1992,7 +1992,7 @@ export function createCar3D(
       baseCol.multiplyScalar(0.70);
     }
     const sheenCol = baseCol.clone().lerp(new THREE.Color(0xffffff), 0.10);
-    return new THREE.MeshPhysicalMaterial({
+    return createAdaptivePbrMaterial({
       color: baseCol,
       roughnessMap: getMetallicFlakeRoughnessTexture(),
       metalness: isGoldChrome ? 0.78 : 0.48,
@@ -2009,7 +2009,7 @@ export function createCar3D(
   });
 
   const secondaryDarkMat = cachedMat('shared_secondary_dark_pbr_v4', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x090c15,
       metalness: 0.72,
       roughness: 0.22,
@@ -2021,7 +2021,7 @@ export function createCar3D(
 
   const carbonMat = cachedMat('shared_carbon_weave_pbr_v4', () => {
     const weaveTex = getCarbonWeaveTexture();
-    return new THREE.MeshPhysicalMaterial({
+    return createAdaptivePbrMaterial({
       color: 0xffffff,
       map: weaveTex,
       bumpMap: weaveTex,
@@ -2064,7 +2064,7 @@ export function createCar3D(
   );
 
   const engineRedPlenumMat = cachedMat('shared_ferrari_plenum_red', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xd91d2f,
       metalness: 0.52,
       roughness: 0.26,
@@ -2093,7 +2093,7 @@ export function createCar3D(
   );
 
   const redCaliperMat = cachedMat('shared_brembo_red', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xdc2626,
       metalness: 0.54,
       roughness: 0.24,
@@ -2107,7 +2107,7 @@ export function createCar3D(
     const vCol = new THREE.Color(vinylHex);
     const vLum = vCol.r * 0.299 + vCol.g * 0.587 + vCol.b * 0.114;
     if (vLum > 0.65) vCol.multiplyScalar(0.76);
-    return new THREE.MeshPhysicalMaterial({
+    return createAdaptivePbrMaterial({
       color: vCol,
       metalness: 0.52,
       roughness: 0.22,
@@ -2121,7 +2121,7 @@ export function createCar3D(
   // Crystal-clear reflective automotive safety glass so sculpted 3D drivers, passengers & cabin details read clearly!
   const glassMat = cachedMat(`glass_clear_occupants_v11_${tintHex}`, () => {
     const tintCol = new THREE.Color(tintHex).lerp(new THREE.Color(0x163858), 0.65);
-    return new THREE.MeshPhysicalMaterial({
+    return createAdaptivePbrMaterial({
       color: tintCol,
       metalness: 0.12,
       roughness: 0.08,
@@ -2139,7 +2139,7 @@ export function createCar3D(
 
   // Crystal-clear optical polycarbonate strictly for outer headlight lenses so projectors stay bright
   const headlightLensMat = cachedMat('shared_clear_hl_lens_v2', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xd8eaf8,
       metalness: 0.08,
       roughness: 0.06,
@@ -2212,7 +2212,7 @@ export function createCar3D(
     new THREE.MeshBasicMaterial({ color: 0xff1e27 })
   );
   const tlRubyGlassMat = cachedMat('shared_tl_ruby_glass', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x991b1b,
       emissive: new THREE.Color(0x7f1d1d),
       emissiveIntensity: 0.45,
@@ -2262,7 +2262,7 @@ export function createCar3D(
     })
   );
   const reverseLensIdleMat = cachedMat('shared_reverse_lens_idle_mat', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xe2e8f0,
       emissive: 0x334155,
       emissiveIntensity: 0.25,
@@ -3433,7 +3433,7 @@ export function createCar3D(
 
   // Crystal-Clear Tinted Polycarbonate Outer Lightbar Domes (lets you see internal LED diodes & chrome reflectors!)
   const polyDomeRedMat = cachedMat('shared_poly_dome_red', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xef4444,
       emissive: 0x7f1d1d,
       emissiveIntensity: 0.24,
@@ -3447,7 +3447,7 @@ export function createCar3D(
     })
   );
   const polyDomeBlueMat = cachedMat('shared_poly_dome_blue', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0x2563eb,
       emissive: 0x1e3a8a,
       emissiveIntensity: 0.24,
@@ -3461,7 +3461,7 @@ export function createCar3D(
     })
   );
   const polyDomeClearMat = cachedMat('shared_poly_dome_clear', () =>
-    new THREE.MeshPhysicalMaterial({
+    createAdaptivePbrMaterial({
       color: 0xdce4ee,
       metalness: 0.08,
       roughness: 0.08,
@@ -3710,7 +3710,7 @@ export function createCar3D(
 
     const lowerMat = isSchool
       ? cachedMat('shared_school_bus_yellow', () =>
-          new THREE.MeshPhysicalMaterial({
+          createAdaptivePbrMaterial({
             color: 0xebb815,
             metalness: 0.32,
             roughness: 0.24,
@@ -3721,7 +3721,7 @@ export function createCar3D(
         )
       : isTram
       ? cachedMat('shared_city_tram_crimson_lower', () =>
-          new THREE.MeshPhysicalMaterial({
+          createAdaptivePbrMaterial({
             color: 0xdc2626,
             metalness: 0.38,
             roughness: 0.22,
@@ -3734,7 +3734,7 @@ export function createCar3D(
     const upperMat = cachedMat(
       `shared_bus_upper_${isSchool ? 'sch' : isTram ? 'trm' : isTrolley ? 'trl' : 'bus'}`,
       () =>
-        new THREE.MeshPhysicalMaterial({
+        createAdaptivePbrMaterial({
           color: isSchool ? 0xebb815 : isTrolley || isTram ? 0xd2dbe6 : 0xc5cedb,
           metalness: 0.24,
           roughness: 0.32,
@@ -3744,7 +3744,7 @@ export function createCar3D(
         })
     );
     const tramGoldStripeMat = cachedMat('shared_tram_gold_belt', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xebb815,
         metalness: 0.38,
         roughness: 0.22,
@@ -3756,7 +3756,7 @@ export function createCar3D(
 
     // High-gloss see-through panoramic coach safety glass so lit cabin & seated passengers read clearly!
     const busGlassMat = cachedMat('shared_bus_panoramic_glass_v2', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0x0c1e35,
         emissive: 0x163854,
         emissiveIntensity: 0.10,
@@ -3788,7 +3788,7 @@ export function createCar3D(
       ? lowerMat
       : isTrolley
       ? cachedMat('shared_trolley_blue_lower', () =>
-          new THREE.MeshPhysicalMaterial({
+          createAdaptivePbrMaterial({
             color: 0x0284c7,
             metalness: 0.36,
             roughness: 0.22,
@@ -4190,7 +4190,7 @@ export function createCar3D(
     roofHeight = 2.95;
 
     const fireRedMat = cachedMat('shared_fire_red_pbr', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xdc2626,
         metalness: 0.46,
         roughness: 0.22,
@@ -4200,7 +4200,7 @@ export function createCar3D(
       })
     );
     const whiteStripeMat = cachedMat('shared_white_stripe', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xd4dde8,
         metalness: 0.22,
         roughness: 0.28,
@@ -4306,7 +4306,7 @@ export function createCar3D(
     roofHeight = 2.42;
 
     const ambWhiteMat = cachedMat('shared_amb_white_pbr', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xd4dde8,
         metalness: 0.24,
         roughness: 0.24,
@@ -4316,7 +4316,7 @@ export function createCar3D(
       })
     );
     const ambRedMat = cachedMat('shared_amb_red_std', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xef4444,
         metalness: 0.4,
         roughness: 0.16,
@@ -4399,7 +4399,7 @@ export function createCar3D(
     roofHeight = 2.42;
 
     const gazelleGlassMat = cachedMat('shared_bus_panoramic_glass_v2', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0x0c1e35,
         emissive: 0x163854,
         emissiveIntensity: 0.10,
@@ -4422,7 +4422,7 @@ export function createCar3D(
       })
     );
     const shuttleStripeMat = cachedMat('shared_gazelle_amber_stripe', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xf59e0b,
         metalness: 0.32,
         roughness: 0.18,
@@ -4430,7 +4430,7 @@ export function createCar3D(
       })
     );
     const whiteCapMat = cachedMat('shared_gazelle_high_roof_v2', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xd4dce6,
         metalness: 0.10,
         roughness: 0.44,
@@ -4574,7 +4574,7 @@ export function createCar3D(
     const limoBodyMat = cachedMat(
       isWedding ? 'shared_wedding_limo_pearl_white' : 'shared_mayor_limo_obsidian_black',
       () =>
-        new THREE.MeshPhysicalMaterial({
+        createAdaptivePbrMaterial({
           color: isWedding ? 0xd4dde8 : 0x070a12,
           metalness: isWedding ? 0.22 : 0.56,
           roughness: isWedding ? 0.22 : 0.16,
@@ -4584,7 +4584,7 @@ export function createCar3D(
         })
     );
     const limoGoldMat = cachedMat('shared_wedding_gold_24k', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xfacc15,
         emissive: 0x422006,
         emissiveIntensity: 0.18,
@@ -4594,7 +4594,7 @@ export function createCar3D(
       })
     );
     const rosePinkMat = cachedMat('shared_wedding_rose_pink', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xf43f5e,
         emissive: 0x4c0519,
         emissiveIntensity: 0.18,
@@ -4603,7 +4603,7 @@ export function createCar3D(
       })
     );
     const ribbonSilkMat = cachedMat('shared_wedding_satin_ribbon', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xfda4af,
         emissive: 0x3f0d1c,
         emissiveIntensity: 0.14,
@@ -5090,7 +5090,7 @@ export function createCar3D(
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(7, 7);
-      return new THREE.MeshPhysicalMaterial({
+      return createAdaptivePbrMaterial({
         map: tex,
         color: 0xcbd5e1,
         metalness: 0.14,
@@ -5135,7 +5135,7 @@ export function createCar3D(
       tex.wrapS = THREE.RepeatWrapping;
       tex.wrapT = THREE.RepeatWrapping;
       tex.repeat.set(6, 6);
-      return new THREE.MeshPhysicalMaterial({
+      return createAdaptivePbrMaterial({
         map: tex,
         color: 0x2e394d,
         metalness: 0.56,
@@ -5146,7 +5146,7 @@ export function createCar3D(
     });
 
     const riderCrimsonMat = cachedMat('shared_moto_rider_crimson_v4', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xe11d48,
         emissive: 0x2b040d,
         emissiveIntensity: 0.18,
@@ -5157,7 +5157,7 @@ export function createCar3D(
       })
     );
     const riderWhitePipingMat = cachedMat('shared_moto_rider_white_piping_v4', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xf8fafc,
         emissive: 0x1e293b,
         emissiveIntensity: 0.16,
@@ -5174,7 +5174,7 @@ export function createCar3D(
       })
     );
     const riderGloveMat = cachedMat('shared_moto_rider_black_glove_v4', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0x0b0e16,
         metalness: 0.2,
         roughness: 0.35,
@@ -5182,7 +5182,7 @@ export function createCar3D(
       })
     );
     const riderHelmetObsidianMat = cachedMat('shared_moto_rider_obsidian_helmet_v4', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0x0d121c,
         metalness: 0.58,
         roughness: 0.14,
@@ -6239,7 +6239,7 @@ export function createCar3D(
 
     // 2. Upright Articulated Off-Road / Street ATV Quad Rider with Helmet & Goggles!
     const quadSuitMat = cachedMat('shared_atv_rider_jacket', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0x1e293b,
         metalness: 0.16,
         roughness: 0.48,
@@ -6247,7 +6247,7 @@ export function createCar3D(
       })
     );
     const quadAccentMat = cachedMat('shared_atv_rider_accent', () =>
-      new THREE.MeshPhysicalMaterial({
+      createAdaptivePbrMaterial({
         color: 0xf97316,
         metalness: 0.24,
         roughness: 0.32,
@@ -6635,7 +6635,7 @@ export function createCar3D(
     // 3D POLICE INTERCEPTOR PACKAGE (Ментовская машина NFS Most Wanted / Carbon!)
     if (isPoliceUnit) {
       const policeWhiteMat = cachedMat('shared_police_white_pbr', () =>
-        new THREE.MeshPhysicalMaterial({
+        createAdaptivePbrMaterial({
           color: 0xf8fafc,
           metalness: 0.35,
           roughness: 0.12,

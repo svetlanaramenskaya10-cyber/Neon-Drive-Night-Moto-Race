@@ -22,8 +22,19 @@ function mulberry32(seed: number): () => number {
   };
 }
 
+const COLOR_CACHE = new Map<string, THREE.Color>();
+function getCachedColor(hex: string | THREE.Color): THREE.Color {
+  if (hex instanceof THREE.Color) return hex;
+  let c = COLOR_CACHE.get(hex);
+  if (!c) {
+    c = new THREE.Color(hex);
+    COLOR_CACHE.set(hex, c);
+  }
+  return c;
+}
+
 function applyColor(geo: THREE.BufferGeometry, hex: string | THREE.Color): THREE.BufferGeometry {
-  const col = hex instanceof THREE.Color ? hex : new THREE.Color(hex);
+  const col = getCachedColor(hex);
   const nonIdx = geo.index ? geo.toNonIndexed() : geo;
   const pos = nonIdx.attributes.position;
   const arr = new Float32Array(pos.count * 3);
@@ -34,6 +45,207 @@ function applyColor(geo: THREE.BufferGeometry, hex: string | THREE.Color): THREE
   }
   nonIdx.setAttribute('color', new THREE.BufferAttribute(arr, 3));
   return nonIdx;
+}
+
+interface UnitTemplate {
+  pos: Float32Array;
+  norm: Float32Array;
+  count: number;
+}
+
+function extractUnitTemplate(indexedOrRaw: THREE.BufferGeometry): UnitTemplate {
+  const g = indexedOrRaw.index ? indexedOrRaw.toNonIndexed() : indexedOrRaw;
+  if (!g.attributes.normal) g.computeVertexNormals();
+  const posAttr = g.attributes.position;
+  const normAttr = g.attributes.normal;
+  const pos = new Float32Array(posAttr.array as Float32Array);
+  const norm = new Float32Array(normAttr.array as Float32Array);
+  const count = posAttr.count;
+  if (g !== indexedOrRaw) g.dispose();
+  indexedOrRaw.dispose();
+  return { pos, norm, count };
+}
+
+const UNIT_BOX_TPL = extractUnitTemplate(new THREE.BoxGeometry(1, 1, 1));
+const UNIT_ICO_TPL = extractUnitTemplate(new THREE.IcosahedronGeometry(1, 0));
+const UNIT_OCT_TPL = extractUnitTemplate(new THREE.OctahedronGeometry(1, 0));
+const UNIT_CYL_CACHE = new Map<number, UnitTemplate>();
+function getUnitCylTpl(segs: number): UnitTemplate {
+  let tpl = UNIT_CYL_CACHE.get(segs);
+  if (!tpl) {
+    tpl = extractUnitTemplate(new THREE.CylinderGeometry(1, 1, 1, segs));
+    UNIT_CYL_CACHE.set(segs, tpl);
+  }
+  return tpl;
+}
+
+interface FastPartDesc {
+  __fast: true;
+  tpl: UnitTemplate;
+  cx: number;
+  cy: number;
+  cz: number;
+  sx: number;
+  sy: number;
+  sz: number;
+  rTop: number;
+  rBot: number;
+  isCyl: boolean;
+  rotX: number;
+  rotZ: number;
+  rotY: number;
+  r: number;
+  g: number;
+  b: number;
+}
+
+let fastPartMode = false;
+
+function mergeFastParts(parts: Array<THREE.BufferGeometry | FastPartDesc>): THREE.BufferGeometry {
+  let totalVerts = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const p = parts[i] as FastPartDesc;
+    totalVerts += p.__fast ? p.tpl.count : (parts[i] as THREE.BufferGeometry).attributes.position.count;
+  }
+  const posOut = new Float32Array(totalVerts * 3);
+  const normOut = new Float32Array(totalVerts * 3);
+  const colOut = new Float32Array(totalVerts * 3);
+
+  let writeIdx = 0;
+  for (let i = 0; i < parts.length; i++) {
+    const raw = parts[i];
+    if ((raw as FastPartDesc).__fast) {
+      const p = raw as FastPartDesc;
+      const tpl = p.tpl;
+      const srcP = tpl.pos;
+      const srcN = tpl.norm;
+      const count = tpl.count;
+
+      const hasX = p.rotX !== 0;
+      const hasZ = p.rotZ !== 0;
+      const hasY = p.rotY !== 0;
+      const cxr = hasX ? Math.cos(p.rotX) : 1;
+      const sxr = hasX ? Math.sin(p.rotX) : 0;
+      const czr = hasZ ? Math.cos(p.rotZ) : 1;
+      const szr = hasZ ? Math.sin(p.rotZ) : 0;
+      const cyr = hasY ? Math.cos(p.rotY) : 1;
+      const syr = hasY ? Math.sin(p.rotY) : 0;
+
+      const tx = p.cx;
+      const ty = p.cy;
+      const tz = p.cz;
+      const sx = p.sx;
+      const sy = p.sy;
+      const sz = p.sz;
+      const rTop = p.rTop;
+      const rBot = p.rBot;
+      const isCyl = p.isCyl;
+      const invSx = sx !== 0 ? 1 / sx : 1;
+      const invSy = sy !== 0 ? 1 / sy : 1;
+      const invSz = sz !== 0 ? 1 / sz : 1;
+      const slopeNy = isCyl ? (rBot - rTop) / (Math.hypot(sy, rBot - rTop) || 1) : 0;
+      const slopeNr = isCyl ? sy / (Math.hypot(sy, rBot - rTop) || 1) : 1;
+      const cr = p.r;
+      const cg = p.g;
+      const cb = p.b;
+
+      for (let v = 0; v < count; v++) {
+        const s3 = v * 3;
+        let x = srcP[s3];
+        let y = srcP[s3 + 1];
+        let z = srcP[s3 + 2];
+        let nx = srcN[s3];
+        let ny = srcN[s3 + 1];
+        let nz = srcN[s3 + 2];
+
+        if (isCyl) {
+          const rad = y > 0 ? rTop : rBot;
+          x *= rad;
+          y *= sy;
+          z *= rad;
+          if (Math.abs(ny) < 0.5) {
+            nx *= slopeNr;
+            nz *= slopeNr;
+            ny = slopeNy;
+          }
+        } else {
+          x *= sx;
+          y *= sy;
+          z *= sz;
+          nx *= invSx;
+          ny *= invSy;
+          nz *= invSz;
+          const nLen = Math.hypot(nx, ny, nz);
+          if (nLen > 1e-6) {
+            const inv = 1 / nLen;
+            nx *= inv;
+            ny *= inv;
+            nz *= inv;
+          }
+        }
+
+        if (hasX) {
+          const y1 = y * cxr - z * sxr;
+          const z1 = y * sxr + z * cxr;
+          y = y1;
+          z = z1;
+          const ny1 = ny * cxr - nz * sxr;
+          const nz1 = ny * sxr + nz * cxr;
+          ny = ny1;
+          nz = nz1;
+        }
+        if (hasZ) {
+          const x1 = x * czr - y * szr;
+          const y1 = x * szr + y * czr;
+          x = x1;
+          y = y1;
+          const nx1 = nx * czr - ny * szr;
+          const ny1 = nx * szr + ny * czr;
+          nx = nx1;
+          ny = ny1;
+        }
+        if (hasY) {
+          const x1 = x * cyr + z * syr;
+          const z1 = -x * syr + z * cyr;
+          x = x1;
+          z = z1;
+          const nx1 = nx * cyr + nz * syr;
+          const nz1 = -nx * syr + nz * cyr;
+          nx = nx1;
+          nz = nz1;
+        }
+
+        const o3 = writeIdx * 3;
+        posOut[o3] = x + tx;
+        posOut[o3 + 1] = y + ty;
+        posOut[o3 + 2] = z + tz;
+        normOut[o3] = nx;
+        normOut[o3 + 1] = ny;
+        normOut[o3 + 2] = nz;
+        colOut[o3] = cr;
+        colOut[o3 + 1] = cg;
+        colOut[o3 + 2] = cb;
+        writeIdx++;
+      }
+    } else {
+      const g = raw as THREE.BufferGeometry;
+      const gPos = g.attributes.position.array as Float32Array;
+      const gNorm = g.attributes.normal.array as Float32Array;
+      const gCol = g.attributes.color.array as Float32Array;
+      const off = writeIdx * 3;
+      posOut.set(gPos, off);
+      normOut.set(gNorm, off);
+      colOut.set(gCol, off);
+      writeIdx += g.attributes.position.count;
+      g.dispose();
+    }
+  }
+
+  const out = new THREE.BufferGeometry();
+  out.setAttribute('position', new THREE.BufferAttribute(posOut, 3));
+  out.setAttribute('normal', new THREE.BufferAttribute(normOut, 3));
+  out.setAttribute('color', new THREE.BufferAttribute(colOut, 3));
+  return out;
 }
 
 function partBox(
@@ -48,6 +260,19 @@ function partBox(
   rotX = 0,
   rotZ = 0
 ): THREE.BufferGeometry {
+  if (fastPartMode) {
+    const c = getCachedColor(col);
+    const desc: FastPartDesc = {
+      __fast: true,
+      tpl: UNIT_BOX_TPL,
+      cx, cy, cz,
+      sx: w, sy: h, sz: d,
+      rTop: 1, rBot: 1, isCyl: false,
+      rotX, rotZ, rotY,
+      r: c.r, g: c.g, b: c.b,
+    };
+    return desc as unknown as THREE.BufferGeometry;
+  }
   const g = applyColor(new THREE.BoxGeometry(w, h, d), col);
   if (rotX !== 0) g.rotateX(rotX);
   if (rotZ !== 0) g.rotateZ(rotZ);
@@ -69,13 +294,30 @@ function partCyl(
   rotZ = 0,
   rotY = 0
 ): THREE.BufferGeometry {
-  const g = applyColor(new THREE.CylinderGeometry(rTop, rBot, h, segs), col);
+  const effSegs = segs <= 6 ? segs : segs >= 14 ? 10 : Math.max(6, Math.round(segs * 0.7));
+  if (fastPartMode) {
+    const c = getCachedColor(col);
+    const desc: FastPartDesc = {
+      __fast: true,
+      tpl: getUnitCylTpl(effSegs),
+      cx, cy, cz,
+      sx: 1, sy: h, sz: 1,
+      rTop, rBot, isCyl: true,
+      rotX, rotZ, rotY,
+      r: c.r, g: c.g, b: c.b,
+    };
+    return desc as unknown as THREE.BufferGeometry;
+  }
+  const g = applyColor(new THREE.CylinderGeometry(rTop, rBot, h, effSegs), col);
   if (rotX !== 0) g.rotateX(rotX);
   if (rotZ !== 0) g.rotateZ(rotZ);
   if (rotY !== 0) g.rotateY(rotY);
   g.translate(cx, cy, cz);
   return g;
 }
+
+const BASE_CROWN_ICO = new THREE.IcosahedronGeometry(1, 0);
+const BASE_FLOWER_OCT = new THREE.OctahedronGeometry(1, 0);
 
 function partCrownSphere(
   cx: number,
@@ -86,7 +328,49 @@ function partCrownSphere(
   rz: number,
   col: string | THREE.Color
 ): THREE.BufferGeometry {
-  const s = new THREE.IcosahedronGeometry(1, 1);
+  if (fastPartMode) {
+    const c = getCachedColor(col);
+    const desc: FastPartDesc = {
+      __fast: true,
+      tpl: UNIT_ICO_TPL,
+      cx, cy, cz,
+      sx: rx, sy: ry, sz: rz,
+      rTop: 1, rBot: 1, isCyl: false,
+      rotX: 0, rotZ: 0, rotY: 0,
+      r: c.r, g: c.g, b: c.b,
+    };
+    return desc as unknown as THREE.BufferGeometry;
+  }
+  const s = BASE_CROWN_ICO.clone();
+  s.scale(rx, ry, rz);
+  const g = applyColor(s, col);
+  g.translate(cx, cy, cz);
+  return g;
+}
+
+function partFlowerPuff(
+  cx: number,
+  cy: number,
+  cz: number,
+  rx: number,
+  ry: number,
+  rz: number,
+  col: string | THREE.Color
+): THREE.BufferGeometry {
+  if (fastPartMode) {
+    const c = getCachedColor(col);
+    const desc: FastPartDesc = {
+      __fast: true,
+      tpl: UNIT_OCT_TPL,
+      cx, cy, cz,
+      sx: rx, sy: ry, sz: rz,
+      rTop: 1, rBot: 1, isCyl: false,
+      rotX: 0, rotZ: 0, rotY: 0,
+      r: c.r, g: c.g, b: c.b,
+    };
+    return desc as unknown as THREE.BufferGeometry;
+  }
+  const s = BASE_FLOWER_OCT.clone();
   s.scale(rx, ry, rz);
   const g = applyColor(s, col);
   g.translate(cx, cy, cz);
@@ -1846,7 +2130,7 @@ function appendTreePit(sParts: THREE.BufferGeometry[], x: number, z: number, pit
   const w = 2.15 * pitScale;
   sParts.push(partBox(x, 0.08, z, w, 0.16, w, '#475569'));
   sParts.push(partBox(x, 0.135, z, w * 0.8, 0.09, w * 0.8, '#261a13'));
-  sParts.push(partCyl(x, 0.185, z, 0.48 * pitScale, 0.56 * pitScale, 0.04, 8, '#334155'));
+  sParts.push(partCyl(x, 0.185, z, 0.48 * pitScale, 0.56 * pitScale, 0.04, 6, '#334155'));
 }
 
 export function appendTree3D(
@@ -1907,18 +2191,13 @@ export function appendTree3D(
 
       const oakShades = ['#14532d', '#166534', '#1b6b3a', '#114224', '#1f7a44', '#185c32'];
       const domes: Array<[number, number, number, number, number]> = [
-        [0, h * 1.14, 0, 2.75, 1.85],
-        [-1.75, h * 0.94, 0.95, 1.95, 1.38],
-        [1.82, h * 0.96, -0.88, 2.02, 1.42],
-        [0.98, h * 0.93, 1.65, 1.88, 1.34],
-        [-1.08, h * 0.97, -1.62, 1.92, 1.36],
-        [-2.05, h * 1.02, -0.35, 1.65, 1.22],
-        [2.02, h * 1.04, 0.48, 1.68, 1.24],
-        [-0.85, h * 1.36, 0.68, 1.88, 1.35],
-        [0.92, h * 1.38, -0.62, 1.84, 1.32],
-        [-0.35, h * 1.42, -0.85, 1.62, 1.2],
-        [0.42, h * 1.4, 0.88, 1.64, 1.22],
-        [0.04, h * 1.6, 0.02, 1.55, 1.15],
+        [0, h * 1.14, 0, 2.85, 1.9],
+        [-1.85, h * 0.96, 0.95, 2.05, 1.42],
+        [1.92, h * 0.98, -0.88, 2.08, 1.45],
+        [0.98, h * 0.94, 1.72, 1.95, 1.38],
+        [-1.08, h * 0.98, -1.68, 1.98, 1.4],
+        [0.05, h * 1.44, 0.04, 2.0, 1.42],
+        [0.04, h * 1.62, 0.02, 1.55, 1.12],
       ];
       for (let i = 0; i < domes.length; i++) {
         const [ox, py, oz, rxz, ry] = domes[i];
@@ -1969,16 +2248,13 @@ export function appendTree3D(
         ? ['#1e7a3f', '#27924d', '#186333', '#4d7c0f', '#349e5a', '#65a30d']
         : ['#1b6b3a', '#248248', '#15542e', '#2f9656', '#217541', '#38a169'];
       const puffs: Array<[number, number, number, number, number]> = [
-        [0, h * 1.14, 0, 2.32, 1.82],
-        [-1.32, h * 0.98, 0.82, 1.72, 1.4],
-        [1.36, h * 1.0, -0.78, 1.76, 1.42],
-        [0.82, h * 0.97, 1.24, 1.64, 1.34],
-        [-0.92, h * 1.02, -1.18, 1.66, 1.36],
-        [-0.62, h * 1.38, 0.48, 1.68, 1.34],
-        [0.68, h * 1.4, -0.4, 1.62, 1.3],
-        [-0.22, h * 1.44, -0.62, 1.45, 1.2],
-        [0.28, h * 1.46, 0.62, 1.42, 1.18],
-        [0.02, h * 1.62, 0.02, 1.36, 1.14],
+        [0, h * 1.16, 0, 2.55, 1.96],
+        [-1.38, h * 0.98, 0.85, 1.85, 1.48],
+        [1.42, h * 1.0, -0.82, 1.88, 1.5],
+        [0.85, h * 0.97, 1.28, 1.78, 1.42],
+        [-0.95, h * 1.02, -1.22, 1.8, 1.44],
+        [0.02, h * 1.42, 0.04, 1.88, 1.4],
+        [0.02, h * 1.62, 0.02, 1.48, 1.18],
       ];
       for (let i = 0; i < puffs.length; i++) {
         const [ox, py, oz, rxz, ry] = puffs[i];
@@ -2066,14 +2342,12 @@ export function appendTree3D(
         }
 
         const birchClouds: Array<[number, number, number, number, number]> = [
-          [0, sh * 1.02, 0, 1.55, 1.65],
-          [-1.05, sh * 0.82, 0.55, 1.12, 1.38],
-          [1.08, sh * 0.85, -0.52, 1.15, 1.4],
-          [0.52, sh * 0.78, 1.02, 1.05, 1.32],
-          [-0.58, sh * 0.8, -0.98, 1.08, 1.34],
-          [-0.45, sh * 1.24, 0.32, 1.18, 1.25],
-          [0.48, sh * 1.26, -0.28, 1.14, 1.22],
-          [0, sh * 1.42, 0, 0.95, 1.08],
+          [0, sh * 1.02, 0, 1.68, 1.75],
+          [-1.08, sh * 0.82, 0.58, 1.26, 1.48],
+          [1.1, sh * 0.85, -0.55, 1.28, 1.5],
+          [0.48, sh * 0.78, 1.05, 1.2, 1.42],
+          [-0.55, sh * 0.8, -1.0, 1.22, 1.44],
+          [0, sh * 1.34, 0, 1.22, 1.28],
         ];
         for (let c = 0; c < birchClouds.length; c++) {
           const [ox, cy, oz, rxz, ry] = birchClouds[c];
@@ -2162,8 +2436,8 @@ export function appendTree3D(
         const [cyF, rT, rB, hF, col] = boughs[tierIdx];
         sParts.push(partCyl(x, h * cyF, z, rT * scale, rB * scale, h * hF, 9, col, 0, 0, yawOffset + tierIdx * 0.35));
         if (tierIdx < 3) {
-          for (let lobe = 0; lobe < 5; lobe++) {
-            const la = yawOffset + tierIdx * 0.42 + (lobe / 5) * Math.PI * 2;
+          for (let lobe = 0; lobe < 3; lobe++) {
+            const la = yawOffset + tierIdx * 0.42 + (lobe / 3) * Math.PI * 2;
             const lr = (rB - 0.35) * scale;
             sParts.push(
               partCrownSphere(
@@ -2225,27 +2499,27 @@ function appendMultiTierFlowerbed(
   const colB = FLOWER_COLORS[(Math.floor(rng() * FLOWER_COLORS.length) + 2) % FLOWER_COLORS.length];
   const colC = FLOWER_COLORS[(Math.floor(rng() * FLOWER_COLORS.length) + 4) % FLOWER_COLORS.length];
 
-  const outerCount = Math.max(4, Math.floor(len / 1.15));
+  const outerCount = Math.max(3, Math.floor(len / 1.45));
   for (let i = 0; i < outerCount; i++) {
     const u = ((i + 0.5) / outerCount - 0.5) * (len - 0.85);
     for (const side of [-1, 1]) {
       const v = side * (wid * 0.34);
       const wx = x + u * cosR + v * sinR;
       const wz = z - u * sinR + v * cosR;
-      sParts.push(partCrownSphere(wx, 0.72, wz, 0.44, 0.3, 0.44, '#1e7a3f'));
+      sParts.push(partFlowerPuff(wx, 0.72, wz, 0.48, 0.32, 0.48, '#1e7a3f'));
       sParts.push(
-        partCrownSphere(wx, 0.9, wz, 0.32, 0.24, 0.32, (i + (side > 0 ? 1 : 0)) % 2 === 0 ? colA : colB)
+        partFlowerPuff(wx, 0.9, wz, 0.35, 0.26, 0.35, (i + (side > 0 ? 1 : 0)) % 2 === 0 ? colA : colB)
       );
     }
   }
 
-  const innerCount = Math.max(2, Math.floor(t2Len / 1.25));
+  const innerCount = Math.max(2, Math.floor(t2Len / 1.45));
   for (let i = 0; i < innerCount; i++) {
     const u = innerCount === 1 ? 0 : ((i + 0.5) / innerCount - 0.5) * (t2Len - 0.75);
     const wx = x + u * cosR;
     const wz = z - u * sinR;
-    sParts.push(partCrownSphere(wx, 1.14, wz, 0.52, 0.42, 0.52, '#15803d'));
-    sParts.push(partCrownSphere(wx, 1.4, wz, 0.4, 0.3, 0.4, i % 2 === 0 ? colC : colA));
+    sParts.push(partFlowerPuff(wx, 1.14, wz, 0.56, 0.42, 0.56, '#15803d'));
+    sParts.push(partFlowerPuff(wx, 1.4, wz, 0.42, 0.32, 0.42, i % 2 === 0 ? colC : colA));
   }
 
   const warmGlow = new THREE.Color('#f0d498').multiplyScalar(1.04);
@@ -4311,6 +4585,9 @@ export function buildSingleBlockLandscapeTemplate(
   const rng = mulberry32(307 + safeIdx * 89);
   const sParts: THREE.BufferGeometry[] = [];
   const lParts: THREE.BufferGeometry[] = [];
+  const prevFast = fastPartMode;
+  fastPartMode = true;
+  try {
 
   const primarySpecies = allSpecies[safeIdx % allSpecies.length];
   const secondarySpecies = allSpecies[(safeIdx + 1) % allSpecies.length];
@@ -4507,14 +4784,13 @@ export function buildSingleBlockLandscapeTemplate(
       appendTrimmedHedge(sParts, ep, 14.2, 4.2, 0.85, 0);
     }
 
-  const solidGeo = track(mergeGeometries(sParts, false));
-  solidGeo.computeVertexNormals();
-  for (const p of sParts) p.dispose();
-
-  const lightGeo = track(mergeGeometries(lParts, false));
-  for (const p of lParts) p.dispose();
+  const solidGeo = track(mergeFastParts(sParts));
+  const lightGeo = track(mergeFastParts(lParts));
 
   return { solidGeo, lightGeo };
+  } finally {
+    fastPartMode = prevFast;
+  }
 }
 
 export function buildBlockLandscapeTemplates(
