@@ -5628,7 +5628,14 @@ export function buildUrbanLifeRig(
     passengerGroup: THREE.Group;
     passengers: WaitingPassenger[];
     zoneInfo: BusStopZoneInfo;
+    ensurePassengers?: () => void;
   }
+
+  const pendingPassengerInits: Array<() => void> = [];
+  const enqueuePassengerInit = (fn?: () => void) => {
+    if (!fn) return;
+    if (!pendingPassengerInits.includes(fn)) pendingPassengerInits.push(fn);
+  };
 
   const applyWaitingPassengerSitOrStandPose = (
     pax: WaitingPassenger,
@@ -6019,12 +6026,19 @@ export function buildUrbanLifeRig(
     }
 
     const passengerGroup = new THREE.Group();
-    const passengers = createDiverseWaitingPassengers(
-      passengerGroup,
-      seedIdx,
-      isTramStop,
-      isMarshrutkaStop
-    );
+    const passengers: WaitingPassenger[] = [];
+    let passengersBuilt = false;
+    const ensurePassengers = () => {
+      if (passengersBuilt) return;
+      passengersBuilt = true;
+      const built = createDiverseWaitingPassengers(
+        passengerGroup,
+        seedIdx,
+        isTramStop,
+        isMarshrutkaStop
+      );
+      for (let i = 0; i < built.length; i++) passengers.push(built[i]);
+    };
 
     root.add(passengerGroup);
     highwayGroup.add(root);
@@ -6046,7 +6060,7 @@ export function buildUrbanLifeRig(
       busStopZones.push(zoneInfo);
     }
 
-    return { root, passengerGroup, passengers, zoneInfo };
+    return { root, passengerGroup, passengers, zoneInfo, ensurePassengers };
   };
 
   // Pooled Sidewalk Marshrutka Stage (bench + waiting diverse passengers + alighting pool)
@@ -6088,12 +6102,19 @@ export function buildUrbanLifeRig(
   );
   marshStageLampHead.position.set(0.08, 3.48, -1.75);
   const marshStagePassengerGroup = new THREE.Group();
-  const marshStagePassengers = createDiverseWaitingPassengers(
-    marshStagePassengerGroup,
-    907,
-    false,
-    true
-  );
+  const marshStagePassengers: WaitingPassenger[] = [];
+  let marshStagePassengersBuilt = false;
+  const ensureMarshStagePassengers = () => {
+    if (marshStagePassengersBuilt) return;
+    marshStagePassengersBuilt = true;
+    const built = createDiverseWaitingPassengers(
+      marshStagePassengerGroup,
+      907,
+      false,
+      true
+    );
+    for (let i = 0; i < built.length; i++) marshStagePassengers.push(built[i]);
+  };
   marshStageGroup.add(
     marshStageBench,
     marshStageLegA,
@@ -6139,32 +6160,39 @@ export function buildUrbanLifeRig(
     { kind: 'student', seed: 863, leftProp: 'none', rightProp: 'phone', hasBackpack: true, walkSpeedMps: 1.62 },
     { kind: 'male', seed: 877, leftProp: 'grocery_bag', rightProp: 'none', walkSpeedMps: 1.32 },
   ];
-  const alightActors: AlightActorState[] = alightSpecs.map((sp) => {
-    const fig = createDetailedCharacter({
-      kind: sp.kind,
-      seed: sp.seed,
-      leftProp: sp.leftProp,
-      rightProp: sp.rightProp,
-      hasBackpack: sp.hasBackpack,
-      seated: false,
-    });
-    fig.group.visible = false;
-    highwayGroup.add(fig.group);
-    return {
-      fig,
-      active: false,
-      done: true,
-      delaySec: 0,
-      lingerSec: 0,
-      worldX: 0,
-      worldZ: 0,
-      targetX: 0,
-      targetZ: 0,
-      yaw: 0,
-      walkSpeedMps: sp.walkSpeedMps,
-      stridePhase: 0,
-    };
-  });
+  const alightActors: AlightActorState[] = [];
+  let alightActorsBuilt = false;
+  const ensureAlightActors = () => {
+    if (alightActorsBuilt) return;
+    alightActorsBuilt = true;
+    for (let i = 0; i < alightSpecs.length; i++) {
+      const sp = alightSpecs[i];
+      const fig = createDetailedCharacter({
+        kind: sp.kind,
+        seed: sp.seed,
+        leftProp: sp.leftProp,
+        rightProp: sp.rightProp,
+        hasBackpack: sp.hasBackpack,
+        seated: false,
+      });
+      fig.group.visible = false;
+      highwayGroup.add(fig.group);
+      alightActors.push({
+        fig,
+        active: false,
+        done: true,
+        delaySec: 0,
+        lingerSec: 0,
+        worldX: 0,
+        worldZ: 0,
+        targetX: 0,
+        targetZ: 0,
+        yaw: 0,
+        walkSpeedMps: sp.walkSpeedMps,
+        stridePhase: 0,
+      });
+    }
+  };
 
   const marshExchangeState = {
     active: false,
@@ -6239,6 +6267,7 @@ export function buildUrbanLifeRig(
 
     const nearbyShelter = findNearestVisibleShelterSlot(stopWorldX, stopWorldZ, stopHeadingYaw, 14);
     if (nearbyShelter) {
+      nearbyShelter.ensurePassengers?.();
       marshStageGroup.visible = false;
       resetWaitingPassengersList(nearbyShelter.passengers);
       const visibleLimit = Math.max(2, Math.min(nearbyShelter.passengers.length, waitingCount + 1));
@@ -6246,6 +6275,7 @@ export function buildUrbanLifeRig(
         nearbyShelter.passengers[i].fig.group.visible = i < visibleLimit;
       }
     } else {
+      ensureMarshStagePassengers();
       const rightX = Math.cos(stopHeadingYaw);
       const rightZ = -Math.sin(stopHeadingYaw);
       marshStageGroup.position.set(
@@ -6319,6 +6349,9 @@ export function buildUrbanLifeRig(
     marshExchangeState.usingStage = !validShelter;
     marshExchangeState.atShelterOrStage = Boolean(validShelter || marshStageGroup.visible);
 
+    if (validShelter) validShelter.ensurePassengers?.();
+    else ensureMarshStagePassengers();
+    ensureAlightActors();
     const pool = validShelter ? validShelter.passengers : marshStagePassengers;
     resetWaitingPassengersList(pool);
     const boardCount = Math.max(
@@ -6344,7 +6377,7 @@ export function buildUrbanLifeRig(
     const rightZ = -Math.sin(params.stopHeadingYaw);
     const fwdX = -Math.sin(params.stopHeadingYaw);
     const fwdZ = -Math.cos(params.stopHeadingYaw);
-    for (let k = 0; k < ALIGHT_POOL_SIZE; k++) {
+    for (let k = 0; k < alightActors.length; k++) {
       const al = alightActors[k];
       if (k < alightCount) {
         al.active = true;
@@ -6390,7 +6423,7 @@ export function buildUrbanLifeRig(
     marshExchangeState.totalToAlight = 0;
     marshExchangeState.exchangeElapsedSec = 0;
     // Keep marshStageGroup (bench, pole, flag & streetlamp) visible so stop furniture never disappears when commuters board!
-    for (let k = 0; k < ALIGHT_POOL_SIZE; k++) {
+    for (let k = 0; k < alightActors.length; k++) {
       alightActors[k].active = false;
       alightActors[k].done = true;
       alightActors[k].fig.group.visible = false;
@@ -6623,6 +6656,7 @@ export function buildUrbanLifeRig(
     passengerGroup: THREE.Group;
     passengers: WaitingPassenger[];
     zoneInfo: TerminalStationZoneInfo;
+    ensurePassengers?: () => void;
   }
 
   const createTerminalStationSlot = (seedIdx: number): TerminalStationSlot => {
@@ -6649,38 +6683,43 @@ export function buildUrbanLifeRig(
 
     const passengerGroup = new THREE.Group();
     const passengers: WaitingPassenger[] = [];
-    for (let p = 0; p < 6; p++) {
-      const isTerminalSeated = p === 1 || p === 4;
-      const fig = createDetailedCharacter({
-        kind: (seedIdx + p) % 2 === 0 ? 'male' : 'female',
-        seed: seedIdx * 13 + p * 7 + 41,
-        rightProp: p % 2 === 0 ? 'phone' : 'coffee',
-        leftProp: p % 3 === 0 ? 'handbag' : p % 3 === 1 ? 'grocery_bag' : 'none',
-        seated: isTerminalSeated,
-      });
-      const posZ = -3.2 + p * 1.35;
-      const posX = isTerminalSeated ? 0.56 : -0.22;
-      const posY = isTerminalSeated ? computePreSeatedLocalY(0.52, fig.baseScale) : 0.03;
-      fig.group.position.set(posX, posY, posZ);
-      fig.group.rotation.y = -Math.PI / 2;
-      passengerGroup.add(fig.group);
-      passengers.push({
-        fig,
-        phaseOffset: seedIdx * 1.9 + p * 1.5,
-        isSeatedHome: false,
-        baseLocalX: posX,
-        baseLocalY: posY,
-        baseLocalZ: posZ,
-        baseLocalYaw: -Math.PI / 2,
-        localX: posX,
-        localZ: posZ,
-        walkSpeedMps: 1.4,
-        standUp01: 1,
-        boardingState: 'idle',
-        boardDelaySec: 0,
-        stridePhase: 0,
-      });
-    }
+    let passengersBuilt = false;
+    const ensurePassengers = () => {
+      if (passengersBuilt) return;
+      passengersBuilt = true;
+      for (let p = 0; p < 6; p++) {
+        const isTerminalSeated = p === 1 || p === 4;
+        const fig = createDetailedCharacter({
+          kind: (seedIdx + p) % 2 === 0 ? 'male' : 'female',
+          seed: seedIdx * 13 + p * 7 + 41,
+          rightProp: p % 2 === 0 ? 'phone' : 'coffee',
+          leftProp: p % 3 === 0 ? 'handbag' : p % 3 === 1 ? 'grocery_bag' : 'none',
+          seated: isTerminalSeated,
+        });
+        const posZ = -3.2 + p * 1.35;
+        const posX = isTerminalSeated ? 0.56 : -0.22;
+        const posY = isTerminalSeated ? computePreSeatedLocalY(0.52, fig.baseScale) : 0.03;
+        fig.group.position.set(posX, posY, posZ);
+        fig.group.rotation.y = -Math.PI / 2;
+        passengerGroup.add(fig.group);
+        passengers.push({
+          fig,
+          phaseOffset: seedIdx * 1.9 + p * 1.5,
+          isSeatedHome: false,
+          baseLocalX: posX,
+          baseLocalY: posY,
+          baseLocalZ: posZ,
+          baseLocalYaw: -Math.PI / 2,
+          localX: posX,
+          localZ: posZ,
+          walkSpeedMps: 1.4,
+          standUp01: 1,
+          boardingState: 'idle',
+          boardDelaySec: 0,
+          stridePhase: 0,
+        });
+      }
+    };
 
     root.add(archMesh, ceilingStrip, boardFront, boardBack, beaconMesh, passengerGroup);
     highwayGroup.add(root);
@@ -6698,7 +6737,7 @@ export function buildUrbanLifeRig(
     };
     terminalStationZones.push(zoneInfo);
 
-    return { root, boardFront, boardBack, beaconMesh, passengerGroup, passengers, zoneInfo };
+    return { root, boardFront, boardBack, beaconMesh, passengerGroup, passengers, zoneInfo, ensurePassengers };
   };
 
   /* --- Night Roadwork Zones Pool --- */
@@ -6869,7 +6908,8 @@ export function buildUrbanLifeRig(
   }
 
   const GAI_POOL_SIZE = 4;
-  const gaiPool: GaiCheckpointSlot[] = Array.from({ length: GAI_POOL_SIZE }, (_, gIdx) => {
+  let gaiCreatedCount = 0;
+  const createGaiSlot = (gIdx: number): GaiCheckpointSlot => {
     const root = new THREE.Group();
     root.visible = false;
 
@@ -6958,8 +6998,18 @@ export function buildUrbanLifeRig(
       roadOfficer,
       zoneInfo,
     };
-  });
-  const freeGaiSlots: GaiCheckpointSlot[] = [...gaiPool];
+  };
+  const gaiPool: GaiCheckpointSlot[] = [];
+  const freeGaiSlots: GaiCheckpointSlot[] = [];
+  const acquireGaiSlot = (): GaiCheckpointSlot | null => {
+    if (freeGaiSlots.length > 0) return freeGaiSlots.pop()!;
+    if (gaiCreatedCount < GAI_POOL_SIZE) {
+      const slot = createGaiSlot(gaiCreatedCount++);
+      gaiPool.push(slot);
+      return slot;
+    }
+    return null;
+  };
 
   interface UrbanCellSlot {
     ix: number;
@@ -7122,7 +7172,8 @@ export function buildUrbanLifeRig(
         tStop.zoneInfo.alongCoord = wx;
       }
       tStop.root.scale.setScalar(1);
-      resetWaitingPassengersList(tStop.passengers);
+      if (tStop.passengers.length > 0) resetWaitingPassengersList(tStop.passengers);
+      else enqueuePassengerInit(tStop.ensurePassengers);
     } else {
       tStop.root.visible = false;
       tStop.zoneInfo.active = false;
@@ -7166,7 +7217,8 @@ export function buildUrbanLifeRig(
         bStop.zoneInfo.alongCoord = wx;
       }
       bStop.root.scale.setScalar(1);
-      resetWaitingPassengersList(bStop.passengers);
+      if (bStop.passengers.length > 0) resetWaitingPassengersList(bStop.passengers);
+      else enqueuePassengerInit(bStop.ensurePassengers);
     }
 
     // 3C. Dedicated Yellow-Graphite Marshrutka Stop («МАРШРУТНОЕ ТАКСИ») on complementary axis/offset
@@ -7206,7 +7258,8 @@ export function buildUrbanLifeRig(
         mStop.zoneInfo.alongCoord = wx;
       }
       mStop.root.scale.setScalar(1);
-      resetWaitingPassengersList(mStop.passengers);
+      if (mStop.passengers.length > 0) resetWaitingPassengersList(mStop.passengers);
+      else enqueuePassengerInit(mStop.ensurePassengers);
     }
 
     // 3D. 3D Terminal Station with Electronic LED Departure Board («КОНЕЧНАЯ СТАНЦИЯ • РАЗВОРОТ»)
@@ -7259,6 +7312,7 @@ export function buildUrbanLifeRig(
           termSlot.zoneInfo.alongCoord = wx;
           termSlot.zoneInfo.stationTitle = chosenTerm.stationName;
         }
+        if (termSlot.passengers.length === 0) enqueuePassengerInit(termSlot.ensurePassengers);
       } else {
         termSlot.root.visible = false;
         termSlot.zoneInfo.active = false;
@@ -7379,8 +7433,8 @@ export function buildUrbanLifeRig(
         (ix === 0 && iz === 0) ||
         (hGai % 3 === 0 && !(ix === 0 && iz === -1)));
 
-    if (qualifiesForGai && freeGaiSlots.length > 0) {
-      const gz = freeGaiSlots.pop()!;
+    const gz = qualifiesForGai ? acquireGaiSlot() : null;
+    if (gz) {
       slot.gaiCheckpoint = gz;
       gz.active = true;
       gz.root.visible = true;
@@ -13166,8 +13220,17 @@ export function buildUrbanLifeRig(
       budget--;
     }
 
+    // 7. Pre-warm GAI checkpoints 1 slot per step so streamWorldCells(0,0) never stalls building all 4 at once
+    while (gaiCreatedCount < GAI_POOL_SIZE && budget > 0) {
+      const slot = createGaiSlot(gaiCreatedCount++);
+      gaiPool.push(slot);
+      freeGaiSlots.push(slot);
+      budget--;
+    }
+
     const done =
       allCellSlots.length >= CELL_POOL_COUNT &&
+      gaiCreatedCount >= GAI_POOL_SIZE &&
       pedestrians.length >= PED_COUNT &&
       supermarketAgents.length >= SUPERMARKET_AGENT_COUNT &&
       ambulanceScenes.length >= MAX_AMBULANCE_SCENES &&
@@ -14672,21 +14735,32 @@ export function buildUrbanLifeRig(
     onFountainAudio?: (fountainX: number, fountainZ: number, distMeters: number) => void,
     onBasketballAudio?: (type: 'bounce' | 'rim', wx: number, wz: number) => void
   ) => {
-    if (
+    const needsUrbanWarmup =
       allCellSlots.length < CELL_POOL_COUNT ||
+      gaiCreatedCount < GAI_POOL_SIZE ||
       pedestrians.length < PED_COUNT ||
       tramVehicles.length < TRAM_COUNT ||
       supermarketAgents.length < SUPERMARKET_AGENT_COUNT ||
       ambulanceScenes.length < MAX_AMBULANCE_SCENES ||
       blockActivitySlots.length < ACTIVITY_BUILD_QUEUE.length ||
+      amusementParkSlots.length < MAX_AMUSEMENT_PARKS ||
       porchChoreAgents.length < PORCH_CHORE_ROLES.length ||
       postmanAgents.length < POSTMAN_ROUTE_COUNT ||
-      aquaparkPromenadeSlots.length < MAX_AQUAPARK_SLOTS
-    ) {
-      if (warmUpFrameCounter % 3 === 0) {
-        warmUpStep(1);
+      aquaparkPromenadeSlots.length < MAX_AQUAPARK_SLOTS;
+
+    if (needsUrbanWarmup) {
+      const warmDeadline = performance.now() + 6;
+      let warmCalls = 0;
+      while (warmCalls < 4) {
+        const stepT0 = performance.now();
+        const doneNow = warmUpStep(1);
+        warmCalls++;
+        if (doneNow || performance.now() - stepT0 >= 3 || performance.now() >= warmDeadline) break;
       }
       warmUpFrameCounter++;
+    } else if (pendingPassengerInits.length > 0) {
+      const nextInit = pendingPassengerInits.shift();
+      if (nextInit) nextInit();
     }
 
     currentElapsedSec = elapsedSec;

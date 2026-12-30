@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { Suspense, useEffect, useRef, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
@@ -53,6 +53,7 @@ import {
 } from 'lucide-react';
 import { CyberAudioEngine, RADIO_TRACKS } from './audio/synthEngine';
 import { GpsLiveState, GpsNavigator, GpsRadarPoi } from './components/GpsNavigator';
+import { VirtualJoystick, type JoystickState } from './components/VirtualJoystick';
 const CityMapModal = React.lazy(() =>
   import('./components/CityMapModal').then((m) => ({ default: m.CityMapModal }))
 );
@@ -660,6 +661,32 @@ export default function App({
   const [rideMode, setRideMode] = useState<RideSpeedMode>(1);
   const [zenMode, setZenMode] = useState(false);
   const [isHudMenuOpen, setIsHudMenuOpen] = useState(false);
+  const [showMobileControls, setShowMobileControls] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+    const touch = navigator.maxTouchPoints > 0;
+    return coarse || touch || window.innerWidth < 768 || window.innerHeight <= 520;
+  });
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const update = () => {
+      const coarse = window.matchMedia?.('(pointer: coarse)').matches ?? false;
+      const touch = navigator.maxTouchPoints > 0;
+      setShowMobileControls(
+        coarse || touch || window.innerWidth < 768 || window.innerHeight <= 520
+      );
+    };
+    update();
+    window.addEventListener('resize', update);
+    window.addEventListener('orientationchange', update);
+    const mq = window.matchMedia?.('(pointer: coarse)');
+    mq?.addEventListener?.('change', update);
+    return () => {
+      window.removeEventListener('resize', update);
+      window.removeEventListener('orientationchange', update);
+      mq?.removeEventListener?.('change', update);
+    };
+  }, []);
   const [towCutsceneUi, setTowCutsceneUi] = useState<{
     phase: 'approaching' | 'loading' | 'towing' | 'unloading';
     chainName: string;
@@ -1264,6 +1291,10 @@ export default function App({
     touchWheelie: boolean;
     touchJumpPending: boolean;
     touchCrouch: boolean;
+    touchJoyActive: boolean;
+    touchJoyX: number;
+    touchJoyY: number;
+    touchJoySprint: boolean;
   }>({
     audio: null,
     cockpitRig: null,
@@ -1470,6 +1501,10 @@ export default function App({
     touchWheelie: false,
     touchJumpPending: false,
     touchCrouch: false,
+    touchJoyActive: false,
+    touchJoyX: 0,
+    touchJoyY: 0,
+    touchJoySprint: false,
   });
 
   const popupTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1536,10 +1571,10 @@ export default function App({
     window.addEventListener('beforeunload', handleBeforeUnload);
     document.addEventListener('visibilitychange', handleVis);
 
-    // Periodic autosave every 7.5 seconds (captures active highway distance or pending edits)
+    // Periodic autosave every 25 seconds (immediate saves still fire on missions, purchases & visibility changes)
     const autosaveInterval = setInterval(() => {
       saveManager.update(syncLiveStats, false, 'periodic_autosave');
-    }, 7500);
+    }, 25000);
 
     return () => {
       unsubscribeNotify();
@@ -8505,7 +8540,7 @@ export default function App({
     );
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = startInHighway ? 1.16 : 1.12;
+    renderer.toneMappingExposure = startInHighway ? 1.22 : 1.12;
 
     const canvasEl = renderer.domElement;
     canvasEl.className = 'block w-full h-full outline-none';
@@ -8523,56 +8558,66 @@ export default function App({
 
     let disposed = false;
     let composer: EffectComposer | null = null;
+    let composerTarget: THREE.WebGLRenderTarget | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let fxaaPass: FXAAPass | null = null;
     const initBloomComposer = () => {
       if (!perf.enableBloom || composer || disposed) return;
-      const w = Math.max(1, mount.clientWidth || window.innerWidth);
-      const h = Math.max(1, mount.clientHeight || window.innerHeight);
+      const w = Math.max(8, mount.clientWidth || window.innerWidth);
+      const h = Math.max(8, mount.clientHeight || window.innerHeight);
       const pr = renderer.getPixelRatio();
-      const rtW = Math.max(1, Math.floor(w * pr));
-      const rtH = Math.max(1, Math.floor(h * pr));
+      const rtW = Math.max(8, Math.floor(w * pr));
+      const rtH = Math.max(8, Math.floor(h * pr));
       const hasFloatRt =
         renderer.capabilities.isWebGL2 &&
-        Boolean(renderer.extensions.has('EXT_color_buffer_float'));
-      const useMsaa =
-        renderer.capabilities.isWebGL2 &&
-        hasFloatRt &&
+        Boolean(renderer.extensions.has('EXT_color_buffer_float')) &&
         !perf.isLowEnd &&
         !perf.isIntegratedGpu;
-      const maxSamples = useMsaa
-        ? Math.min(renderer.capabilities.maxSamples || 0, 4)
-        : 0;
-      const composerTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+      // Use samples: 0 (no multisampled HalfFloatType FBO) to prevent ANGLE/GPU single-frame black flashes
+      const nextTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
         type: hasFloatRt ? THREE.HalfFloatType : THREE.UnsignedByteType,
-        samples: maxSamples,
+        samples: 0,
       });
-      const nextComposer = new EffectComposer(renderer, composerTarget);
+      const nextComposer = new EffectComposer(renderer, nextTarget);
       nextComposer.addPass(new RenderPass(scene, camera));
-      // Soft selective HDR bloom (only emissive neon & taillights glow; zero white paint/road blowout!)
+      // Reference playgamefree.app selective bloom (0.38, 0.30, 1.32 in open city)
       const bloomDiv = perf.isLowEnd || perf.isIntegratedGpu ? 4 : 3;
       const nextBloom = new UnrealBloomPass(
         new THREE.Vector2(
-          Math.max(1, Math.floor(w / bloomDiv)),
-          Math.max(1, Math.floor(h / bloomDiv))
+          Math.max(8, Math.floor(w / bloomDiv)),
+          Math.max(8, Math.floor(h / bloomDiv))
         ),
-        startInHighway ? 0.15 : 0.28,
-        startInHighway ? 0.20 : 0.26,
-        startInHighway ? 1.85 : 1.28
+        startInHighway ? 0.38 : 0.45,
+        startInHighway ? 0.30 : 0.34,
+        startInHighway ? 1.32 : 0.86
       );
+      // Guard against NaN / Infinity HDR texels spreading into a full-screen black frame through the bloom mip chain
+      if (nextBloom.materialHighPassFilter?.fragmentShader) {
+        nextBloom.materialHighPassFilter.fragmentShader =
+          nextBloom.materialHighPassFilter.fragmentShader.replace(
+            'vec4 texel = texture2D( tDiffuse, vUv );',
+            `vec4 texel = texture2D( tDiffuse, vUv );
+            texel.r = (texel.r >= 0.0 && texel.r < 65000.0) ? min(texel.r, 12.0) : 0.0;
+            texel.g = (texel.g >= 0.0 && texel.g < 65000.0) ? min(texel.g, 12.0) : 0.0;
+            texel.b = (texel.b >= 0.0 && texel.b < 65000.0) ? min(texel.b, 12.0) : 0.0;`
+          );
+        nextBloom.materialHighPassFilter.needsUpdate = true;
+      }
       nextComposer.addPass(nextBloom);
       nextComposer.addPass(new OutputPass());
-      if (maxSamples === 0) {
-        const nextFxaa = new FXAAPass();
-        nextFxaa.material.uniforms['resolution'].value.set(1 / rtW, 1 / rtH);
-        nextComposer.addPass(nextFxaa);
-        fxaaPass = nextFxaa;
-      }
+      const nextFxaa = new FXAAPass();
+      nextFxaa.material.uniforms['resolution'].value.set(1 / rtW, 1 / rtH);
+      nextComposer.addPass(nextFxaa);
+      fxaaPass = nextFxaa;
       nextComposer.setPixelRatio(pr);
       nextComposer.setSize(w, h);
+      composerTarget = nextTarget;
       bloomPass = nextBloom;
       composer = nextComposer;
     };
+    if (perf.enableBloom) {
+      initBloomComposer();
+    }
 
     const maxAnisotropy = Math.min(perf.isLowEnd ? 8 : 16, renderer.capabilities.getMaxAnisotropy());
     stagedLoader.setStage('city_streaming', 60, 'Построение кварталов...', '');
@@ -9122,8 +9167,9 @@ export default function App({
     // Resize Observer
     const handleResize = () => {
       if (!mount) return;
-      const w = Math.max(1, mount.clientWidth);
-      const h = Math.max(1, mount.clientHeight);
+      const w = mount.clientWidth;
+      const h = mount.clientHeight;
+      if (w < 8 || h < 8) return;
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
@@ -9707,6 +9753,15 @@ export default function App({
       simRef.current.keys = {};
       simRef.current.isOrbitDragging = false;
       simRef.current.touchSteerActive = false;
+      simRef.current.touchJoyActive = false;
+      simRef.current.touchJoyX = 0;
+      simRef.current.touchJoyY = 0;
+      simRef.current.touchJoySprint = false;
+      simRef.current.touchBoost = false;
+      simRef.current.touchGas = false;
+      simRef.current.touchBrake = false;
+      simRef.current.touchWheelie = false;
+      simRef.current.touchCrouch = false;
       simRef.current.audio?.updateTireScreech(0, false);
     };
 
@@ -9792,7 +9847,6 @@ export default function App({
 
     let rafId = 0;
     let glbWarmupTimer: number | null = null;
-    let bloomInitTimer: number | null = null;
     let lastUiSync = 0;
     let garageFramesRendered = 0;
     let highwayFramesRendered = 0;
@@ -9824,9 +9878,9 @@ export default function App({
           dt
         );
         if (bloomPass) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.28, 6, dt);
-          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.26, 6, dt);
-          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.28, 6, dt);
+          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.45, 6, dt);
+          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.34, 6, dt);
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 0.86, 6, dt);
         }
 
         if (!sim.isDraggingTurntable) {
@@ -9915,23 +9969,23 @@ export default function App({
       if (!superbikeRig && stateRefs.current.cameraMode === CameraMode.Chase) {
         ensureSuperbikeRig();
       }
-      if (Math.abs(renderer.toneMappingExposure - 1.16) > 0.002) {
+      if (Math.abs(renderer.toneMappingExposure - 1.22) > 0.002) {
         renderer.toneMappingExposure = THREE.MathUtils.damp(
           renderer.toneMappingExposure,
-          1.16,
+          1.22,
           6,
           dt
         );
       }
       if (bloomPass) {
-        if (Math.abs(bloomPass.strength - 0.15) > 0.001) {
-          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.15, 6, dt);
+        if (Math.abs(bloomPass.strength - 0.38) > 0.001) {
+          bloomPass.strength = THREE.MathUtils.damp(bloomPass.strength, 0.38, 6, dt);
         }
-        if (Math.abs(bloomPass.radius - 0.20) > 0.001) {
-          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.20, 6, dt);
+        if (Math.abs(bloomPass.radius - 0.30) > 0.001) {
+          bloomPass.radius = THREE.MathUtils.damp(bloomPass.radius, 0.30, 6, dt);
         }
-        if (Math.abs(bloomPass.threshold - 1.85) > 0.002) {
-          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.85, 6, dt);
+        if (Math.abs(bloomPass.threshold - 1.32) > 0.002) {
+          bloomPass.threshold = THREE.MathUtils.damp(bloomPass.threshold, 1.32, 6, dt);
         }
       }
 
@@ -9952,11 +10006,15 @@ export default function App({
       };
 
       const k = sim.keys;
-      const gas = Boolean(k['gas'] || sim.touchGas);
-      const brake = Boolean(k['brake'] || sim.touchBrake);
+      const joyOn = sim.touchJoyActive;
+      const joyY = sim.touchJoyY;
+      const gas = Boolean(k['gas'] || sim.touchGas || (joyOn && joyY > 0.14));
+      const brake = Boolean(k['brake'] || sim.touchBrake || (joyOn && joyY < -0.14));
       const left = Boolean(k['left']);
       const right = Boolean(k['right']);
-      const wantBoost = Boolean(k['boost'] || sim.touchBoost);
+      const wantBoost = Boolean(
+        k['boost'] || sim.touchBoost || (joyOn && sim.touchJoySprint && joyY > 0.25)
+      );
       const wantWheelieKey = Boolean(k['wheelie'] || sim.touchWheelie);
       const activeWeather = stateRefs.current.weatherPreset;
       const isWetRoad = activeWeather === 'wet' || activeWeather === 'rain';
@@ -10425,9 +10483,16 @@ export default function App({
             sim.onFootLandingImpact = THREE.MathUtils.damp(sim.onFootLandingImpact, 0, 14, dt);
           }
 
-          const inFwd = (gas ? 1 : 0) - (brake ? 1 : 0);
-          const inRight = (right ? 1 : 0) - (left ? 1 : 0);
+          const kbFwd = (k['gas'] || sim.touchGas ? 1 : 0) - (k['brake'] || sim.touchBrake ? 1 : 0);
+          const kbRight = (right ? 1 : 0) - (left ? 1 : 0);
+          let inFwd = kbFwd;
+          let inRight = kbRight;
+          if (joyOn && kbFwd === 0 && kbRight === 0) {
+            inFwd = sim.touchJoyY;
+            inRight = sim.touchJoyX;
+          }
           const inLen = Math.hypot(inFwd, inRight);
+          const analogMag = joyOn && kbFwd === 0 && kbRight === 0 ? Math.min(1, inLen) : 1;
           const normFwd = inLen > 0.01 ? inFwd / inLen : 0;
           const normRight = inLen > 0.01 ? inRight / inLen : 0;
 
@@ -10442,14 +10507,18 @@ export default function App({
 
           const is1stPersonInput = stateRefs.current.cameraMode !== CameraMode.Chase;
           const wantSprint = Boolean(
-            wantBoost &&
+            (wantBoost || (joyOn && sim.touchJoySprint)) &&
               hasMoveInput &&
               !wantCrouch &&
               (!is1stPersonInput || normFwd > -0.25)
           );
           const walkMps = wantCrouch ? 1.02 : inInterior ? 1.52 : 1.72;
           const sprintMps = inInterior ? 3.45 : 5.65;
-          const targetSpdMps = hasMoveInput ? (wantSprint ? sprintMps : walkMps) : 0;
+          const targetSpdMps = hasMoveInput
+            ? wantSprint
+              ? sprintMps
+              : walkMps * (0.45 + 0.55 * analogMag)
+            : 0;
           const velDamp = hasMoveInput ? (wantSprint ? 7.4 : 9.4) : 12.2;
 
           sim.onFootVelX = THREE.MathUtils.damp(sim.onFootVelX, wishX * targetSpdMps, velDamp, dt);
@@ -10701,7 +10770,7 @@ export default function App({
           const baseBrakeDecel = isWetRoad
             ? Math.max(eff.brakeDecelDry * 0.88, eff.brakeDecelWet)
             : eff.brakeDecelDry;
-          const isSteeringNow = left || right || sim.touchSteerActive;
+          const isSteeringNow = left || right || sim.touchSteerActive || sim.touchJoyActive;
           const brakeSpdNorm = THREE.MathUtils.clamp((sim.speed - 18) / 145, 0, 1);
           const smoothBrakeShape = brakeSpdNorm * brakeSpdNorm * (3 - 2 * brakeSpdNorm);
           let smoothBrakeDecel =
@@ -10864,7 +10933,9 @@ export default function App({
           let rawSteer = 0;
           if (left) rawSteer -= 1;
           if (right) rawSteer += 1;
-          if (sim.touchSteerActive) {
+          if (sim.touchJoyActive && !left && !right) {
+            rawSteer = Math.max(-1, Math.min(1, sim.touchJoyX));
+          } else if (sim.touchSteerActive) {
             rawSteer = Math.max(-1, Math.min(1, sim.touchSteerRatio));
           }
 
@@ -16672,19 +16743,13 @@ export default function App({
         firstHighwayFrameDone = true;
         stagedLoader.setStage('complete', 100, 'Город готов', '');
         setHighwayBootReady(true);
-        if (perf.enableBloom) {
-          bloomInitTimer = window.setTimeout(() => {
-            bloomInitTimer = null;
-            if (!disposed) initBloomComposer();
-          }, 450);
-        }
         glbWarmupTimer = window.setTimeout(() => {
           glbWarmupTimer = null;
           if (!disposed) {
             preloadFerrariGlb();
             warmUpDracoGlbCache();
           }
-        }, 5000);
+        }, 30000);
       }
 
       afterDraw().then(() => {
@@ -16697,7 +16762,6 @@ export default function App({
     return () => {
       disposed = true;
       cancelAnimationFrame(rafId);
-      if (bloomInitTimer !== null) window.clearTimeout(bloomInitTimer);
       if (glbWarmupTimer !== null) window.clearTimeout(glbWarmupTimer);
       resizeObs.disconnect();
       window.removeEventListener('keydown', onKeyDown);
@@ -16743,6 +16807,9 @@ export default function App({
       routeObstacleRig.dispose();
       envRig.dispose();
       entityFactory.dispose();
+      bloomPass?.dispose();
+      fxaaPass?.dispose();
+      composerTarget?.dispose();
       composer?.dispose();
       renderer.dispose();
       if (canvasEl.parentNode === mount) {
@@ -16763,7 +16830,12 @@ export default function App({
     }
     if (isGameOver || isPaused) return;
     const sim = simRef.current;
-    if (e.pointerType === 'mouse' || stateRefs.current.playerVehicleMode === 'on_foot') {
+    if (
+      e.pointerType === 'mouse' ||
+      stateRefs.current.playerVehicleMode === 'on_foot' ||
+      showMobileControls ||
+      sim.touchJoyActive
+    ) {
       if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
       sim.isOrbitDragging = true;
       sim.lastOrbitPointerX = e.clientX;
@@ -16822,6 +16894,80 @@ export default function App({
     simRef.current.touchSteerRatio = 0;
   };
 
+  const handleJoystickChange = useCallback((st: JoystickState) => {
+    const sim = simRef.current;
+    const active = Math.abs(st.x) > 0.001 || Math.abs(st.y) > 0.001;
+    sim.touchJoyActive = active;
+    sim.touchJoyX = st.x;
+    sim.touchJoyY = st.y;
+    sim.touchJoySprint = st.sprint;
+  }, []);
+
+  const triggerMobileActionE = useCallback(() => {
+    simRef.current.audio?.init();
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e', bubbles: true }));
+  }, []);
+
+  const handleMobileSpaceDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    const mode = stateRefs.current.playerVehicleMode;
+    if (mode === 'on_foot') {
+      sim.touchJumpPending = true;
+    } else if (mode === 'skateboard' || mode === 'escooter') {
+      window.dispatchEvent(new KeyboardEvent('keydown', { code: 'Space', key: ' ', bubbles: true }));
+    } else {
+      sim.touchBoost = true;
+    }
+  }, []);
+
+  const handleMobileSpaceUp = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const mode = stateRefs.current.playerVehicleMode;
+    if (mode !== 'on_foot' && mode !== 'skateboard' && mode !== 'escooter') {
+      simRef.current.touchBoost = false;
+    }
+  }, []);
+
+  const handleMobileBoostDown = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore
+    }
+    const sim = simRef.current;
+    sim.audio?.init();
+    sim.touchBoost = true;
+    if (stateRefs.current.playerVehicleMode === 'on_foot' && !sim.touchJoyActive) {
+      sim.touchGas = true;
+    }
+  }, []);
+
+  const handleMobileBoostUp = useCallback((e: React.PointerEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
+    const sim = simRef.current;
+    sim.touchBoost = false;
+    sim.touchGas = false;
+  }, []);
+
+  const hasActiveInteractPrompt = Boolean(
+    nearParkedVehiclePrompt ||
+      paddockInteractPrompt ||
+      pizzaInteractPrompt ||
+      taxiInteractPrompt ||
+      stopInteractPrompt ||
+      nearHomePorchPrompt ||
+      interiorPrompt ||
+      worldInteractPrompt
+  );
+
   const previewSpec = BIKE_SPECS[previewBikeId];
   const previewPerf = computeEffectiveBikePerformance(previewSpec, upgradeLevels, equippedTire);
   const previewUnlocked = bestDistance >= previewSpec.unlockDistance;
@@ -16835,7 +16981,7 @@ export default function App({
   const activeTrack = RADIO_TRACKS[radioTrackIdx] || RADIO_TRACKS[0];
 
   return (
-    <div className="relative w-screen h-screen overflow-hidden bg-[#04010c] select-none text-white">
+    <div className="relative w-screen h-[100dvh] overflow-hidden bg-[#04010c] select-none text-white touch-manipulation">
       {/* Full-Viewport 3D WebGL Canvas */}
       <div
         ref={canvasMountRef}
@@ -17457,7 +17603,7 @@ export default function App({
           )}
 
           {/* Minimalist Top-Left Speedometer + USD Balance (+ Active Shift Trackers) */}
-          <div className="pointer-events-none absolute top-2.5 left-3 z-20 space-y-1">
+          <div className="pointer-events-none absolute top-2.5 left-3 safe-inset-tl z-20 space-y-1">
             <div className="flex flex-wrap items-center gap-1.5">
               {cameraMode !== CameraMode.Cockpit && (
                 <div className="inline-flex items-baseline gap-1 px-2 py-0.5 rounded-md bg-[#070a14]/88 border border-white/12 shadow-md">
@@ -17489,7 +17635,7 @@ export default function App({
               )}
             </div>
 
-            {playerVehicleMode === 'on_foot' && playerLocation === 'interior' && (
+            {playerVehicleMode === 'on_foot' && playerLocation === 'interior' && !showMobileControls && (
               <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-emerald-400/50 text-[10px] font-semibold text-emerald-200">
                 <Home className="w-3 h-3 text-emerald-300 shrink-0" />
                 <span>
@@ -17514,7 +17660,7 @@ export default function App({
               </div>
             )}
 
-            {playerVehicleMode === 'on_foot' && playerLocation === 'street' && (
+            {playerVehicleMode === 'on_foot' && playerLocation === 'street' && !showMobileControls && (
               <div className="inline-flex flex-wrap items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#080a16]/92 border border-cyan-400/35 text-[10px] font-semibold text-slate-200">
                 <span className="text-cyan-300">
                   Мышь/[O] Обзор{isMouseLookLocked ? ' (вкл)' : ''}
@@ -17678,7 +17824,7 @@ export default function App({
           {/* Minimalist Top-Right FM Radio Station + Menu [M] Button */}
           <div
             onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-auto absolute top-2.5 right-3 z-30 flex items-center gap-1.5"
+            className="pointer-events-auto absolute top-2.5 right-3 safe-inset-tr z-30 flex items-center gap-1.5"
           >
             <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#080a16]/94 border border-white/15 shadow-lg">
               <button
@@ -17717,7 +17863,9 @@ export default function App({
               }`}
             >
               {isHudMenuOpen ? <X className="w-3.5 h-3.5" /> : <Menu className="w-3.5 h-3.5 text-cyan-400" />}
-              <span>Меню [M]</span>
+              <span>
+                Меню<span className="hidden sm:inline"> [M]</span>
+              </span>
             </button>
           </div>
 
@@ -18830,7 +18978,13 @@ export default function App({
 
           {/* Circular Corner 2D Open-City GPS Navigator Map */}
           {playerLocation === 'street' && (
-            <div className="pointer-events-none absolute bottom-16 sm:bottom-5 right-4 sm:right-6 z-20">
+            <div
+              className={`pointer-events-none absolute z-20 ${
+                showMobileControls
+                  ? 'safe-inset-tr-below-bar scale-[0.58] sm:scale-[0.68] origin-top-right'
+                  : 'bottom-5 right-6'
+              }`}
+            >
               <GpsNavigator
                 gpsRef={gpsLiveRef}
                 districtName={districtName}
@@ -18874,178 +19028,158 @@ export default function App({
             </div>
           )}
 
-          {/* Mobile Touch Pedals (hidden on desktop for minimalist HUD) */}
-          <div
-            onPointerDown={(e) => e.stopPropagation()}
-            className="pointer-events-none absolute bottom-3 inset-x-4 z-20 flex items-end justify-between sm:hidden"
-          >
-            {playerVehicleMode === 'on_foot' ? (
-              <>
-                <div className="pointer-events-auto flex items-center gap-1.5">
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchBrake = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchBrake = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchBrake = false;
-                    }}
-                    className="h-11 px-3 rounded-lg bg-[#080a16] border border-white/15 text-xs font-semibold text-amber-300 cursor-pointer"
-                  >
-                    Назад
-                  </button>
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchCrouch = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchCrouch = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchCrouch = false;
-                    }}
-                    className={`h-11 px-3 rounded-lg border text-xs font-semibold flex items-center gap-1 cursor-pointer ${
-                      isCrouchingOnFoot
-                        ? 'bg-amber-400 text-slate-950 border-amber-300'
-                        : 'bg-[#080a16] border-white/15 text-slate-200'
-                    }`}
-                  >
-                    <ArrowDown className="w-3.5 h-3.5" />
-                    <span>Присед</span>
-                  </button>
-                  {nearParkedVehiclePrompt && !towCutsceneUi && (
+          {/* Mobile Touch Controls: Light-Blue/Cyan VirtualJoystick + Right Thumb Action Cluster */}
+          {showMobileControls && !isPaused && !isHudMenuOpen && (
+            <>
+              <VirtualJoystick onChange={handleJoystickChange} />
+
+              <div
+                onPointerDown={(e) => e.stopPropagation()}
+                className="pointer-events-none fixed inset-0 z-[25] select-none overflow-hidden"
+              >
+                <div className="absolute safe-inset-br mobile-landscape-compact-br flex flex-col items-end gap-2.5">
+                  {/* Top secondary row: Crouch/Wheelie + Action [E] */}
+                  <div className="pointer-events-auto flex items-center gap-2">
+                    {playerVehicleMode === 'on_foot' ? (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          } catch {
+                            // ignore
+                          }
+                          simRef.current.touchCrouch = true;
+                        }}
+                        onPointerUp={(e) => {
+                          e.stopPropagation();
+                          simRef.current.touchCrouch = false;
+                        }}
+                        onPointerCancel={(e) => {
+                          e.stopPropagation();
+                          simRef.current.touchCrouch = false;
+                        }}
+                        className={`h-10 px-3 rounded-full border text-[11px] font-display font-bold flex items-center gap-1 touch-none backdrop-blur-sm transition-all cursor-pointer ${
+                          isCrouchingOnFoot
+                            ? 'bg-sky-300 text-slate-950 border-white shadow-[0_0_16px_rgba(125,211,252,0.85)]'
+                            : 'bg-[#050d1e]/76 border-sky-400/55 text-sky-100 shadow-[0_4px_16px_rgba(2,132,199,0.28)]'
+                        }`}
+                      >
+                        <ArrowDown className="w-3.5 h-3.5" />
+                        <span>Присед</span>
+                      </button>
+                    ) : playerVehicleMode === 'bike' ||
+                      playerVehicleMode === 'moped' ||
+                      playerVehicleMode === 'quad' ? (
+                      <button
+                        type="button"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          try {
+                            e.currentTarget.setPointerCapture(e.pointerId);
+                          } catch {
+                            // ignore
+                          }
+                          simRef.current.touchWheelie = true;
+                        }}
+                        onPointerUp={(e) => {
+                          e.stopPropagation();
+                          simRef.current.touchWheelie = false;
+                        }}
+                        onPointerCancel={(e) => {
+                          e.stopPropagation();
+                          simRef.current.touchWheelie = false;
+                        }}
+                        className={`h-10 px-3 rounded-full border text-[11px] font-display font-bold flex items-center gap-1 touch-none backdrop-blur-sm transition-all cursor-pointer ${
+                          isWheelieUi
+                            ? 'bg-sky-300 text-slate-950 border-white shadow-[0_0_16px_rgba(125,211,252,0.85)]'
+                            : 'bg-[#050d1e]/76 border-sky-400/55 text-sky-100 shadow-[0_4px_16px_rgba(2,132,199,0.28)]'
+                        }`}
+                      >
+                        <span>Вилли</span>
+                      </button>
+                    ) : null}
+
+                    {/* Interact / Action [E] button */}
                     <button
-                      onClick={() => actionsRef.current.mountParkedVehicle()}
-                      className="h-11 px-3 rounded-lg bg-cyan-500/25 border border-cyan-400/70 text-xs font-display font-bold text-cyan-200 cursor-pointer"
+                      type="button"
+                      aria-label="Действие E"
+                      onPointerDown={(e) => {
+                        e.stopPropagation();
+                        triggerMobileActionE();
+                      }}
+                      className={`w-12 h-12 sm:w-13 sm:h-13 rounded-full border-2 flex flex-col items-center justify-center touch-none backdrop-blur-sm transition-all active:scale-95 cursor-pointer ${
+                        hasActiveInteractPrompt
+                          ? 'bg-gradient-to-b from-sky-200 via-cyan-400 to-sky-600 border-white text-slate-950 shadow-[0_0_22px_rgba(125,211,252,0.95)] animate-pulse'
+                          : 'bg-[#050d1e]/78 border-sky-400/65 text-sky-100 shadow-[0_6px_20px_rgba(2,132,199,0.34)]'
+                      }`}
                     >
-                      Сесть [E]
+                      <span className="font-display text-base font-black leading-none">E</span>
+                      <span
+                        className={`text-[7px] font-bold tracking-wider uppercase leading-none mt-0.5 ${
+                          hasActiveInteractPrompt ? 'text-slate-900' : 'text-sky-300/85'
+                        }`}
+                      >
+                        ДЕЙСТВ.
+                      </span>
                     </button>
-                  )}
-                </div>
+                  </div>
 
-                <div className="pointer-events-auto flex items-center gap-1.5">
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchJumpPending = true;
-                    }}
-                    className="h-11 px-3 rounded-lg bg-emerald-500/25 border border-emerald-400/60 text-xs font-display font-bold text-emerald-200 flex items-center gap-1 whitespace-nowrap cursor-pointer"
-                  >
-                    <ArrowUp className="w-3.5 h-3.5" />
-                    <span>Прыжок</span>
-                  </button>
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchGas = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchGas = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchGas = false;
-                    }}
-                    className="h-11 px-4 rounded-lg bg-cyan-400 text-slate-950 text-xs font-display font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    ИДТИ
-                  </button>
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchGas = true;
-                      simRef.current.touchBoost = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchGas = false;
-                      simRef.current.touchBoost = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchGas = false;
-                      simRef.current.touchBoost = false;
-                    }}
-                    className="h-11 px-3.5 rounded-lg bg-fuchsia-600 border border-fuchsia-300/60 text-xs font-display font-bold text-white whitespace-nowrap cursor-pointer"
-                  >
-                    БЕГ
-                  </button>
-                </div>
-              </>
-            ) : (
-              <>
-                <div className="pointer-events-auto flex items-center gap-2">
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchBrake = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchBrake = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchBrake = false;
-                    }}
-                    className="h-11 px-3.5 rounded-lg bg-[#080a16] border border-white/15 text-xs font-semibold text-amber-300 cursor-pointer"
-                  >
-                    Тормоз / R
-                  </button>
-                  <button
-                    onClick={() => triggerDodge(-1)}
-                    className="h-11 px-3 rounded-lg bg-[#080a16] border border-white/15 text-xs font-semibold text-slate-200 flex items-center cursor-pointer"
-                  >
-                    <ChevronsLeft className="w-4 h-4 text-cyan-400" />
-                  </button>
-                  <button
-                    onClick={() => triggerDodge(1)}
-                    className="h-11 px-3 rounded-lg bg-[#080a16] border border-white/15 text-xs font-semibold text-slate-200 flex items-center cursor-pointer"
-                  >
-                    <ChevronsRight className="w-4 h-4 text-cyan-400" />
-                  </button>
-                </div>
+                  {/* Primary thumb row: Boost/Sprint + Space/Jump/N2O */}
+                  <div className="pointer-events-auto flex items-end gap-2.5">
+                    <button
+                      type="button"
+                      aria-label={playerVehicleMode === 'on_foot' ? 'Бег' : 'Ускорение'}
+                      onPointerDown={handleMobileBoostDown}
+                      onPointerUp={handleMobileBoostUp}
+                      onPointerCancel={handleMobileBoostUp}
+                      className="w-13 h-13 sm:w-14 sm:h-14 rounded-full border-2 border-cyan-300/75 bg-[#07203a]/80 active:bg-cyan-400 active:text-slate-950 active:border-white text-sky-100 flex flex-col items-center justify-center touch-none backdrop-blur-sm shadow-[0_6px_22px_rgba(6,182,212,0.38)] active:scale-95 transition-all cursor-pointer"
+                    >
+                      <Zap className="w-4 h-4 text-cyan-300" />
+                      <span className="text-[8px] font-display font-black tracking-wide leading-none mt-0.5">
+                        {playerVehicleMode === 'on_foot' ? 'БЕГ' : 'УСК.'}
+                      </span>
+                    </button>
 
-                <div className="pointer-events-auto flex items-center gap-1.5">
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchWheelie = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchWheelie = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchWheelie = false;
-                    }}
-                    className="h-11 px-3 rounded-lg bg-[#080a16] border border-cyan-400/40 text-xs font-semibold text-cyan-300 whitespace-nowrap cursor-pointer"
-                  >
-                    Вилли
-                  </button>
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchGas = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchGas = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchGas = false;
-                    }}
-                    className="h-11 px-4 rounded-lg bg-cyan-400 text-slate-950 text-xs font-display font-bold whitespace-nowrap cursor-pointer"
-                  >
-                    ГАЗ
-                  </button>
-                  <button
-                    onPointerDown={() => {
-                      simRef.current.touchBoost = true;
-                    }}
-                    onPointerUp={() => {
-                      simRef.current.touchBoost = false;
-                    }}
-                    onPointerLeave={() => {
-                      simRef.current.touchBoost = false;
-                    }}
-                    className="h-11 px-3.5 rounded-lg bg-fuchsia-600 border border-fuchsia-300/60 text-xs font-display font-bold text-white whitespace-nowrap cursor-pointer"
-                  >
-                    N2O
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={
+                        playerVehicleMode === 'on_foot'
+                          ? 'Прыжок'
+                          : playerVehicleMode === 'skateboard'
+                            ? 'Олли'
+                            : playerVehicleMode === 'escooter'
+                              ? 'Прыжок'
+                              : 'Нитро'
+                      }
+                      onPointerDown={handleMobileSpaceDown}
+                      onPointerUp={handleMobileSpaceUp}
+                      onPointerCancel={handleMobileSpaceUp}
+                      className="w-16 h-16 sm:w-18 sm:h-18 rounded-full border-2 border-sky-200 bg-gradient-to-b from-sky-300/90 via-cyan-500/85 to-sky-700/90 active:from-white active:via-sky-200 active:to-cyan-400 text-slate-950 flex flex-col items-center justify-center touch-none backdrop-blur-sm shadow-[0_0_26px_rgba(56,189,248,0.58)] active:scale-95 transition-all cursor-pointer"
+                    >
+                      {playerVehicleMode === 'on_foot' ||
+                      playerVehicleMode === 'skateboard' ||
+                      playerVehicleMode === 'escooter' ? (
+                        <ArrowUp className="w-6 h-6 stroke-[2.8]" />
+                      ) : (
+                        <Zap className="w-6 h-6 fill-slate-950" />
+                      )}
+                      <span className="text-[9px] font-display font-black tracking-wider leading-none mt-0.5">
+                        {playerVehicleMode === 'on_foot'
+                          ? 'ПРЫЖОК'
+                          : playerVehicleMode === 'skateboard'
+                            ? 'ОЛЛИ'
+                            : playerVehicleMode === 'escooter'
+                              ? 'ПРЫЖОК'
+                              : 'N2O'}
+                      </span>
+                    </button>
+                  </div>
                 </div>
-              </>
-            )}
-          </div>
+              </div>
+            </>
+          )}
         </>
       )}
 

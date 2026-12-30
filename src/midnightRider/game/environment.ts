@@ -1,6 +1,6 @@
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { getOrCreateShowroomEnvMap } from '../../game/environment/textures';
 import {
   BUILDING_ARCHETYPE_COUNT,
   BuildingArchetypeTemplate,
@@ -175,8 +175,19 @@ export function buildNightCityEnvironment(
   scene.fog = fog;
 
   let envReflectionsEnabled = true;
-  const studioEnvTex: THREE.Texture = getOrCreateShowroomEnvMap();
+  const _envPerf = getPerfProfile();
+  const pmremGen = new THREE.PMREMGenerator(renderer);
+  const roomEnvScene = new RoomEnvironment();
+  const roomEnvRT = track(
+    pmremGen.fromScene(roomEnvScene, 0.04, 0.1, 100, {
+      size: _envPerf.isSoftwareGl || _envPerf.isLowEnd ? 32 : 64,
+    })
+  );
+  roomEnvScene.dispose();
+  pmremGen.dispose();
+  const studioEnvTex: THREE.Texture = roomEnvRT.texture;
   scene.environment = studioEnvTex;
+  scene.environmentIntensity = initialMode === 'garage' ? 1.0 : 0.78;
 
   const highwayGroup = new THREE.Group();
   highwayGroup.visible = initialMode !== 'garage';
@@ -187,14 +198,14 @@ export function buildNightCityEnvironment(
   scene.add(highwayGroup);
   scene.add(garageGroup);
 
-  const ambientLight = new THREE.AmbientLight(0x6e78a8, 0.95);
+  const ambientLight = new THREE.AmbientLight(0x221b3e, 0.65);
   scene.add(ambientLight);
 
-  const hemiLight = new THREE.HemisphereLight(0x9cb0f4, 0x3b3d58, 1.32);
+  const hemiLight = new THREE.HemisphereLight(0x6c78d8, 0x1a1030, 1.08);
   hemiLight.position.set(0, 80, 0);
   scene.add(hemiLight);
 
-  const moonDirLight = new THREE.DirectionalLight(0xc2d4ff, 1.28);
+  const moonDirLight = new THREE.DirectionalLight(0x9fb4ff, 1.05);
   moonDirLight.position.set(-38, 66, 28);
   highwayGroup.add(moonDirLight);
 
@@ -1053,9 +1064,36 @@ export function buildNightCityEnvironment(
   sidewalkTileCanvas.width = 256;
   sidewalkTileCanvas.height = 256;
   {
+    // Pure CPU ImageData generation avoids sctx.getImageData() synchronous GPU readback stall (~7.7s!)
     const sctx = sidewalkTileCanvas.getContext('2d')!;
-    sctx.fillStyle = '#50536d';
-    sctx.fillRect(0, 0, 256, 256);
+    const sImg = sctx.createImageData(256, 256);
+    const sData = sImg.data;
+    const fillRectCpu = (x0: number, y0: number, rw: number, rh: number, r: number, g: number, b: number, a = 1) => {
+      const xs = Math.max(0, x0 | 0);
+      const ys = Math.max(0, y0 | 0);
+      const xe = Math.min(256, (x0 + rw) | 0);
+      const ye = Math.min(256, (y0 + rh) | 0);
+      const invA = 1 - a;
+      for (let y = ys; y < ye; y++) {
+        let off = (y * 256 + xs) * 4;
+        for (let x = xs; x < xe; x++) {
+          if (a >= 1) {
+            sData[off] = r;
+            sData[off + 1] = g;
+            sData[off + 2] = b;
+            sData[off + 3] = 255;
+          } else {
+            sData[off] = Math.round(sData[off] * invA + r * a);
+            sData[off + 1] = Math.round(sData[off + 1] * invA + g * a);
+            sData[off + 2] = Math.round(sData[off + 2] * invA + b * a);
+            sData[off + 3] = 255;
+          }
+          off += 4;
+        }
+      }
+    };
+
+    fillRectCpu(0, 0, 256, 256, 0x50, 0x53, 0x6d);
 
     const tRng = mulberry32(7331);
     const gridN = 4; // 4x4 pavers of 0.8m x 0.8m each
@@ -1069,24 +1107,19 @@ export function buildNightCityEnvironment(
         const cr = Math.max(58, Math.min(112, 84 + shade));
         const cg = Math.max(60, Math.min(115, 87 + shade));
         const cb = Math.max(82, Math.min(138, 112 + shade));
-        sctx.fillStyle = `rgb(${cr},${cg},${cb})`;
-        sctx.fillRect(x0 + 2, y0 + 2, cellPx - 4, cellPx - 4);
+        fillRectCpu(x0 + 2, y0 + 2, cellPx - 4, cellPx - 4, cr, cg, cb);
 
         // Subtle chamfered stone top bevel (softened to prevent mipmap shimmer at grazing angles)
-        sctx.fillStyle = 'rgba(218, 226, 255, 0.08)';
-        sctx.fillRect(x0 + 2, y0 + 2, cellPx - 4, 2);
-        sctx.fillRect(x0 + 2, y0 + 2, 2, cellPx - 4);
+        fillRectCpu(x0 + 2, y0 + 2, cellPx - 4, 2, 218, 226, 255, 0.08);
+        fillRectCpu(x0 + 2, y0 + 2, 2, cellPx - 4, 218, 226, 255, 0.08);
 
         // Soft mortar joint shadow
-        sctx.fillStyle = 'rgba(28, 31, 46, 0.42)';
-        sctx.fillRect(x0, y0, cellPx, 2);
-        sctx.fillRect(x0, y0, 2, cellPx);
+        fillRectCpu(x0, y0, cellPx, 2, 28, 31, 46, 0.42);
+        fillRectCpu(x0, y0, 2, cellPx, 28, 31, 46, 0.42);
       }
     }
 
-    // Fine mineral speckle via fast ImageData buffer
-    const sImg = sctx.getImageData(0, 0, 256, 256);
-    const sData = sImg.data;
+    // Fine mineral speckle directly in CPU buffer
     for (let i = 0; i < 4000; i++) {
       const idx = (((tRng() * 256) | 0) * 256 + ((tRng() * 256) | 0)) * 4;
       const d = tRng() > 0.5 ? 8 : -8;
@@ -1628,6 +1661,30 @@ export function buildNightCityEnvironment(
     return track(geo);
   };
 
+  const sharedBridgeSteelMat = track(
+    new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.42,
+      metalness: 0.68,
+      side: THREE.DoubleSide,
+    })
+  );
+  const sharedBridgeTrimMat = track(
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#38bdf8').multiplyScalar(1.12),
+    })
+  );
+  const sharedBridgePylonAmberMat = track(
+    new THREE.MeshBasicMaterial({
+      color: new THREE.Color('#fbbf24').multiplyScalar(1.14),
+    })
+  );
+  const sharedBridgeTowerLegGeo = track(new THREE.BoxGeometry(1.15, 16.5, 1.35));
+  const sharedBridgeCrossBeamGeo = track(new THREE.BoxGeometry(31.2, 1.25, 1.45));
+  const sharedBridgeBeaconStripGeo = track(new THREE.BoxGeometry(0.18, 12.8, 0.24));
+  const sharedBridgeCableGeo = track(new THREE.CylinderGeometry(0.055, 0.055, 1, 5));
+  const sharedBridgeArchLampGeo = track(new THREE.BoxGeometry(28.4, 0.28, 0.28));
+
   const createRoadSegmentSlot = (isNs: boolean): RoadSegmentSlot => {
     const group = new THREE.Group();
 
@@ -1708,44 +1765,20 @@ export function buildNightCityEnvironment(
       bridgeGuardGeo.setAttribute('position', new THREE.BufferAttribute(gPos, 3));
       bridgeGuardGeo.setIndex(gIndices);
 
-      const bridgeSteelMat = track(
-        new THREE.MeshStandardMaterial({
-          color: 0x334155,
-          roughness: 0.42,
-          metalness: 0.68,
-          side: THREE.DoubleSide,
-        })
-      );
-      const bridgeTrimMat = track(
-        new THREE.MeshBasicMaterial({
-          color: new THREE.Color('#38bdf8').multiplyScalar(1.12),
-        })
-      );
-      const bridgePylonAmberMat = track(
-        new THREE.MeshBasicMaterial({
-          color: new THREE.Color('#fbbf24').multiplyScalar(1.14),
-        })
-      );
-
-      const guardMesh = new THREE.Mesh(bridgeGuardGeo, bridgeSteelMat);
+      const guardMesh = new THREE.Mesh(bridgeGuardGeo, sharedBridgeSteelMat);
       bridgeDeckGroup.add(guardMesh);
 
       // Build 2 Cable-Stayed Arch Pylon Portal Pairs (at localZ = -34m and +34m)
       bridgePylons = [];
-      const towerLegGeo = track(new THREE.BoxGeometry(1.15, 16.5, 1.35));
-      const crossBeamGeo = track(new THREE.BoxGeometry(31.2, 1.25, 1.45));
-      const beaconStripGeo = track(new THREE.BoxGeometry(0.18, 12.8, 0.24));
-      const cableGeo = track(new THREE.CylinderGeometry(0.055, 0.055, 1, 5));
-
       for (const localZAnchor of [-34, 34]) {
         const pylon = new THREE.Group();
         pylon.position.set(0, 0, localZAnchor);
         for (const side of [-1, 1]) {
-          const leg = new THREE.Mesh(towerLegGeo, bridgeSteelMat);
+          const leg = new THREE.Mesh(sharedBridgeTowerLegGeo, sharedBridgeSteelMat);
           leg.position.set(side * 15.2, 6.2, 0);
           pylon.add(leg);
 
-          const strip = new THREE.Mesh(beaconStripGeo, bridgeTrimMat);
+          const strip = new THREE.Mesh(sharedBridgeBeaconStripGeo, sharedBridgeTrimMat);
           strip.position.set(side * 14.58, 6.8, 0);
           pylon.add(strip);
 
@@ -1755,20 +1788,20 @@ export function buildNightCityEnvironment(
             const botY = 0.85;
             const dy = topY - botY;
             const len = Math.hypot(dy, dzSpan);
-            const cable = new THREE.Mesh(cableGeo, bridgeTrimMat);
+            const cable = new THREE.Mesh(sharedBridgeCableGeo, sharedBridgeTrimMat);
             cable.scale.set(1, len, 1);
             cable.position.set(side * 14.95, (topY + botY) * 0.5, dzSpan * 0.5);
             cable.rotation.x = Math.atan2(dzSpan, dy);
             pylon.add(cable);
           }
         }
-        const topCross = new THREE.Mesh(crossBeamGeo, bridgeSteelMat);
+        const topCross = new THREE.Mesh(sharedBridgeCrossBeamGeo, sharedBridgeSteelMat);
         topCross.position.set(0, 14.2, 0);
         pylon.add(topCross);
 
         const archLamp = new THREE.Mesh(
-          track(new THREE.BoxGeometry(28.4, 0.28, 0.28)),
-          bridgePylonAmberMat
+          sharedBridgeArchLampGeo,
+          sharedBridgePylonAmberMat
         );
         archLamp.position.set(0, 13.55, 0);
         pylon.add(archLamp);
@@ -3370,20 +3403,20 @@ export function buildNightCityEnvironment(
   const warmUpAtlasStep = () => {
     if (atlasWarmupStage >= 4 || !cityBaseReady) return;
     if (atlasWarmupStage === 0) {
-      const parkingAsphaltTex = track(createParkingAsphaltTexture(maxAnisotropy));
-      parkingAsphaltMat.map = parkingAsphaltTex;
-    } else if (atlasWarmupStage === 1) {
       const graffitiAtlasTex = track(createGraffitiMuralAtlasTexture(maxAnisotropy));
       graffitiDecalMat.map = graffitiAtlasTex;
       graffitiDecalMat.emissiveMap = graffitiAtlasTex;
-    } else if (atlasWarmupStage === 2) {
+    } else if (atlasWarmupStage === 1) {
       const venueAtlasTex = track(createVenueSignageAtlasTexture(maxAnisotropy));
       venueAtlasMat.map = venueAtlasTex;
       venueAtlasMat.emissiveMap = venueAtlasTex;
-    } else if (atlasWarmupStage === 3) {
+    } else if (atlasWarmupStage === 2) {
       const billboardAtlasTex = track(createBillboardAtlasTexture(maxAnisotropy));
       billboardAdMat.map = billboardAtlasTex;
       billboardAdMat.emissiveMap = billboardAtlasTex;
+    } else if (atlasWarmupStage === 3) {
+      const parkingAsphaltTex = track(createParkingAsphaltTexture(maxAnisotropy));
+      parkingAsphaltMat.map = parkingAsphaltTex;
     }
     atlasWarmupStage++;
   };
@@ -3935,33 +3968,33 @@ export function buildNightCityEnvironment(
     if (preset === 'sunset') {
       activeHighwayFogHex = 0x2c1635;
       activeHighwayFogDensity = 0.0029;
-      ambientLight.color.setHex(0x6e4a62);
-      ambientLight.intensity = 0.85;
+      ambientLight.color.setHex(0x422848);
+      ambientLight.intensity = 0.72;
       moonDirLight.color.setHex(0xff9e5e);
-      moonDirLight.intensity = 1.5;
-      hemiLight.color.setHex(0xe88b68);
-      hemiLight.groundColor.setHex(0x3a2042);
-      hemiLight.intensity = 1.25;
+      moonDirLight.intensity = 1.42;
+      hemiLight.color.setHex(0xd97757);
+      hemiLight.groundColor.setHex(0x281532);
+      hemiLight.intensity = 1.12;
     } else if (preset === 'rain') {
       activeHighwayFogHex = 0x111528;
       activeHighwayFogDensity = 0.0045;
-      ambientLight.color.setHex(0x52608a);
-      ambientLight.intensity = 0.88;
-      moonDirLight.color.setHex(0x8ea4d8);
-      moonDirLight.intensity = 0.96;
-      hemiLight.color.setHex(0x6c80c4);
-      hemiLight.groundColor.setHex(0x20243c);
-      hemiLight.intensity = 1.22;
+      ambientLight.color.setHex(0x323b5c);
+      ambientLight.intensity = 0.68;
+      moonDirLight.color.setHex(0x7c92e9);
+      moonDirLight.intensity = 0.78;
+      hemiLight.color.setHex(0x5264a8);
+      hemiLight.groundColor.setHex(0x121428);
+      hemiLight.intensity = 1.05;
     } else {
       activeHighwayFogHex = highwayFogHex;
       activeHighwayFogDensity = preset === 'wet' ? 0.0034 : 0.0031;
-      ambientLight.color.setHex(0x6e78a8);
-      ambientLight.intensity = 0.95;
-      moonDirLight.color.setHex(0xc2d4ff);
-      moonDirLight.intensity = 1.28;
-      hemiLight.color.setHex(0x9cb0f4);
-      hemiLight.groundColor.setHex(0x3b3d58);
-      hemiLight.intensity = 1.32;
+      ambientLight.color.setHex(0x221b3e);
+      ambientLight.intensity = 0.65;
+      moonDirLight.color.setHex(0x9fb4ff);
+      moonDirLight.intensity = 1.05;
+      hemiLight.color.setHex(0x6c78d8);
+      hemiLight.groundColor.setHex(0x1a1030);
+      hemiLight.intensity = 1.08;
     }
 
     if (highwayBaseBuilt) {
@@ -3997,20 +4030,20 @@ export function buildNightCityEnvironment(
       const roadChanged =
         roadMat.roughnessMap !== nextRoadRoughMap || roadMat.envMap !== nextEnvMap;
       roadMat.roughnessMap = nextRoadRoughMap;
-      roadMat.roughness = isWetSurface ? 0.46 : 0.80;
-      roadMat.metalness = isWetSurface ? 0.28 : 0.06;
+      roadMat.roughness = isWetSurface ? 0.42 : 0.78;
+      roadMat.metalness = isWetSurface ? 0.34 : 0.08;
       roadMat.envMap = nextEnvMap;
-      roadMat.envMapIntensity = isWetSurface ? 0.78 : 0.16;
+      roadMat.envMapIntensity = isWetSurface ? 1.45 : 0.20;
       if (roadChanged) roadMat.needsUpdate = true;
 
       const interChanged =
         intersectionAsphaltMat.roughnessMap !== nextRoadRoughMap ||
         intersectionAsphaltMat.envMap !== nextEnvMap;
       intersectionAsphaltMat.roughnessMap = nextRoadRoughMap;
-      intersectionAsphaltMat.roughness = isWetSurface ? 0.48 : 0.82;
-      intersectionAsphaltMat.metalness = isWetSurface ? 0.26 : 0.05;
+      intersectionAsphaltMat.roughness = isWetSurface ? 0.44 : 0.80;
+      intersectionAsphaltMat.metalness = isWetSurface ? 0.32 : 0.06;
       intersectionAsphaltMat.envMap = nextEnvMap;
-      intersectionAsphaltMat.envMapIntensity = isWetSurface ? 0.72 : 0.14;
+      intersectionAsphaltMat.envMapIntensity = isWetSurface ? 1.35 : 0.18;
       if (interChanged) intersectionAsphaltMat.needsUpdate = true;
 
       if (smokeMat) {
@@ -4020,33 +4053,33 @@ export function buildNightCityEnvironment(
 
       if (roadGridBuilt) {
         if (lampPoolMat) {
-          lampPoolMat.opacity = preset === 'sunset' ? 0.15 : isWetSurface ? 0.28 : 0.22;
+          lampPoolMat.opacity = preset === 'sunset' ? 0.14 : isWetSurface ? 0.30 : 0.21;
         }
         if (blockPavingMat) {
           const pavingChanged = blockPavingMat.envMap !== nextEnvMap;
-          blockPavingMat.roughness = isWetSurface ? 0.50 : 0.82;
-          blockPavingMat.metalness = isWetSurface ? 0.22 : 0.06;
+          blockPavingMat.roughness = isWetSurface ? 0.46 : 0.82;
+          blockPavingMat.metalness = isWetSurface ? 0.26 : 0.08;
           blockPavingMat.envMap = nextEnvMap;
-          blockPavingMat.envMapIntensity = isWetSurface ? 0.68 : 0.14;
+          blockPavingMat.envMapIntensity = isWetSurface ? 1.10 : 0.16;
           if (pavingChanged) blockPavingMat.needsUpdate = true;
         }
       }
       if (buildingMaterialsBuilt && parkingAsphaltMat) {
         const parkChanged = parkingAsphaltMat.envMap !== nextEnvMap;
-        parkingAsphaltMat.roughness = isWetSurface ? 0.30 : 0.74;
-        parkingAsphaltMat.metalness = isWetSurface ? 0.36 : 0.10;
+        parkingAsphaltMat.roughness = isWetSurface ? 0.24 : 0.72;
+        parkingAsphaltMat.metalness = isWetSurface ? 0.44 : 0.14;
         parkingAsphaltMat.envMap = nextEnvMap;
-        parkingAsphaltMat.envMapIntensity = isWetSurface ? 0.80 : 0.18;
+        parkingAsphaltMat.envMapIntensity = isWetSurface ? 1.52 : 0.24;
         if (parkChanged) parkingAsphaltMat.needsUpdate = true;
       }
     }
 
     if (isGarage) {
-      ambientLight.color.setHex(0x4a5580);
-      ambientLight.intensity = 0.75;
-      hemiLight.color.setHex(0x8ba0e8);
-      hemiLight.groundColor.setHex(0x262040);
-      hemiLight.intensity = 1.18;
+      ambientLight.color.setHex(0x221b3e);
+      ambientLight.intensity = 0.65;
+      hemiLight.color.setHex(0x6c78d8);
+      hemiLight.groundColor.setHex(0x1a1030);
+      hemiLight.intensity = 1.08;
     } else {
       bgColor.setHex(activeHighwayFogHex);
       fog.color.setHex(activeHighwayFogHex);
@@ -4234,12 +4267,14 @@ export function buildNightCityEnvironment(
         if (hydratedThisFrame >= 1) break;
       }
 
-      if (!didHeavyFrameWork && envUpdateTicks >= 2 && atlasWarmupStage < 4) {
+      if (atlasWarmupStage < 3 && envUpdateTicks >= 1) {
+        warmUpAtlasStep();
+      } else if (!didHeavyFrameWork && envUpdateTicks >= 2 && atlasWarmupStage < 4) {
         warmUpAtlasStep();
         didHeavyFrameWork = true;
       }
 
-      if (!realUrbanLife && !urbanLifeLoadPromise && (atlasWarmupStage >= 4 || envUpdateTicks >= 10)) {
+      if (!realUrbanLife && !urbanLifeLoadPromise && (atlasWarmupStage >= 3 || envUpdateTicks >= 8)) {
         ensureUrbanLifeLoading();
       }
 

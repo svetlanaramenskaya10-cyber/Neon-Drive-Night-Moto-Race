@@ -1,4 +1,4 @@
-import React, { Suspense, useState } from 'react';
+import React, { Suspense, useEffect, useState } from 'react';
 import { GameLauncherHub } from './components/GameLauncherHub';
 
 const NeonDriftApp = React.lazy(() => import('./NeonDriftApp'));
@@ -32,6 +32,14 @@ function SimpleChunkLoading({ title, accent }: { title: string; accent: 'cyan' |
 
 export default function App() {
   const [activeGame, setActiveGame] = useState<ActiveGameMode>('launcher');
+
+  useEffect(() => {
+    if (activeGame !== 'launcher') return;
+    const timer = window.setTimeout(() => {
+      void import('./midnightRider/MidnightRiderApp');
+    }, 150);
+    return () => window.clearTimeout(timer);
+  }, [activeGame]);
 
   if (activeGame === 'night_moto') {
     return (

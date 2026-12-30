@@ -588,9 +588,7 @@ class AtomicSaveManager {
       unified.nightMotoRaceState.gearboxMode = profile.settings.transmissionMode;
       unified.nightMotoRaceState.playerAppearance = sanitizePlayerAppearance(profile.playerAppearance);
       unified.nightMotoRaceState.leaderboard = profile.leaderboard;
-      unified.nightMotoRaceState.missionState = JSON.parse(
-        JSON.stringify(sanitizeMissionState(profile.missionState))
-      );
+      unified.nightMotoRaceState.missionState = sanitizeMissionState(profile.missionState);
       const cleanPizza = sanitizePizzaProfessionState(profile.pizzaState);
       if (!unified.nightMotoRaceState.professionState) {
         unified.nightMotoRaceState.professionState = {
@@ -598,30 +596,24 @@ class AtomicSaveManager {
           reputation: {},
         };
       }
-      unified.nightMotoRaceState.professionState.pizzaDelivery = JSON.parse(
-        JSON.stringify(cleanPizza)
-      );
+      unified.nightMotoRaceState.professionState.pizzaDelivery = cleanPizza;
       const cleanCareer = sanitizeCareerSaveData(
         profile.careerState ??
           migratePizzaAndMissionsToCareer(
             null,
             cleanPizza,
-            sanitizeMissionState(profile.missionState),
+            unified.nightMotoRaceState.missionState,
             cloudSaveAdapter.getSession()
           )
       );
-      unified.nightMotoRaceState.autoBusiness = JSON.parse(
-        JSON.stringify(
-          sanitizeAutoBusinessState(
-            profile.autoBusiness,
-            profile.ownedShowroomCars,
-            cleanCareer,
-            SHOWROOM_VEHICLE_CATALOG
-          )
-        )
+      unified.nightMotoRaceState.autoBusiness = sanitizeAutoBusinessState(
+        profile.autoBusiness,
+        profile.ownedShowroomCars,
+        cleanCareer,
+        SHOWROOM_VEHICLE_CATALOG
       );
-      unified.nightMotoRaceState.nightMotoRaceProgress = JSON.parse(
-        JSON.stringify(sanitizeNightMotoRaceProgress(profile.nightMotoRace))
+      unified.nightMotoRaceState.nightMotoRaceProgress = sanitizeNightMotoRaceProgress(
+        profile.nightMotoRace
       );
       unified.nightMotoRaceState.professionState.reputation = {
         ...(unified.nightMotoRaceState.professionState.reputation || {}),
@@ -634,9 +626,7 @@ class AtomicSaveManager {
       } else if (cleanPizza.activeOrder || cleanPizza.deliveryAgency.unlocked) {
         unified.nightMotoRaceState.professionState.currentProfession = 'pizza_delivery';
       }
-      unified.nightMotoRaceState.professionState.careerData = JSON.parse(
-        JSON.stringify(cleanCareer)
-      );
+      unified.nightMotoRaceState.professionState.careerData = cleanCareer;
       unified.nightMotoRaceState.professionState.reputation = {
         ...(unified.nightMotoRaceState.professionState.reputation || {}),
         pizza_delivery: cleanPizza.reputation,
@@ -645,21 +635,25 @@ class AtomicSaveManager {
       };
       unified.settings.soundMuted = !profile.settings.soundEnabled;
       unified.settings.musicMuted = !profile.settings.musicEnabled;
-      unifiedSaveAdapter.saveUnifiedProfile(`moto_${reason}`, true);
+      unifiedSaveAdapter.saveUnifiedProfile(`moto_${reason}`, reason !== 'periodic_autosave');
     } catch (e) {
       console.warn('[MidnightRider Save] Sync to unified failed:', e);
     }
 
-    // 2. Mirror to primary, tmp and backup keys in localStorage
+    // 2. Mirror to primary (and tmp+backup for critical saves) in localStorage
     try {
       if (typeof window !== 'undefined' && window.localStorage) {
         const json = JSON.stringify(profile);
-        localStorage.setItem(TMP_KEY, json);
-        const check = localStorage.getItem(TMP_KEY);
-        if (check && check.length === json.length) {
+        if (reason === 'periodic_autosave') {
           localStorage.setItem(PRIMARY_KEY, json);
-          localStorage.removeItem(TMP_KEY);
-          localStorage.setItem(BACKUP_KEY, json);
+        } else {
+          localStorage.setItem(TMP_KEY, json);
+          const check = localStorage.getItem(TMP_KEY);
+          if (check && check.length === json.length) {
+            localStorage.setItem(PRIMARY_KEY, json);
+            localStorage.removeItem(TMP_KEY);
+            localStorage.setItem(BACKUP_KEY, json);
+          }
         }
       }
     } catch {
